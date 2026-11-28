@@ -8,18 +8,32 @@ import {
   Layer,
   Option,
   Path,
+  Schema,
 } from "effect";
 import type { Scope } from "effect";
-import { Etag, HttpEffect, HttpPlatform, HttpRouter } from "effect/http";
+import {
+  Etag,
+  HttpEffect,
+  HttpPlatform,
+  HttpRouter,
+  HttpServerRespondable,
+} from "effect/http";
 import type { HttpClient, HttpServerRequest } from "effect/http";
 
 import { clientOf } from "./memory.js";
 import type { Served } from "./memory.js";
 
+// https://github.com/Effect-TS/effect/pull/10976
+const isClientError = (error: unknown): boolean =>
+  !HttpServerRespondable.isRespondable(error) &&
+  (Schema.isSchemaError(error) || Cause.isNoSuchElementError(error));
+
 const reachedRouterUnhandled = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.some(
     (reason) =>
-      (Cause.isFailReason(reason) && !ErrorReporter.isIgnored(reason.error)) ||
+      (Cause.isFailReason(reason) &&
+        !ErrorReporter.isIgnored(reason.error) &&
+        !isClientError(reason.error)) ||
       (Cause.isDieReason(reason) && !ErrorReporter.isIgnored(reason.defect))
   );
 
@@ -55,7 +69,7 @@ export function layer(
  * - The client is the layer's own: the program's other HTTP clients get none of its requests, so a fake upstream is another `HttpClient`, provided to the service that calls out.
  * - A service the test reads too is provided around it once, with `Layer.provideMerge`: provided to the routes and again to the test, it is two instances, and the test reads one the handlers never changed.
  * - Requests run in the context it is built in: a `ConfigProvider` or the test clock provided around the test reaches middleware and handlers.
- * - No request is logged: only the cause of a defect, of a result that does not encode or of a failure a route leaves unhandled, as an error on the process console, even under `it.effect`'s `TestConsole`; a client reads it as an empty 500.
+ * - No request is logged: only the cause of a defect, of a result that does not encode or of a failure a route leaves unhandled, as an error on the process console, even under `it.effect`'s `TestConsole`; a client reads it as an empty 500. A `SchemaError` or `NoSuchElementError` a route fails with is not logged: the server answers it 400 or 404 and reports it to no `ErrorReporter`.
  * - It never requires `FileSystem`, `Path`, `HttpPlatform` or `Etag.Generator`: one provided around it is the routes', and `HttpServer.layerServices`' defaults stand in for the rest, whose `FileSystem` is a no-op, so a file the routes read is `NotFound` until `NodeFileSystem.layer` is provided around it.
  * - It answers HTTP requests and cannot upgrade a WebSocket: give an rpc layer `RpcServer.layerProtocolHttp` in the test, and its client `RpcClient.layerProtocolHttp` over this layer.
  */
