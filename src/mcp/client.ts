@@ -41,7 +41,6 @@ import {
   failWith,
   framesOf,
   FrameTooLarge,
-  isEventStream,
   NoReply,
   UnexpectedContent,
   ProtocolError,
@@ -140,6 +139,19 @@ const textOf = (block: Block | undefined): string | undefined =>
 
 const maxEventSize = 10 * 1024 * 1024;
 
+const method = "tools/call";
+
+const bodilessStatuses = new Set([204, 205, 304]);
+
+const serverRequestOf = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.Union([Schema.String, Schema.Finite]),
+      method: Schema.String,
+    })
+  )
+);
+
 interface AnswerSeen {
   readonly frames: string[];
   failure?: unknown;
@@ -156,7 +168,7 @@ const recordingAnswerAndProgress = (
   HttpClient.makeWith(
     (request: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
       Effect.flatMap(
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion
         Effect.flatMap(request, http.execute) as Effect.Effect<
           HttpClientResponse.HttpClientResponse,
           HttpClientError.HttpClientError
@@ -165,13 +177,20 @@ const recordingAnswerAndProgress = (
           const rebuilt = (body: ConstructorParameters<typeof Response>[0]) =>
             HttpClientResponse.fromWeb(
               response.request,
-              new Response(body, {
-                status: response.status,
-                headers: response.headers,
-              })
+              new Response(
+                bodilessStatuses.has(response.status) ? null : body,
+                {
+                  status: response.status,
+                  headers: response.headers,
+                }
+              )
             );
 
-          if (!isEventStream(response)) {
+          if (
+            !(response.headers["content-type"] ?? "")
+              .toLowerCase()
+              .startsWith("text/event-stream")
+          ) {
             return Effect.map(response.text, (text) => {
               answered.frames.push(text);
 
@@ -179,14 +198,14 @@ const recordingAnswerAndProgress = (
             });
           }
 
-          const frames = framesOf("tools/call", name, response).pipe(
+          const frames = framesOf(method, name, response).pipe(
             Stream.filterEffect((data) =>
               Option.match(progressOf(data), {
                 onNone: () =>
                   Effect.sync(() => {
                     answered.frames.push(data);
 
-                    return true;
+                    return Option.isNone(serverRequestOf(data));
                   }),
                 onSome: (value) =>
                   sink === undefined
@@ -259,7 +278,6 @@ const resultOf = (
   input: Schema.Json,
   sink: Reporting | undefined
 ) => {
-  const method = "tools/call";
   const answered: AnswerSeen = { frames: [] };
   const body = () => answered.frames.join("\n");
 
@@ -347,6 +365,7 @@ const resultOf = (
             );
           }
 
+          case "InputRequiredError":
           case "ValidationError": {
             return Effect.fail(
               callError(method, name, new UnexpectedContent({ body: body() }))
@@ -355,7 +374,6 @@ const resultOf = (
 
           case "ClosedError":
           case "ConfigurationError":
-          case "InputRequiredError":
           case "TimeoutError":
           case "ToolError":
           case "UnsupportedError": {
@@ -379,7 +397,6 @@ const callTool = <S extends Action.Any["success"]>(
 ): Effect.Effect<S["Type"], unknown, unknown> => {
   const { name } = action;
   const lift = liftOf(success);
-  const method = "tools/call";
 
   return Effect.gen(function* () {
     const { result, body: text } = yield* resultOf(

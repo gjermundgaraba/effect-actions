@@ -158,7 +158,6 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/cli/ActionCli.ts",
         "src/http/streamed.ts",
-        "src/mcp/client.ts",
         "src/rpc/erased.ts",
       ],
       rules: { "effecttsgo/unsafe-effect-type-assertion": "off" },
