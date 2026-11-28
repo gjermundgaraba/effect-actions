@@ -348,7 +348,10 @@ describe("one implementation, both transports", () => {
       }
 
       const refused = await app.handler(untyped);
-      expect([refused.status, await refused.text()]).toStrictEqual([415, ""]);
+      expect(refused.status).toBe(415);
+      await expect(refused.json()).resolves.toMatchObject({
+        error: { code: -32_600 },
+      });
     }
   });
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Effect 4.1.7's `McpServer` answers an MCP endpoint's transport rejections with a JSON-RPC error body, code `-32600` and a message saying what to fix, where they were empty: a `Content-Type` missing or not JSON (415), an `Accept` not listing both `application/json` and `text/event-stream` (406), a disallowed `Origin` (403), an unknown `MCP-Session-Id` (404) and a batch (400). Statuses are unchanged; `ActionMcp.client`'s `StatusError` carries the body in `body` and `message`.
+
 ## 0.39.0
 
 ### Breaking changes
