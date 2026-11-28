@@ -558,7 +558,7 @@ describe("layer", () => {
   );
 
   it.effect(
-    "answers a route's defect as an empty 500, logging the cause on the process console, which it.effect's TestConsole would keep",
+    "answers a route's defect as an empty 500, logging the cause on the process console, which it.effect's TestConsole would keep, and logs no SchemaError or NoSuchElementError the server answers 400 or 404",
     () =>
       Effect.gen(function* () {
         const printed: string[] = [];
@@ -573,61 +573,24 @@ describe("layer", () => {
           spy.mockImplementation(print);
         }
 
-        const answer = yield* Effect.flatMap(
-          HttpClient.get("/crash"),
-          (response) =>
-            Effect.map(response.text, (body) => ({
-              status: response.status,
-              body,
-            }))
-        ).pipe(
-          Effect.provide(
-            Testing.layer(
-              HttpRouter.add(
-                "GET",
-                "/crash",
-                Effect.die(new Error("printed defect"))
-              )
-            )
-          ),
-          Effect.ensuring(
-            Effect.sync(() => {
-              for (const spy of spies) {
-                spy.mockRestore();
-              }
-            })
-          )
-        );
-
-        expect(answer).toStrictEqual({ status: 500, body: "" });
-        expect(printed).toStrictEqual([
-          expect.stringContaining("printed defect"),
-        ]);
-      })
-  );
-
-  it.effect(
-    "logs no SchemaError or NoSuchElementError a route fails with, which the server answers 400 or 404",
-    () =>
-      Effect.gen(function* () {
-        const printed: string[] = [];
-
-        const spies = [vi.spyOn(console, "log"), vi.spyOn(console, "error")];
-
-        for (const spy of spies) {
-          spy.mockImplementation((...args: readonly unknown[]) => {
-            printed.push(args.map(String).join(" "));
-          });
-        }
-
-        const statuses = yield* Effect.forEach(
-          ["/undecoded", "/missing"],
+        const answers = yield* Effect.forEach(
+          ["/crash", "/undecoded", "/missing"],
           (path) =>
-            Effect.map(HttpClient.get(path), (response) => response.status)
+            Effect.flatMap(HttpClient.get(path), (response) =>
+              Effect.map(response.text, (body) => ({
+                status: response.status,
+                body,
+              }))
+            )
         ).pipe(
           Effect.provide(
             Testing.layer(
               Layer.mergeAll(
+                HttpRouter.add(
+                  "GET",
+                  "/crash",
+                  Effect.die(new Error("printed defect"))
+                ),
                 HttpRouter.add(
                   "GET",
                   "/undecoded",
@@ -653,8 +616,13 @@ describe("layer", () => {
           )
         );
 
-        expect(statuses).toStrictEqual([400, 404]);
-        expect(printed).toStrictEqual([]);
+        expect(answers.map(({ status }) => status)).toStrictEqual([
+          500, 400, 404,
+        ]);
+        expect(answers[0]?.body).toBe("");
+        expect(printed).toStrictEqual([
+          expect.stringContaining("printed defect"),
+        ]);
       })
   );
 
