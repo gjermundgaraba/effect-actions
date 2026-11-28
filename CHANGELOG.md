@@ -4,6 +4,7 @@
 
 ### Changes
 
+- `ActionMcp.client` calls tools through Effect's experimental `McpClient` (its `http` transport and `callTool`), keeping its typed methods, `McpCallError` and watches; the request it sends is unchanged but for key order in `params`. It now reads an answer as `McpClient` does: a 2xx other than 200 is read as a reply (a 202 or 204 is `NoReply`), where every status but 200 was a `StatusError`; a body that is not `application/json` or `text/event-stream`, a reply with excess fields or another `id`, or an event stream with a frame that is not JSON-RPC before the reply, is `NoReply`, where it was read; the first reply on an event stream wins, where the last did; a JSON body over 10 MiB fails with `FrameTooLarge`, where it was read whole; and a server's request on the stream, such as `ping`, is answered with a POST of its own.
 - Effect 4.1.7's `McpServer` answers an MCP endpoint's transport rejections with a JSON-RPC error body, code `-32600` and a message saying what to fix, where they were empty: a `Content-Type` missing or not JSON (415), an `Accept` not listing both `application/json` and `text/event-stream` (406), a disallowed `Origin` (403), an unknown `MCP-Session-Id` (404) and a batch (400). Statuses are unchanged; `ActionMcp.client`'s `StatusError` carries the body in `body`, and its `McpCallError`'s `message` quotes it.
 - `Testing.layer` no longer logs a `SchemaError` or `NoSuchElementError` a route fails with on the process console, as Effect 4.1.7's server answers them 400 or 404 and no longer reports them to `ErrorReporter`s.
 

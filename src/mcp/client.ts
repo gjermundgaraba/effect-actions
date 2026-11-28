@@ -1,7 +1,7 @@
-import { Effect, Option, Schema, Stream } from "effect";
-import { McpSchema } from "effect/ai";
-import { HttpClient } from "effect/http";
-import type { HttpClientError } from "effect/http";
+import { Effect, Option, Predicate, Schema, Stream } from "effect";
+import { McpClient, McpSchema } from "effect/ai";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import type { HttpClientRequest, HttpClientError } from "effect/http";
 
 import type {
   Any as Authentication,
@@ -28,12 +28,20 @@ import { elementOf } from "../contract/stream.js";
 import type { Answer } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
 import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
-import { decodedSink } from "./progress.js";
-import { defaultPath, errorKey, isText, unliftedFrom } from "./protocol.js";
+import { decodedSink, progressOf } from "./progress.js";
 import {
-  bodyOf,
+  defaultPath,
+  errorKey,
+  httpProtocol,
+  isText,
+  unliftedFrom,
+} from "./protocol.js";
+import {
   callError,
   failWith,
+  framesOf,
+  FrameTooLarge,
+  isEventStream,
   NoReply,
   UnexpectedContent,
   ProtocolError,
@@ -41,7 +49,6 @@ import {
   UndeclaredError,
 } from "./reply.js";
 import type { McpCallError } from "./reply.js";
-import { request } from "./request.js";
 import { transportOf } from "./watch.js";
 
 /**
@@ -131,19 +138,238 @@ type Block = McpSchema.CallToolResult["content"][number];
 const textOf = (block: Block | undefined): string | undefined =>
   block?.type === "text" ? block.text : undefined;
 
-const ToolCallReply = Schema.Union([
-  Schema.Struct({ result: McpSchema.CallToolResult }),
-  Schema.Struct({
-    error: Schema.Struct({ code: Schema.Finite, message: Schema.String }),
-  }),
-]);
+const maxEventSize = 10 * 1024 * 1024;
 
-const decodeReply = Schema.decodeUnknownOption(
-  Schema.fromJsonString(ToolCallReply)
-);
+interface AnswerSeen {
+  readonly frames: string[];
+  failure?: unknown;
+}
+
+type Sending = Pick<HttpClient.HttpClient.With<unknown, unknown>, "execute">;
+
+const recordingAnswerAndProgress = (
+  http: Sending,
+  answered: AnswerSeen,
+  name: string,
+  sink: Reporting | undefined
+) =>
+  HttpClient.makeWith(
+    (request: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
+      Effect.flatMap(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        Effect.flatMap(request, http.execute) as Effect.Effect<
+          HttpClientResponse.HttpClientResponse,
+          HttpClientError.HttpClientError
+        >,
+        (response) => {
+          const rebuilt = (body: ConstructorParameters<typeof Response>[0]) =>
+            HttpClientResponse.fromWeb(
+              response.request,
+              new Response(body, {
+                status: response.status,
+                headers: response.headers,
+              })
+            );
+
+          if (!isEventStream(response)) {
+            return Effect.map(response.text, (text) => {
+              answered.frames.push(text);
+
+              return rebuilt(text);
+            });
+          }
+
+          const frames = framesOf("tools/call", name, response).pipe(
+            Stream.filterEffect((data) =>
+              Option.match(progressOf(data), {
+                onNone: () =>
+                  Effect.sync(() => {
+                    answered.frames.push(data);
+
+                    return true;
+                  }),
+                onSome: (value) =>
+                  sink === undefined
+                    ? Effect.succeed(false)
+                    : Effect.as(sink.progress(value), false),
+              })
+            ),
+            Stream.map(
+              (data) =>
+                `${data
+                  .split("\n")
+                  .map((line) => `data: ${line}`)
+                  .join("\n")}\n\n`
+            ),
+            Stream.encodeText,
+            Stream.catch((error) => {
+              answered.failure = error;
+
+              return Stream.empty;
+            })
+          );
+
+          return Effect.map(Stream.toReadableStreamEffect(frames), rebuilt);
+        }
+      ),
+    Effect.succeed
+  );
+
+const discovered = {
+  supportedVersions: [httpProtocol.protocolVersion],
+  capabilities: { tools: {} },
+  ttlMs: 0,
+  cacheScope: "private",
+  resultType: "complete",
+};
+
+const discoveringLocallyAsId1WithProgressToken = (
+  inner: McpClient.Transport,
+  progress: boolean
+): McpClient.Transport => ({
+  ...inner,
+  request: (message, tool) =>
+    message.method === "server/discover"
+      ? Effect.succeed({ jsonrpc: "2.0", id: message.id, result: discovered })
+      : inner.request(
+          {
+            ...message,
+            id: 1,
+            params: progress
+              ? {
+                  ...message.params,
+                  _meta: {
+                    ...(Predicate.isReadonlyObject(message.params?.["_meta"])
+                      ? message.params["_meta"]
+                      : {}),
+                    progressToken: "progress",
+                  },
+                }
+              : message.params,
+          },
+          tool
+        ),
+});
+
+const resultOf = (
+  http: Sending,
+  url: string,
+  name: string,
+  refusedWith: Action.Errors,
+  input: Schema.Json,
+  sink: Reporting | undefined
+) => {
+  const method = "tools/call";
+  const answered: AnswerSeen = { frames: [] };
+  const body = () => answered.frames.join("\n");
+
+  const called = Effect.scoped(
+    Effect.gen(function* () {
+      const transport = yield* McpClient.http({
+        url,
+        protocol: httpProtocol,
+        maxMessageBytes: maxEventSize,
+      }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          recordingAnswerAndProgress(http, answered, name, sink)
+        )
+      );
+
+      const mcp = yield* McpClient.make({
+        name: "effect-actions",
+        version: "0",
+      }).pipe(
+        Effect.provideService(
+          McpClient.Transport,
+          discoveringLocallyAsId1WithProgressToken(
+            transport,
+            sink !== undefined
+          )
+        )
+      );
+
+      return yield* mcp.callTool({
+        tool: new McpSchema.Tool({ name, inputSchema: { type: "object" } }),
+        arguments: Predicate.isReadonlyObject(input) ? input : {},
+      });
+    })
+  );
+
+  return Effect.map(
+    called.pipe(
+      Effect.catch((error): Effect.Effect<never, unknown, unknown> => {
+        const { reason } = error;
+
+        if (answered.failure !== undefined) {
+          return Effect.fail(answered.failure);
+        }
+
+        switch (reason._tag) {
+          case "HttpError": {
+            return failWith(
+              refusedWith,
+              body(),
+              callError(
+                method,
+                name,
+                new StatusError({ status: reason.status, body: body() })
+              )
+            );
+          }
+
+          case "ProtocolError": {
+            return Effect.fail(
+              callError(
+                method,
+                name,
+                reason.code === undefined
+                  ? new NoReply({ body: body() })
+                  : new ProtocolError({
+                      code: reason.code,
+                      message: reason.description ?? "",
+                    })
+              )
+            );
+          }
+
+          case "TransportError": {
+            return reason.cause === undefined
+              ? Effect.fail(
+                  callError(method, name, new NoReply({ body: body() }))
+                )
+              : Effect.fail(reason.cause);
+          }
+
+          case "LimitError": {
+            return Effect.fail(
+              callError(method, name, new FrameTooLarge({ maxEventSize }))
+            );
+          }
+
+          case "ValidationError": {
+            return Effect.fail(
+              callError(method, name, new UnexpectedContent({ body: body() }))
+            );
+          }
+
+          case "ClosedError":
+          case "ConfigurationError":
+          case "InputRequiredError":
+          case "TimeoutError":
+          case "ToolError":
+          case "UnsupportedError": {
+            return Effect.die(error);
+          }
+        }
+      })
+    ),
+    (result) => ({ result, body: body() })
+  );
+};
 
 const callTool = <S extends Action.Any["success"]>(
-  client: Pick<HttpClient.HttpClient.With<unknown, unknown>, "execute">,
+  client: Sending,
   url: string,
   action: Action.Any,
   success: S,
@@ -156,52 +382,14 @@ const callTool = <S extends Action.Any["success"]>(
   const method = "tools/call";
 
   return Effect.gen(function* () {
-    const response = yield* client.execute(
-      request(
-        method,
-        {
-          name,
-          arguments: input,
-          ...(sink === undefined
-            ? {}
-            : { _meta: { progressToken: "progress" } }),
-        },
-        { url }
-      )
+    const { result, body: text } = yield* resultOf(
+      client,
+      url,
+      name,
+      refusedWith,
+      input,
+      sink
     );
-
-    const messages = yield* bodyOf(method, name, response, sink);
-    const text = messages.join("\n");
-
-    if (response.status !== 200) {
-      return yield* failWith(
-        refusedWith,
-        text,
-        callError(
-          method,
-          name,
-          new StatusError({ status: response.status, body: text })
-        )
-      );
-    }
-
-    const reply = Option.fromNullishOr(
-      messages.flatMap((message) => Option.toArray(decodeReply(message))).at(-1)
-    );
-
-    if (Option.isNone(reply)) {
-      return yield* callError(method, name, new NoReply({ body: text }));
-    }
-
-    if ("error" in reply.value) {
-      return yield* callError(
-        method,
-        name,
-        new ProtocolError(reply.value.error)
-      );
-    }
-
-    const { result } = reply.value;
 
     const firstText = textOf(
       result.content.find((block) => block.type === "text")
@@ -271,6 +459,7 @@ const callTool = <S extends Action.Any["success"]>(
  * - A call of an action answering a stream returns a `Stream` of the elements its tool collected, the first arriving once the whole stream has ended on the server.
  * - A watch of an event the endpoint does not serve fails with `Event.SubscriptionError`, reason `NotServed`, as an endpoint serving events answers its first request; one serving none answers `events/*` with a 404, failing with `McpCallError`'s `StatusError`.
  * - A watch reconnects after the transport fails, a status such as 503, `Action.Unavailable`, or 60 seconds without an answer or a frame, a second later and doubling to 30 seconds, each reconnect logged as a warning; any other failure ends it.
+ * - A reply over 10 MiB, as JSON or one event-stream frame, fails with `McpCallError`'s `FrameTooLarge`, though the endpoint sent it whole.
  * - A call given `onProgress` sends a `progressToken` and reads each `notifications/progress` as its frame arrives; a call without one sends none, so the endpoint sends no progress.
  */
 export function client<

@@ -3,7 +3,6 @@ import { Sse } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 
 import type * as Action from "../contract/Action.js";
-import type { Reporting } from "../contract/progress.js";
 import { progressOf } from "./progress.js";
 
 /** The endpoint answered with an HTTP status other than 200, and a body no declared error decodes. */
@@ -162,22 +161,15 @@ export const framesOf = (
 export const bodyOf = (
   method: string,
   name: string,
-  response: HttpClientResponse.HttpClientResponse,
-  sink?: Reporting
+  response: HttpClientResponse.HttpClientResponse
 ): Effect.Effect<
   readonly string[],
   McpCallError | HttpClientError.HttpClientError
 > =>
   isEventStream(response)
     ? Stream.runCollect(
-        Stream.filterEffect(framesOf(method, name, response), (data) =>
-          Option.match(progressOf(data), {
-            onNone: () => Effect.succeed(true),
-            onSome: (value) =>
-              sink === undefined
-                ? Effect.succeed(false)
-                : Effect.as(sink.progress(value), false),
-          })
+        Stream.filter(framesOf(method, name, response), (data) =>
+          Option.isNone(progressOf(data))
         )
       )
     : Effect.map(response.text, (text) => [text]);

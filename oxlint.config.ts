@@ -96,6 +96,7 @@ const lint: ReturnType<typeof config> = config({
     },
     {
       files: [
+        "src/mcp/client.ts",
         "src/webhook/{address,subscriptions,Webhook}.ts",
         "examples/{build-events,kitchen-sink}/src/server.ts",
         "examples/build-events/test/support/memory.ts",
@@ -157,6 +158,7 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/cli/ActionCli.ts",
         "src/http/streamed.ts",
+        "src/mcp/client.ts",
         "src/rpc/erased.ts",
       ],
       rules: { "effecttsgo/unsafe-effect-type-assertion": "off" },
