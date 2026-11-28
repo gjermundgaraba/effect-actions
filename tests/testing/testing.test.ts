@@ -607,6 +607,58 @@ describe("layer", () => {
   );
 
   it.effect(
+    "logs no SchemaError or NoSuchElementError a route fails with, which the server answers 400 or 404",
+    () =>
+      Effect.gen(function* () {
+        const printed: string[] = [];
+
+        const spies = [vi.spyOn(console, "log"), vi.spyOn(console, "error")];
+
+        for (const spy of spies) {
+          spy.mockImplementation((...args: readonly unknown[]) => {
+            printed.push(args.map(String).join(" "));
+          });
+        }
+
+        const statuses = yield* Effect.forEach(
+          ["/undecoded", "/missing"],
+          (path) =>
+            Effect.map(HttpClient.get(path), (response) => response.status)
+        ).pipe(
+          Effect.provide(
+            Testing.layer(
+              Layer.mergeAll(
+                HttpRouter.add(
+                  "GET",
+                  "/undecoded",
+                  Effect.as(
+                    Schema.decodeUnknownEffect(Schema.Finite)("x"),
+                    HttpServerResponse.empty()
+                  )
+                ),
+                HttpRouter.add(
+                  "GET",
+                  "/missing",
+                  Effect.fail(new Cause.NoSuchElementError())
+                )
+              )
+            )
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              for (const spy of spies) {
+                spy.mockRestore();
+              }
+            })
+          )
+        );
+
+        expect(statuses).toStrictEqual([400, 404]);
+        expect(printed).toStrictEqual([]);
+      })
+  );
+
+  it.effect(
     "leaves the routes' startup services to the program, which shares them",
     () =>
       Effect.gen(function* () {
