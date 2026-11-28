@@ -84,7 +84,7 @@ The readers are coding agents, and they read two ways. Each fact has one home, c
 
 ## Release
 
-- To release: bump the version in `package.json`, commit, tag `v<version>` and push the tag. `.github/workflows/npm.yml` publishes it, skipping a version npm already has.
+- To release: bump the version in `package.json`, commit, tag `v<version>` and push the tag. `.github/workflows/npm.yml` publishes it, skipping a version npm already has. Dispatching it skips the tag check and the publish, and builds and runs `vp pm publish --dry-run` instead.
 - `@gjermundgaraba/effect-actions-cloudflare` left this repository after 0.38.0; its code, tests and the Cloudflare and workerd facts it relied on are at tag `v0.38.0` (`packages/cloudflare`, and this file's "Cloudflare and workerd" and "Vitest and `@cloudflare/vitest-plugin`" sections). durable-clanker's `apps/agent/src/runtime` carries its socket host on, and is what uses `Stored.ChangeListener`, `Stored.changeSignal` and `ActionRpc`'s poll exports.
 - After adding, renaming or removing public modules, run `vp run build` and include the generated `package.json` exports in the change. The build keeps each module its own file (`unbundle`): bundled declarations emit a dangling `__exportAll` export.
 - `package.json`'s `engines` is the floor stated to consumers. CI builds and tests on `.node-version`, inside that range; raising the floor is a breaking change.
