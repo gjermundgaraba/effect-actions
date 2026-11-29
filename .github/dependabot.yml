@@ -1,7 +1,47 @@
 version: 2
 updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 1
+      exclude:
+        - "@clanker-stuff/*"
+        - vite-plus
+        - "@voidzero-dev/*"
+        - oxlint
+        - "@oxlint/*"
+        - oxlint-tsgolint
+        - "@oxlint-tsgolint/*"
+        - oxfmt
+        - "@oxfmt/*"
+        - tsrs
+        - "@tsrs/*"
+        - vitest
+        - "@vitest/*"
+        - "@gjermundgaraba/*"
+        - "@gjermundgaraba-designs/*"
+        - effect
+        - "@effect/*"
+    groups:
+      effect:
+        patterns:
+          - effect
+          - "@effect/*"
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
