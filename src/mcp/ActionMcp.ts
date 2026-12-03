@@ -6,13 +6,10 @@ import {
   Exit,
   Fiber,
   Layer,
-  Option,
   Predicate,
   Schema,
-  Stdio,
-  Stream,
 } from "effect";
-import type { Scope } from "effect";
+import type { Scope, Stdio } from "effect";
 import type { McpProtocol } from "effect/ai";
 import { AiError, McpSchema, McpServer } from "effect/ai";
 import { HttpRouter, HttpServerRequest } from "effect/http";
@@ -93,10 +90,14 @@ export type { Client, ClientOptions } from "./client.js";
 
 export type { Params, RequestOptions } from "./request.js";
 
+type NativeStdioOptions = Parameters<typeof McpServer.layerStdio>[0];
+
+type NativeHttpOptions = Parameters<typeof McpServer.layerHttp>[0];
+
 /**
- * An MCP server, over HTTP or stdio: every native `McpServer.layerStdio` option but `protocols`
- * and `registrations`, the server information, `instructions`, `extensions` and `cacheHints`
- * among them, the actions `A` that are its tools and the event types `A` it serves, and the
+ * An MCP server, over HTTP or stdio: every native option `McpServer.layerStdio` and
+ * `McpServer.layerHttp` both take but `protocols` and `registrations`, the server information,
+ * `instructions`, `extensions` and `cacheHints` among them, the actions `A` that are its tools and the event types `A` it serves, and the
  * native features it serves beside them.
  */
 export interface Options<
@@ -104,7 +105,7 @@ export interface Options<
   R = never,
   A extends Action.Any | Event.Any = Action.Any | Event.Any,
 > extends Omit<
-  Parameters<typeof McpServer.layerStdio>[0],
+  Pick<NativeStdioOptions, keyof NativeStdioOptions & keyof NativeHttpOptions>,
   "protocols" | "registrations"
 > {
   /**
@@ -136,8 +137,8 @@ export interface Options<
 
 /**
  * One Streamable HTTP MCP endpoint: `Options`, `authentication`, `requestScoped`, and every native
- * `McpServer.layerHttp` option, `allowedOrigins` among them, except `protocols`, `registrations`
- * and `allowSessionTermination`, which are fixed.
+ * `McpServer.layerHttp` option, `allowedOrigins` and `maxSessions` among them, except `protocols`,
+ * `registrations` and `allowSessionTermination`, which are fixed.
  */
 export interface LayerHttpOptions<
   E = never,
@@ -147,7 +148,7 @@ export interface LayerHttpOptions<
   extends
     Options<E, R, A>,
     Omit<
-      Parameters<typeof McpServer.layerHttp>[0],
+      NativeHttpOptions,
       "protocols" | "path" | "allowSessionTermination" | "registrations"
     > {
   /** The endpoint's route; defaults to `/mcp`. */
@@ -256,11 +257,11 @@ const assertToolsServable = (
 const nativeInternalErrorText =
   "Tool execution failed due to an internal server error.";
 
-const textErrorResult = (text: string) =>
-  new McpSchema.CallToolResult({
-    isError: true,
-    content: [{ type: "text", text }],
-  });
+const internalErrorResult = new McpSchema.CallToolResult({
+  isError: true,
+  content: [{ type: "text", text: nativeInternalErrorText }],
+  _meta: { [McpSchema.TOOL_ERROR_META_KEY]: { kind: "internal" } },
+});
 
 const nativeJsonTextOf = (
   encoded: ErasedValue
@@ -281,11 +282,21 @@ const errorTextOf = (encoded: ErasedValue): string => {
     : JSON.stringify(encoded);
 };
 
+const failureInfoOf = (encoded: ErasedValue): McpSchema.ToolErrorInfo =>
+  Predicate.hasProperty(encoded, "_tag") &&
+  Predicate.isString(encoded._tag) &&
+  encoded._tag !== ""
+    ? { kind: "failure", tag: encoded._tag }
+    : { kind: "failure" };
+
 const declaredErrorResult = (encoded: ErasedValue) =>
   new McpSchema.CallToolResult({
     isError: true,
     content: [{ type: "text", text: errorTextOf(encoded) }],
-    _meta: { [errorKey]: encoded },
+    _meta: {
+      [errorKey]: encoded,
+      [McpSchema.TOOL_ERROR_META_KEY]: failureInfoOf(encoded),
+    },
   });
 
 const contentBlockOf = ({
@@ -327,7 +338,7 @@ const toolOf = (
 const internalError = (cause: Cause.Cause<ErasedValue>) =>
   Effect.logError(cause).pipe(
     Effect.andThen(ErrorReporter.report(cause)),
-    Effect.as(textErrorResult(nativeInternalErrorText))
+    Effect.as(internalErrorResult)
   );
 
 const internalErrorOnDefect = (cause: Cause.Cause<McpSchema.InvalidParams>) =>
@@ -638,7 +649,9 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  * Serve MCP tools over one Streamable HTTP endpoint, speaking MCP 2026-07-28, 2025-11-25 or
  * 2025-06-18, as the client negotiates. A 2026-07-28 request stands alone; a client of a 2025
  * revision opens a session with `initialize`, which holds what it sent there and no identity,
- * and lasts until that client ends it with a DELETE, answered 204, or the process stops. Protected
+ * and lasts until that client ends it with a DELETE, answered 204, or the process stops, or until
+ * it is the least recently used idle one beyond the native `maxSessions`, whose id is then
+ * answered 404. Protected
  * tools need `authentication`; for a serverless host, see `requestScoped`. In a tool call, what
  * middleware provides per request wins over what the endpoint was built with. The event
  * types among `implementations`, or those `actions` lists, are served as SEP-3415 events,
@@ -653,11 +666,11 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  * - A success is `isError: false` with `structuredContent` its JSON and the same JSON as one text block, both `null` for an action without `success`; an `Action.Image` field is left out of `structuredContent` and its text, its block following them, and a success of images alone has no `structuredContent`.
  * - A success whose schema encodes only to a string, such as `Schema.String`, a string literal or `Schema.DateTimeUtc`, is its raw text as one text block on every revision, with no `structuredContent` and no `outputSchema`, since Claude Code shows a model serialized `structuredContent` in place of every text block: return file contents or command output as such a string, never as a field of an object, which reaches a model JSON-escaped.
  * - A union holding a string, such as `Schema.NullOr(Schema.String)` or an optional string, is sent as any other success, so a 2026-07-28 client gets the string as `structuredContent` and JSON-quoted text, which reaches a Claude Code model escaped: return `""` for nothing, not `null`.
- * - A declared error is an `isError: true` tool result in a 200 whose one text block is its `message`, or the error itself when it is a string, or its JSON when it has no `message` or an empty one, with its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, from which `client` decodes it, and no `structuredContent`: write each `message` for the model, since its other fields reach a model only through it; a refusal is answered as `Action.Unauthenticated` and `Action.Forbidden` say.
+ * - A declared error is an `isError: true` tool result in a 200 whose one text block is its `message`, or the error itself when it is a string, or its JSON when it has no `message` or an empty one, with its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, from which `client` decodes it, Effect's `McpSchema.ToolErrorInfo` `{ kind: "failure" }` in `_meta["website.effect/toolError"]`, with `tag` its `_tag` where it has a non-empty one, and no `structuredContent`: write each `message` for the model, since its other fields reach a model only through it; a refusal is answered as `Action.Unauthenticated` and `Action.Forbidden` say.
  * - An action answering a stream, `Action.Stream`, answers its elements collected into one array once the stream ends, a success of that array.
  * - An action declaring `progress` sends each value as `notifications/progress` on the `progressToken` its call's `_meta` carries, before the result: `progress` counts from 1, `message` is the value's JSON and `_meta["io.github.gjermundgaraba.effect-actions/progress"]` the value; a call without a token gets none.
- * - Arguments that do not decode never reach the handler: an `isError: true` result in a 200, text `Invalid parameters for tool '<name>': …`, or for a 2025-06-18 client a JSON-RPC error.
- * - A defect, an undeclared failure, or a success or an error that does not encode is `isError: true`, text `Tool execution failed due to an internal server error.`: the cause goes to the log and to the call's `ErrorReporter`s, never to the client.
+ * - Arguments that do not decode never reach the handler: an `isError: true` result in a 200, text `Invalid parameters for tool '<name>': …` with `{ kind: "invalidInput" }` in `_meta["website.effect/toolError"]`, or for a 2025-06-18 client a JSON-RPC error.
+ * - A defect, an undeclared failure, or a success or an error that does not encode is `isError: true`, text `Tool execution failed due to an internal server error.`, with `{ kind: "internal" }` in `_meta["website.effect/toolError"]`: the cause goes to the log and to the call's `ErrorReporter`s, never to the client.
  * - An unknown tool is a JSON-RPC error `-32602` in a 200; a body that is not JSON a JSON-RPC error `-32700` in a 200; a `Content-Type` missing or not JSON a JSON-RPC error `-32600` in a 415; another HTTP method an empty 405 with `Allow: POST, DELETE`, `Allow: POST` where `requestScoped`, or the 401 of an endpoint with authentication when signed out.
  * - A 2025-11-25 or 2025-06-18 client gets `structuredContent` only for a success that is an object: a number, an array or `null` arrives as its JSON text block alone, and a string a union success returns as its text unquoted.
  * - A client asking for an earlier revision, such as 2025-03-26, is offered 2025-11-25, so a client speaking only that earlier one cannot connect.
@@ -779,30 +792,25 @@ export function layerHttp(
   return transport.pipe(Layer.provide(middleware.layer));
 }
 
-const isJsonLine = (line: string): boolean =>
-  Option.isSome(Schema.decodeOption(Schema.fromJsonString(Schema.Json))(line));
-
-const jsonLinesOnly = Layer.effect(
-  Stdio.Stdio,
-  Effect.map(Stdio.Stdio, (stdio) =>
-    Stdio.make({
-      ...stdio,
-      stdin: stdio.stdin.pipe(
-        Stream.decodeText,
-        Stream.splitLines,
-        Stream.filter(isJsonLine),
-        Stream.map((line) => `${line}\n`),
-        Stream.encodeText
-      ),
-    })
-  )
-);
+/**
+ * `runStdio`'s options: `Options` and every native `McpServer.layerStdio` option, `onStdinEnd`
+ * among them, except `protocols` and `registrations`, which are fixed.
+ */
+export interface RunStdioOptions<
+  E = never,
+  R = never,
+  A extends Action.Any | Event.Any = Action.Any | Event.Any,
+>
+  extends
+    Options<E, R, A>,
+    Omit<NativeStdioOptions, "protocols" | "registrations"> {}
 
 /**
  * Serve MCP tools through newline-delimited JSON-RPC on standard I/O, speaking MCP
  * 2026-07-28, 2025-11-25 or 2025-06-18, as the host negotiates: the whole
  * program of an MCP subprocess, which succeeds once the host closes its side and every call
- * in flight has been answered. A signal interrupts it. Its own Effect logs and `Console` output
+ * in flight has been answered, or, with `onStdinEnd: "interrupt"`, once the host closes its
+ * side, interrupting the calls in flight unanswered. A signal interrupts it. Its own Effect logs and `Console` output
  * go to stderr, since stdout carries the protocol. The host supplies the `Stdio` service, and
  * provides the identity around `runStdio`; arguments are tool input only and never establish
  * request identity or authority, and each implementation's `authorize` runs for its protected
@@ -811,7 +819,7 @@ const jsonLinesOnly = Layer.effect(
  *
  * **Gotchas**
  *
- * - A line that is not JSON goes unanswered, with no `-32700` as over HTTP, and the lines after it are still answered.
+ * - A line that is not JSON is answered `-32700` with `id: null`, as over HTTP, and a line of JSON that is no JSON-RPC message, such as `5` or `{}`, `-32600`; the lines after either are still answered.
  * - The layers provided around it log to stdout, among the protocol's lines: apply `ActionCli.logToStderr` to the program, last, as its JSDoc says.
  */
 export function runStdio<
@@ -822,9 +830,13 @@ export function runStdio<
   R = never,
 >(
   implementations: Apps,
-  options: Options<E, R, ActionOf<Member<Apps>> | EventOf<Member<Apps>>> &
+  options: RunStdioOptions<
+    E,
+    R,
+    ActionOf<Member<Apps>> | EventOf<Member<Apps>>
+  > &
     O &
-    NoInfer<Known<O, Options<E, R>>>
+    NoInfer<Known<O, RunStdioOptions<E, R>>>
 ): Effect.Effect<
   void,
   ServerError<Apps, O> | E,
@@ -843,7 +855,7 @@ export function runStdio<
 >;
 export function runStdio(
   apps: Served,
-  { actions, features, ...options }: Options<unknown, unknown>
+  { actions, features, ...options }: RunStdioOptions<unknown, unknown>
 ) {
   const { apps: selected, events } = selectFrom(apps, actions);
   assertEventsServable(events.flatMap((app) => app.events));
@@ -858,7 +870,7 @@ export function runStdio(
         ...options,
         protocols: servingEvents(protocols, serving),
         registrations,
-      }).pipe(Layer.provide(jsonLinesOnly)),
+      }),
     features
   );
 

@@ -55,7 +55,10 @@ export interface Options<E = HttpClientError.HttpClientError, R = never> {
   >["baseUrl"];
   /**
    * Wraps the native `HttpClient` the calls send with: a bearer token is
-   * `HttpClient.mapRequest(HttpClientRequest.bearerToken(token))`, and a credential read or
+   * `HttpClient.mapRequest(HttpClientRequest.bearerToken(token))`, a credential in the scheme an
+   * `Authentication` declares, API key or Basic included,
+   * `HttpClient.mapRequest((request) => HttpApiClient.securityEncode(request, Auth.security, credential))`,
+   * and a credential read or
    * refreshed as each request is sent `(client) => HttpClient.mapRequestEffect(client, authorize)`.
    * A method also fails with what the returned client fails with beyond an `HttpClientError`, as
    * it is, and requires what it requires.

@@ -151,7 +151,6 @@ describe("MCP registration without media", () => {
   ];
 
   const resetCall = call("reset");
-  const greetingCall = call("greeting");
   const failCall = call("fail");
 
   const requests = [
@@ -159,7 +158,7 @@ describe("MCP registration without media", () => {
     call("ready"),
     call("ready", { verbose: true }),
     call("find", { id: "n1" }),
-    greetingCall,
+    call("greeting"),
     call("count"),
     resetCall,
     failCall,
@@ -169,108 +168,19 @@ describe("MCP registration without media", () => {
   ];
 
   const voidAnswer = requests.indexOf(resetCall);
-  const greetingAnswer = requests.indexOf(greetingCall);
   const failAnswer = requests.indexOf(failCall);
 
-  const ToolsListed = Schema.Struct({
-    result: Schema.Struct({
-      tools: Schema.Array(
-        Schema.Struct({
-          name: Schema.String,
-          outputSchema: Schema.optionalKey(Schema.Json),
-        })
-      ),
-    }),
-  });
-
-  const textSuccesses = new Set(["greeting", "fail", "boom"]);
-
-  const JsonRpcListing = Schema.fromJsonString(
-    Schema.Struct({
-      jsonrpc: Schema.Literal("2.0"),
-      id: Schema.Json,
-      result: Schema.StructWithRest(
-        Schema.Struct({
-          tools: Schema.Array(
-            Schema.StructWithRest(
-              Schema.Struct({
-                name: Schema.String,
-                outputSchema: Schema.optionalKey(Schema.Json),
-              }),
-              [Schema.Record(Schema.String, Schema.Json)]
-            )
-          ),
-        }),
-        [Schema.Record(Schema.String, Schema.Json)]
-      ),
-    })
-  );
-
-  const listedOutputSchemas = (line: string) =>
-    Object.fromEntries(
-      Schema.decodeSync(Schema.fromJsonString(ToolsListed))(
-        line
-      ).result.tools.map(({ name, outputSchema }) => [name, outputSchema])
-    );
-
-  const withoutTextSuccessesOutputSchemas = (listed: string) => {
-    const { result, ...reply } = Schema.decodeSync(JsonRpcListing)(listed);
-
-    return {
-      ...reply,
-      result: {
-        ...result,
-        tools: result.tools.map(({ outputSchema, ...tool }) =>
-          textSuccesses.has(tool.name) ? tool : { ...tool, outputSchema }
-        ),
-      },
-    };
-  };
-
   const besidesDepartures = (answers: readonly string[]) =>
-    answers.flatMap((answer, index) => {
-      if ([voidAnswer, greetingAnswer, failAnswer].includes(index)) {
-        return [];
-      }
-
-      return [index === 0 ? withoutTextSuccessesOutputSchemas(answer) : answer];
-    });
+    answers.filter((_, index) => index !== voidAnswer && index !== failAnswer);
 
   const expectDepartures = (
     ours: readonly string[],
-    theirs: readonly string[],
-    revision2026: boolean
+    theirs: readonly string[]
   ) => {
-    const schemas = listedOutputSchemas(ours[0] ?? "");
-    const theirSchemas = listedOutputSchemas(theirs[0] ?? "");
-
-    for (const name of textSuccesses) {
-      expect(schemas[name]).toBeUndefined();
-      expect(theirSchemas[name]).toStrictEqual(
-        revision2026 ? { type: "string" } : undefined
-      );
-    }
-
-    expect(replyOf(theirs[greetingAnswer] ?? "")).toStrictEqual({
-      result: revision2026
-        ? {
-            isError: false,
-            structuredContent: 'say "hi"',
-            content: [{ type: "text", text: String.raw`"say \"hi\""` }],
-          }
-        : { isError: false, content: [{ type: "text", text: 'say "hi"' }] },
-    });
     expect(replyOf(theirs[failAnswer] ?? "")).toStrictEqual({
       result: {
         isError: true,
         content: [{ type: "text", text: '{"_tag":"Missing","id":"1"}' }],
-      },
-    });
-
-    expect(replyOf(ours[greetingAnswer] ?? "")).toStrictEqual({
-      result: {
-        isError: false,
-        content: [{ type: "text", text: 'say "hi"' }],
       },
     });
     expect(replyOf(ours[failAnswer] ?? "")).toStrictEqual({
@@ -282,6 +192,12 @@ describe("MCP registration without media", () => {
     expect(ours[failAnswer]).toContain(
       '"io.github.gjermundgaraba.effect-actions/error":{"_tag":"Missing","id":"1"}'
     );
+
+    const classified =
+      '"website.effect/toolError":{"kind":"failure","tag":"Missing"}';
+
+    expect(theirs[failAnswer]).toContain(classified);
+    expect(ours[failAnswer]).toContain(classified);
   };
 
   it.effect(
@@ -306,7 +222,7 @@ describe("MCP registration without media", () => {
         expect(besidesDepartures(ours)).toStrictEqual(
           besidesDepartures(theirs)
         );
-        expectDepartures(ours, theirs, true);
+        expectDepartures(ours, theirs);
 
         expect(replyOf(ours[voidAnswer] ?? "")).toStrictEqual({
           result: {
@@ -350,7 +266,7 @@ describe("MCP registration without media", () => {
         expect(besidesDepartures(ours)).toStrictEqual(
           besidesDepartures(theirs)
         );
-        expectDepartures(ours, theirs, revision === "2026-07-28");
+        expectDepartures(ours, theirs);
 
         expect(replyOf(ours[voidAnswer] ?? "")).toStrictEqual({
           result: {
