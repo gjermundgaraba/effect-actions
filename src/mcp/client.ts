@@ -61,7 +61,9 @@ export interface ClientOptions<
   readonly url?: string;
   /**
    * Wraps the native `HttpClient`, as `ActionHttp.client` takes it: a bearer token is
-   * `HttpClient.mapRequest(HttpClientRequest.bearerToken(token))`.
+   * `HttpClient.mapRequest(HttpClientRequest.bearerToken(token))`, and a credential in the scheme
+   * an `Authentication` declares
+   * `HttpClient.mapRequest((request) => HttpApiClient.securityEncode(request, Auth.security, credential))`.
    */
   readonly transformClient?: (
     client: HttpClient.HttpClient
