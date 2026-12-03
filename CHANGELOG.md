@@ -4,14 +4,14 @@
 
 ### Breaking changes
 
-**The `effect` peer is `~4.2.0`, where it was `~4.1.4`.** `ActionMcp` uses `McpSchema.ToolErrorInfo`, which Effect 4.2.0 adds, and its tests pin 4.2's MCP and HTTP behaviour. Migrate: move `effect` and every `@effect/*` package to 4.2.0 together, following Effect's 4.2.0 release notes; their breaking changes include `RpcServer.layerProtocolStdio()` becoming a function, `Cookies.cookies` becoming an array, `HttpRouter.serve` always building its own router, `Yaml.parse` returning a `Result` and `HttpClient.withRateLimiter`'s widened error type.
+**The `effect` peer is `~4.2.0`, where it was `~4.1.4`.** `ActionMcp` uses `McpSchema.ToolErrorInfo`, which Effect 4.2.0 adds, and its tests pin 4.2's MCP and HTTP behaviour. Migrate: move `effect` and every `@effect/*` package to 4.2.0 together, following Effect's 4.2.0 release notes.
 
 ### Changes
 
 - `ActionMcp` classifies its error results as Effect 4.2's `McpServer` does, in `_meta["website.effect/toolError"]`, decoded by `McpSchema.ToolErrorInfo`: a declared error carries `{ kind: "failure" }`, with `tag` its `_tag` where it has one, beside its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, and a defect or an undeclared failure `{ kind: "internal" }`. Arguments that do not decode already carried `{ kind: "invalidInput" }` from Effect. Text and statuses are unchanged.
 - Effect 4.2's `HttpApiClient`, under `ActionHttp.client`, names its client spans `POST /<path>` with `url.template`, where they were `POST`.
-- `ActionMcp.layerHttp` takes Effect 4.2's `maxSessions`: past 10,000 stateful 2025 sessions by default, the least recently used idle one ends and its id is answered 404, where sessions lasted until a DELETE or the process stopped. Pass `maxSessions: "unbounded"` for the old behaviour.
-- `ActionMcp.runStdio` takes Effect 4.2's `onStdinEnd: "interrupt"`, which ends it when the host closes stdin, interrupting calls in flight, where it waits for them by default. It answers a line of JSON that is no JSON-RPC message, such as `5` or `{}`, `-32600` with `id: null`, where it dropped or decoded it, skips a line of only spaces or tabs, and no longer answers calls in flight with a JSON-RPC `Internal error` when it is stopped. `layerHttp` refuses `onStdinEnd`, a stdio option, at the type level.
+- `ActionMcp.layerHttp` takes Effect 4.2's `maxSessions`: past it, the least recently used idle 2025 session ends and its id is answered 404, where sessions lasted until a DELETE or the process stopped. Pass `maxSessions: "unbounded"` for the old behaviour.
+- `ActionMcp.runStdio` takes Effect 4.2's `onStdinEnd: "interrupt"`, which ends it when the host closes stdin, interrupting calls in flight, where it waits for them by default. It answers a line that is not JSON `-32700` with `id: null`, as over HTTP, where it left it unanswered, and a line of JSON that is no JSON-RPC message, such as `5` or `{}`, `-32600`, where it dropped or decoded it, skips a line of only spaces or tabs, and no longer answers calls in flight with a JSON-RPC `Internal error` when it is stopped. Its options are the new `RunStdioOptions`; `layerHttp` takes only the native options both servers share beside its own, so it refuses `onStdinEnd`.
 
 ### Other changes
 

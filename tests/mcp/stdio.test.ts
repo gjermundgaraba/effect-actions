@@ -391,7 +391,7 @@ describe("runStdio's successes", () => {
 });
 
 it.effect(
-  "leaves a line of stdin that is not JSON unanswered, answers JSON that is no JSON-RPC message -32600, and answers the request after it",
+  "answers a line of stdin that is not JSON -32700 and JSON that is no JSON-RPC message -32600, then the request after them",
   () =>
     Effect.gen(function* () {
       const Ping = Action.make("ping", {
@@ -441,12 +441,16 @@ it.effect(
 
       const lines = output.trimEnd().split("\n");
 
-      expect(lines).toHaveLength(2);
-      expect(JSON.parse(lines[0] ?? "")).toMatchObject({
-        id: null,
-        error: { code: -32_600 },
-      });
-      expect(JSON.parse(lines[1] ?? "")).toMatchObject({
+      expect(lines).toHaveLength(4);
+
+      for (const [index, code] of [-32_700, -32_700, -32_600].entries()) {
+        expect(JSON.parse(lines[index] ?? "")).toMatchObject({
+          id: null,
+          error: { code },
+        });
+      }
+
+      expect(JSON.parse(lines.at(-1) ?? "")).toMatchObject({
         id: 1,
         result: { content: [{ type: "text", text: "pong" }] },
       });

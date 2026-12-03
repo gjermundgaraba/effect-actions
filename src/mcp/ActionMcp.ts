@@ -6,13 +6,10 @@ import {
   Exit,
   Fiber,
   Layer,
-  Option,
   Predicate,
   Schema,
-  Stdio,
-  Stream,
 } from "effect";
-import type { Scope } from "effect";
+import type { Scope, Stdio } from "effect";
 import type { McpProtocol } from "effect/ai";
 import { AiError, McpSchema, McpServer } from "effect/ai";
 import { HttpRouter, HttpServerRequest } from "effect/http";
@@ -93,10 +90,14 @@ export type { Client, ClientOptions } from "./client.js";
 
 export type { Params, RequestOptions } from "./request.js";
 
+type NativeStdioOptions = Parameters<typeof McpServer.layerStdio>[0];
+
+type NativeHttpOptions = Parameters<typeof McpServer.layerHttp>[0];
+
 /**
- * An MCP server, over HTTP or stdio: every native `McpServer.layerStdio` option but `protocols`
- * and `registrations`, the server information, `instructions`, `extensions` and `cacheHints`
- * among them, the actions `A` that are its tools and the event types `A` it serves, and the
+ * An MCP server, over HTTP or stdio: every native option `McpServer.layerStdio` and
+ * `McpServer.layerHttp` both take but `protocols` and `registrations`, the server information,
+ * `instructions`, `extensions` and `cacheHints` among them, the actions `A` that are its tools and the event types `A` it serves, and the
  * native features it serves beside them.
  */
 export interface Options<
@@ -104,7 +105,7 @@ export interface Options<
   R = never,
   A extends Action.Any | Event.Any = Action.Any | Event.Any,
 > extends Omit<
-  Parameters<typeof McpServer.layerStdio>[0],
+  Pick<NativeStdioOptions, keyof NativeStdioOptions & keyof NativeHttpOptions>,
   "protocols" | "registrations"
 > {
   /**
@@ -145,9 +146,9 @@ export interface LayerHttpOptions<
   A extends Action.Any | Event.Any = Action.Any | Event.Any,
 >
   extends
-    Omit<Options<E, R, A>, "onStdinEnd">,
+    Options<E, R, A>,
     Omit<
-      Parameters<typeof McpServer.layerHttp>[0],
+      NativeHttpOptions,
       "protocols" | "path" | "allowSessionTermination" | "registrations"
     > {
   /** The endpoint's route; defaults to `/mcp`. */
@@ -649,8 +650,8 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  * 2025-06-18, as the client negotiates. A 2026-07-28 request stands alone; a client of a 2025
  * revision opens a session with `initialize`, which holds what it sent there and no identity,
  * and lasts until that client ends it with a DELETE, answered 204, or the process stops, or until
- * it is the least recently used idle one beyond `maxSessions`, 10,000 by default, whose id is
- * then answered 404. Protected
+ * it is the least recently used idle one beyond the native `maxSessions`, whose id is then
+ * answered 404. Protected
  * tools need `authentication`; for a serverless host, see `requestScoped`. In a tool call, what
  * middleware provides per request wins over what the endpoint was built with. The event
  * types among `implementations`, or those `actions` lists, are served as SEP-3415 events,
@@ -791,24 +792,18 @@ export function layerHttp(
   return transport.pipe(Layer.provide(middleware.layer));
 }
 
-const isJsonLine = (line: string): boolean =>
-  Option.isSome(Schema.decodeOption(Schema.fromJsonString(Schema.Json))(line));
-
-const jsonLinesOnly = Layer.effect(
-  Stdio.Stdio,
-  Effect.map(Stdio.Stdio, (stdio) =>
-    Stdio.make({
-      ...stdio,
-      stdin: stdio.stdin.pipe(
-        Stream.decodeText,
-        Stream.splitLines,
-        Stream.filter(isJsonLine),
-        Stream.map((line) => `${line}\n`),
-        Stream.encodeText
-      ),
-    })
-  )
-);
+/**
+ * `runStdio`'s options: `Options` and every native `McpServer.layerStdio` option, `onStdinEnd`
+ * among them, except `protocols` and `registrations`, which are fixed.
+ */
+export interface RunStdioOptions<
+  E = never,
+  R = never,
+  A extends Action.Any | Event.Any = Action.Any | Event.Any,
+>
+  extends
+    Options<E, R, A>,
+    Omit<NativeStdioOptions, "protocols" | "registrations"> {}
 
 /**
  * Serve MCP tools through newline-delimited JSON-RPC on standard I/O, speaking MCP
@@ -824,7 +819,7 @@ const jsonLinesOnly = Layer.effect(
  *
  * **Gotchas**
  *
- * - A line that is not JSON goes unanswered, with no `-32700` as over HTTP, and the lines after it are still answered; a line of JSON that is no JSON-RPC message, such as `5` or `{}`, is answered `-32600` with `id: null`.
+ * - A line that is not JSON is answered `-32700` with `id: null`, as over HTTP, and a line of JSON that is no JSON-RPC message, such as `5` or `{}`, `-32600`; the lines after either are still answered.
  * - The layers provided around it log to stdout, among the protocol's lines: apply `ActionCli.logToStderr` to the program, last, as its JSDoc says.
  */
 export function runStdio<
@@ -835,9 +830,13 @@ export function runStdio<
   R = never,
 >(
   implementations: Apps,
-  options: Options<E, R, ActionOf<Member<Apps>> | EventOf<Member<Apps>>> &
+  options: RunStdioOptions<
+    E,
+    R,
+    ActionOf<Member<Apps>> | EventOf<Member<Apps>>
+  > &
     O &
-    NoInfer<Known<O, Options<E, R>>>
+    NoInfer<Known<O, RunStdioOptions<E, R>>>
 ): Effect.Effect<
   void,
   ServerError<Apps, O> | E,
@@ -856,7 +855,7 @@ export function runStdio<
 >;
 export function runStdio(
   apps: Served,
-  { actions, features, ...options }: Options<unknown, unknown>
+  { actions, features, ...options }: RunStdioOptions<unknown, unknown>
 ) {
   const { apps: selected, events } = selectFrom(apps, actions);
   assertEventsServable(events.flatMap((app) => app.events));
@@ -871,7 +870,7 @@ export function runStdio(
         ...options,
         protocols: servingEvents(protocols, serving),
         registrations,
-      }).pipe(Layer.provide(jsonLinesOnly)),
+      }),
     features
   );
 

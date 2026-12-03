@@ -185,6 +185,11 @@ ActionMcp.layerHttp(status, {
   onStdinEnd: "interrupt",
 });
 
+export const stoppedWithStdin = ActionMcp.runStdio(status, {
+  ...options,
+  onStdinEnd: "interrupt",
+});
+
 const listed = Action.implement(
   [Action.make("first", read), Action.make("second", read)],
   {
