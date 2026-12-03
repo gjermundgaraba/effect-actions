@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+**The `effect` peer is `~4.2.0`, where it was `~4.1.4`.** `ActionMcp` uses `McpSchema.ToolErrorInfo`, which Effect 4.2.0 adds, and its tests pin 4.2's MCP and HTTP behaviour. Migrate: move `effect` and every `@effect/*` package to 4.2.0 together, following Effect's 4.2.0 release notes; their breaking changes include `RpcServer.layerProtocolStdio()` becoming a function, `Cookies.cookies` becoming an array, `HttpRouter.serve` always building its own router, `Yaml.parse` returning a `Result` and `HttpClient.withRateLimiter`'s widened error type.
+
+### Changes
+
+- `ActionMcp` classifies its error results as Effect 4.2's `McpServer` does, in `_meta["website.effect/toolError"]`, decoded by `McpSchema.ToolErrorInfo`: a declared error carries `{ kind: "failure", tag }` beside its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, and a defect or an undeclared failure `{ kind: "internal" }`. Arguments that do not decode already carried `{ kind: "invalidInput" }` from Effect. Text and statuses are unchanged.
+- Effect 4.2's `HttpApiClient`, under `ActionHttp.client`, names its client spans `POST /<path>` with `url.template`, where they were `POST`.
+
+### Other changes
+
+- Built and tested on Effect 4.2.0.
+
 ## 0.39.1
 
 ### Changes
