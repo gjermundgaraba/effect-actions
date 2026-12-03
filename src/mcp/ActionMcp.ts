@@ -136,8 +136,8 @@ export interface Options<
 
 /**
  * One Streamable HTTP MCP endpoint: `Options`, `authentication`, `requestScoped`, and every native
- * `McpServer.layerHttp` option, `allowedOrigins` among them, except `protocols`, `registrations`
- * and `allowSessionTermination`, which are fixed.
+ * `McpServer.layerHttp` option, `allowedOrigins` and `maxSessions` among them, except `protocols`,
+ * `registrations` and `allowSessionTermination`, which are fixed.
  */
 export interface LayerHttpOptions<
   E = never,
@@ -145,7 +145,7 @@ export interface LayerHttpOptions<
   A extends Action.Any | Event.Any = Action.Any | Event.Any,
 >
   extends
-    Options<E, R, A>,
+    Omit<Options<E, R, A>, "onStdinEnd">,
     Omit<
       Parameters<typeof McpServer.layerHttp>[0],
       "protocols" | "path" | "allowSessionTermination" | "registrations"
@@ -648,7 +648,9 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  * Serve MCP tools over one Streamable HTTP endpoint, speaking MCP 2026-07-28, 2025-11-25 or
  * 2025-06-18, as the client negotiates. A 2026-07-28 request stands alone; a client of a 2025
  * revision opens a session with `initialize`, which holds what it sent there and no identity,
- * and lasts until that client ends it with a DELETE, answered 204, or the process stops. Protected
+ * and lasts until that client ends it with a DELETE, answered 204, or the process stops, or until
+ * it is the least recently used idle one beyond `maxSessions`, 10,000 by default, whose id is
+ * then answered 404. Protected
  * tools need `authentication`; for a serverless host, see `requestScoped`. In a tool call, what
  * middleware provides per request wins over what the endpoint was built with. The event
  * types among `implementations`, or those `actions` lists, are served as SEP-3415 events,
@@ -663,7 +665,7 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  * - A success is `isError: false` with `structuredContent` its JSON and the same JSON as one text block, both `null` for an action without `success`; an `Action.Image` field is left out of `structuredContent` and its text, its block following them, and a success of images alone has no `structuredContent`.
  * - A success whose schema encodes only to a string, such as `Schema.String`, a string literal or `Schema.DateTimeUtc`, is its raw text as one text block on every revision, with no `structuredContent` and no `outputSchema`, since Claude Code shows a model serialized `structuredContent` in place of every text block: return file contents or command output as such a string, never as a field of an object, which reaches a model JSON-escaped.
  * - A union holding a string, such as `Schema.NullOr(Schema.String)` or an optional string, is sent as any other success, so a 2026-07-28 client gets the string as `structuredContent` and JSON-quoted text, which reaches a Claude Code model escaped: return `""` for nothing, not `null`.
- * - A declared error is an `isError: true` tool result in a 200 whose one text block is its `message`, or the error itself when it is a string, or its JSON when it has no `message` or an empty one, with its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, from which `client` decodes it, Effect's `McpSchema.ToolErrorInfo` `{ kind: "failure", tag }` in `_meta["website.effect/toolError"]`, and no `structuredContent`: write each `message` for the model, since its other fields reach a model only through it; a refusal is answered as `Action.Unauthenticated` and `Action.Forbidden` say.
+ * - A declared error is an `isError: true` tool result in a 200 whose one text block is its `message`, or the error itself when it is a string, or its JSON when it has no `message` or an empty one, with its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, from which `client` decodes it, Effect's `McpSchema.ToolErrorInfo` `{ kind: "failure" }` in `_meta["website.effect/toolError"]`, with `tag` its `_tag` where it has a non-empty one, and no `structuredContent`: write each `message` for the model, since its other fields reach a model only through it; a refusal is answered as `Action.Unauthenticated` and `Action.Forbidden` say.
  * - An action answering a stream, `Action.Stream`, answers its elements collected into one array once the stream ends, a success of that array.
  * - An action declaring `progress` sends each value as `notifications/progress` on the `progressToken` its call's `_meta` carries, before the result: `progress` counts from 1, `message` is the value's JSON and `_meta["io.github.gjermundgaraba.effect-actions/progress"]` the value; a call without a token gets none.
  * - Arguments that do not decode never reach the handler: an `isError: true` result in a 200, text `Invalid parameters for tool '<name>': …` with `{ kind: "invalidInput" }` in `_meta["website.effect/toolError"]`, or for a 2025-06-18 client a JSON-RPC error.
@@ -812,7 +814,8 @@ const jsonLinesOnly = Layer.effect(
  * Serve MCP tools through newline-delimited JSON-RPC on standard I/O, speaking MCP
  * 2026-07-28, 2025-11-25 or 2025-06-18, as the host negotiates: the whole
  * program of an MCP subprocess, which succeeds once the host closes its side and every call
- * in flight has been answered. A signal interrupts it. Its own Effect logs and `Console` output
+ * in flight has been answered, or, with `onStdinEnd: "interrupt"`, once the host closes its
+ * side, interrupting the calls in flight unanswered. A signal interrupts it. Its own Effect logs and `Console` output
  * go to stderr, since stdout carries the protocol. The host supplies the `Stdio` service, and
  * provides the identity around `runStdio`; arguments are tool input only and never establish
  * request identity or authority, and each implementation's `authorize` runs for its protected
@@ -821,7 +824,7 @@ const jsonLinesOnly = Layer.effect(
  *
  * **Gotchas**
  *
- * - A line that is not JSON goes unanswered, with no `-32700` as over HTTP, and the lines after it are still answered.
+ * - A line that is not JSON goes unanswered, with no `-32700` as over HTTP, and the lines after it are still answered; a line of JSON that is no JSON-RPC message, such as `5` or `{}`, is answered `-32600` with `id: null`.
  * - The layers provided around it log to stdout, among the protocol's lines: apply `ActionCli.logToStderr` to the program, last, as its JSDoc says.
  */
 export function runStdio<

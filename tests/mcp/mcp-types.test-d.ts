@@ -179,6 +179,12 @@ ActionMcp.layerHttp(status, {
   registrations: Layer.empty,
 });
 
+ActionMcp.layerHttp(status, {
+  ...options,
+  // @ts-expect-error -- A stdio option.
+  onStdinEnd: "interrupt",
+});
+
 const listed = Action.implement(
   [Action.make("first", read), Action.make("second", read)],
   {

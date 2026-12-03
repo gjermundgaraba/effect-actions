@@ -113,8 +113,8 @@ Recheck these on an upgrade of the dependency named.
   - A server or client span records a request's query in `url.full` and `url.query`, and its headers only where `TracerHeaderFilter` admits them, redacting only `CurrentRedactedNames`; `HttpApi.RedactedNames` (4.1.4, unstable) adds names for an `HttpApi`'s endpoints alone, so `http/redacted.ts` names an API key's query parameter or header there, and `ActionMcp` and `protect`ed routes, not `HttpApi` endpoints, get no such names. Since 4.1.6 an endpoint also redacts, unlisted, the params, query and header fields whose schema holds a `Redacted` (`http-api/internal/redactedKeys.ts`); an `HttpApiSecurity` credential is in no endpoint schema, so `http/redacted.ts` still names it.
   - `HttpApiSchema` reads `httpApiStatus` from the checks, last to first and into groups, then the schema's annotations, then its key's, an explicit `undefined` clearing it; that reader is private, so `contract/status.ts` mirrors it.
 - Effect, RPC:
-  - `reconnectUntil` copies `defaultRetryPolicy` from effect 4.1.6 `src/rpc/RpcClient.ts`, which Effect does not export.
-  - `Testing.layer`'s `isClientError` copies the private `isClientError` of effect 4.1.7 `src/http/HttpEffect.ts`, which skips reporting the 400 and 404 client errors.
+  - `reconnectUntil` copies `defaultRetryPolicy` from effect 4.2.0 `src/rpc/RpcClient.ts`, which Effect does not export.
+  - `Testing.layer`'s `isClientError` copies the private `isClientError` of effect 4.2.0 `src/http/HttpEffect.ts`, which skips reporting the 400 and 404 client errors.
   - Only the HTTP protocol lacks chunk acknowledgement (`supportsAck: false`), so only it gets a watch's silence rule.
   - The HTTP protocol reads any status's body as frames, and the server answers an unserved tag with `Unknown request tag: <tag>`; `tests/rpc/rpc.test.ts` pins that message, `tests/rpc/events.test.ts` what the client does with both, and `ActionRpc.client`'s watch with no `mode` polls where its stream rpc is answered with it, as `tests/rpc/poll.test.ts` fails if it does not.
 - Effect, MCP (4.1.6):
