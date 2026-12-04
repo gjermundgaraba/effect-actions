@@ -19,6 +19,7 @@ export interface Field {
 export interface Lift {
   readonly fields: readonly Field[];
   readonly rest: Codec | undefined;
+  readonly otherwise: Codec | undefined;
 }
 
 const kindOfUnsuspended = (ast: SchemaAST.AST) => kindOf(unsuspended(ast));
@@ -71,11 +72,37 @@ export const liftOf = (success: Codec): Lift => {
   const whole = wholeSuccessMediaOf(ast);
 
   if (whole !== undefined) {
-    return { fields: [{ name: undefined, ...whole }], rest: undefined };
+    return {
+      fields: [{ name: undefined, ...whole }],
+      rest: undefined,
+      otherwise: undefined,
+    };
+  }
+
+  if (SchemaAST.isUnion(ast) && ast.encoding === undefined) {
+    const members = ast.types.map(
+      (member) => [member, wholeSuccessMediaOf(member)] as const
+    );
+
+    const media = members.flatMap(([, lifted]) =>
+      lifted === undefined ? [] : [{ name: undefined, ...lifted }]
+    );
+
+    const others = members.flatMap(([member, lifted]) =>
+      lifted === undefined ? [Schema.make<Codec>(member)] : []
+    );
+
+    if (media.length > 0) {
+      return {
+        fields: media,
+        rest: undefined,
+        otherwise: others.length > 1 ? Schema.Union(others) : others[0],
+      };
+    }
   }
 
   if (!SchemaAST.isObjects(ast) || ast.encoding !== undefined) {
-    return { fields: [], rest: success };
+    return { fields: [], rest: success, otherwise: undefined };
   }
 
   const fields = ast.propertySignatures.flatMap(({ name, type }) => {
@@ -85,7 +112,7 @@ export const liftOf = (success: Codec): Lift => {
   });
 
   if (fields.length === 0) {
-    return { fields, rest: success };
+    return { fields, rest: success, otherwise: undefined };
   }
 
   const names = new Set<PropertyKey>(fields.map(({ name }) => name));
@@ -96,6 +123,7 @@ export const liftOf = (success: Codec): Lift => {
 
   return {
     fields,
+    otherwise: undefined,
     rest:
       rest.length === 0 && ast.indexSignatures.length === 0
         ? undefined

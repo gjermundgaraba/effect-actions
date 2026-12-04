@@ -227,7 +227,13 @@ const callTool = <S extends Action.Any["success"]>(
           );
     }
 
-    if (lift.fields.length === 0 && isText(success)) {
+    const answersText =
+      lift.fields.length === 0
+        ? isText(success)
+        : lift.otherwise !== undefined &&
+          result.content.every((block) => block.type === "text");
+
+    if (answersText) {
       if (firstText === undefined || result.structuredContent !== undefined) {
         return yield* callError(
           method,
@@ -259,7 +265,7 @@ const callTool = <S extends Action.Any["success"]>(
  * encoded with the action's schema, and the success decoded from its structured content, each
  * media field from the blocks whose `_meta` names it, a success that is media, or whose
  * every field is, from its blocks alone, and a success whose schema encodes only to a string
- * from its text block. A declared error the tool returns, the action's own or a refusal, is its
+ * from its text block; a union of the two from its image blocks when it has any, else its text. A declared error the tool returns, the action's own or a refusal, is its
  * decoded value, read from the result's `_meta`, and so is a refusal the endpoint's authentication answers
  * with: a test telling a 401 or 403 from a tool result asserts the status of a request `request`
  * builds. The argument may be omitted when `{}` is a valid input. Where `contracts` lists event

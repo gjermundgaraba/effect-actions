@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- A success may be a union of `Action.Image`, or an array of it, and members that encode only to a string, such as `Schema.Union([Schema.String, Action.Image])`. An MCP tool answers a string as its raw text block alone and an image as its image block alone, `ActionMcp.client` decodes either back, and a toolkit tool sends a model the text or the image as a file part. `ActionMcp` refused media in a union before; it still refuses a union of media and a member that encodes to anything else, naming the action.
+
 ## 0.40.0
 
 ### Breaking changes

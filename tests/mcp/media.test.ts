@@ -812,6 +812,48 @@ describe("the rest of a media success", () => {
   );
 });
 
+describe("a union of text and media", () => {
+  const View = Action.make("view", {
+    ...read,
+    input: { picture: Schema.Boolean },
+    success: Schema.Union([Schema.String, Action.Image]),
+  });
+
+  const viewing = Action.implement(View, ({ picture }) =>
+    Effect.succeed(picture ? image : 'say "hi"')
+  );
+
+  it.effect(
+    "answers its text as the raw text block and its image as the image block alone, and ActionMcp.client decodes both",
+    () =>
+      Effect.gen(function* () {
+        const [listed = "", ...answered] = yield* answersOverHttp([
+          { method: "tools/list" },
+          call("view", { picture: false }),
+          call("view", { picture: true }),
+        ]);
+
+        expect(answered.map(replyOf)).toStrictEqual([
+          {
+            result: {
+              isError: false,
+              content: [{ type: "text", text: 'say "hi"' }],
+            },
+          },
+          { result: { isError: false, content: [imageBlockAsSent(image)] } },
+        ]);
+        expect(listed).not.toContain("outputSchema");
+
+        const client = yield* ActionMcp.client([View]);
+
+        expect(yield* client.view({ picture: false })).toBe('say "hi"');
+        expect(yield* client.view({ picture: true })).toStrictEqual(image);
+      }).pipe(
+        Effect.provide(Testing.layer(ActionMcp.layerHttp(viewing, options)))
+      )
+  );
+});
+
 const clientAnsweringEveryCallWith = (result: Schema.Json) =>
   Effect.provideService(
     HttpClient.HttpClient,
@@ -974,6 +1016,7 @@ describe("misplaced media", () => {
       })
     ),
     optionalSuccess: Schema.UndefinedOr(Action.Image),
+    besideStructured: Schema.Union([Screen, Action.Image]),
     framed: Framed,
     tree: ImageTree,
   };
@@ -996,7 +1039,8 @@ describe("misplaced media", () => {
 
   it("refuses media where no tool lifts it when the server is made, naming every such action", () => {
     const message =
-      "MCP media must be the success or an array of it, or a top-level field of a struct " +
+      "MCP media must be the success or an array of it, a member of a union success whose " +
+      "other members encode to a string, or a top-level field of a struct " +
       `success, one, optional or a required array: ${misplaced.map(({ name }) => name).join(", ")} ` +
       "(make the image such a field, or give an optional array as a required one, empty when " +
       "absent; an image in input or an error is not served over MCP, so leave that action out " +

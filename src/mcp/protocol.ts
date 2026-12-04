@@ -168,10 +168,17 @@ const holdsMediaAnywhere = (ast: SchemaAST.AST): boolean => {
   return false;
 };
 
-export const isMisplaced = (action: Action.Any, { rest }: Lift): boolean =>
-  [action.input, ...action.error, ...(rest === undefined ? [] : [rest])].some(
-    ({ ast }) => holdsMediaAnywhere(ast)
-  );
+export const isMisplaced = (
+  action: Action.Any,
+  { rest, otherwise }: Lift
+): boolean =>
+  [
+    action.input,
+    ...action.error,
+    ...(rest === undefined ? [] : [rest]),
+    ...(otherwise === undefined ? [] : [otherwise]),
+  ].some(({ ast }) => holdsMediaAnywhere(ast)) ||
+  (otherwise !== undefined && !isText(otherwise));
 
 const mediaOf = (
   { name, kind, many }: Field,

@@ -63,8 +63,20 @@ const Render = Action.make("render", {
   progress: { percent: Schema.Finite },
 });
 
+const Note = Action.make("note", {
+  ...read,
+  success: Schema.Union([Schema.String, Action.Image]),
+});
+
+const Seen = Action.make("seen", {
+  ...read,
+  success: Schema.Union([Schema.String, Action.Image]),
+});
+
 const tools = ActionToolkit.make(
-  Action.implement([Shot, Album, Framed, Caption, Nested, Render], {
+  Action.implement([Shot, Album, Framed, Caption, Nested, Render, Note, Seen], {
+    note: () => Effect.succeed("bed"),
+    seen: () => Effect.succeed(image),
     shot: () => Effect.succeed({ caption: "bed", image }),
     album: () => Effect.succeed([image, photo]),
     framed: () => Effect.succeed({ image }),
@@ -111,6 +123,20 @@ describe("a toolkit tool of an action answering media", () => {
           filePartOf(photo),
         ]);
         expect(framed?.modelOutput).toMatchObject([filePartOf(image)]);
+      })
+  );
+
+  it.effect(
+    "sends a union of text and an image as its text, or as its image alone",
+    () =>
+      Effect.gen(function* () {
+        const [note] = yield* resultsOf("note");
+        const [seen] = yield* resultsOf("seen");
+
+        expect(note?.modelOutput).toMatchObject([
+          { type: "text", text: "bed" },
+        ]);
+        expect(seen?.modelOutput).toMatchObject([filePartOf(image)]);
       })
   );
 
