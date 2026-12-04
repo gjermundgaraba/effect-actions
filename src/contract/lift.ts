@@ -16,11 +16,18 @@ export interface Field {
   readonly many: boolean;
 }
 
-export interface Lift {
-  readonly fields: readonly Field[];
-  readonly rest: Codec | undefined;
-  readonly otherwise: Codec | undefined;
-}
+export type Lift =
+  | { readonly _tag: "Plain"; readonly success: Codec }
+  | {
+      readonly _tag: "Fields";
+      readonly fields: readonly Field[];
+      readonly rest: Codec | undefined;
+    }
+  | {
+      readonly _tag: "Either";
+      readonly fields: readonly Field[];
+      readonly otherwise: Codec;
+    };
 
 const kindOfUnsuspended = (ast: SchemaAST.AST) => kindOf(unsuspended(ast));
 
@@ -73,9 +80,9 @@ export const liftOf = (success: Codec): Lift => {
 
   if (whole !== undefined) {
     return {
+      _tag: "Fields",
       fields: [{ name: undefined, ...whole }],
       rest: undefined,
-      otherwise: undefined,
     };
   }
 
@@ -92,17 +99,21 @@ export const liftOf = (success: Codec): Lift => {
       lifted === undefined ? [Schema.make<Codec>(member)] : []
     );
 
+    const [only, ...more] = others;
+
     if (media.length > 0) {
-      return {
-        fields: media,
-        rest: undefined,
-        otherwise: others.length > 1 ? Schema.Union(others) : others[0],
-      };
+      return only === undefined
+        ? { _tag: "Fields", fields: media, rest: undefined }
+        : {
+            _tag: "Either",
+            fields: media,
+            otherwise: more.length === 0 ? only : Schema.Union(others),
+          };
     }
   }
 
   if (!SchemaAST.isObjects(ast) || ast.encoding !== undefined) {
-    return { fields: [], rest: success, otherwise: undefined };
+    return { _tag: "Plain", success };
   }
 
   const fields = ast.propertySignatures.flatMap(({ name, type }) => {
@@ -112,7 +123,7 @@ export const liftOf = (success: Codec): Lift => {
   });
 
   if (fields.length === 0) {
-    return { fields, rest: success, otherwise: undefined };
+    return { _tag: "Plain", success };
   }
 
   const names = new Set<PropertyKey>(fields.map(({ name }) => name));
@@ -122,8 +133,8 @@ export const liftOf = (success: Codec): Lift => {
     ast.annotations ?? {};
 
   return {
+    _tag: "Fields",
     fields,
-    otherwise: undefined,
     rest:
       rest.length === 0 && ast.indexSignatures.length === 0
         ? undefined
@@ -140,10 +151,10 @@ export interface Lifted {
 }
 
 export const liftedFrom = (
-  lift: Lift,
+  fields: readonly Field[],
   success: ErasedValue
 ): readonly Lifted[] =>
-  lift.fields.flatMap(({ name, kind, many }) => {
+  fields.flatMap(({ name, kind, many }) => {
     const field =
       name !== undefined && Predicate.hasProperty(success, name)
         ? success[name]

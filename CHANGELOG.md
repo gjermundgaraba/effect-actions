@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.1
+
+### Changes
+
+- A toolkit tool whose success is a union of `Action.Image` and another member sends the model that member's JSON when it answers it, where a member that encodes to no string sent nothing, and an empty array of images as no parts, where it threw.
+
 ## 0.41.0
 
 ### Changes

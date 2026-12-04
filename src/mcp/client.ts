@@ -228,9 +228,9 @@ const callTool = <S extends Action.Any["success"]>(
     }
 
     const answersText =
-      lift.fields.length === 0
+      lift._tag === "Plain"
         ? isText(success)
-        : lift.otherwise !== undefined &&
+        : lift._tag === "Either" &&
           result.content.every((block) => block.type === "text");
 
     if (answersText) {
@@ -245,7 +245,11 @@ const callTool = <S extends Action.Any["success"]>(
       return yield* Schema.decodeEffect(Schema.toCodecJson(success))(firstText);
     }
 
-    if (result.structuredContent === undefined && lift.rest !== undefined) {
+    const servesStructured =
+      lift._tag === "Plain" ||
+      (lift._tag === "Fields" && lift.rest !== undefined);
+
+    if (servesStructured && result.structuredContent === undefined) {
       return yield* callError(
         method,
         name,
@@ -254,7 +258,7 @@ const callTool = <S extends Action.Any["success"]>(
     }
 
     return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(success))(
-      unliftedFrom(lift, result)
+      unliftedFrom(lift._tag === "Plain" ? [] : lift.fields, result)
     );
   });
 };

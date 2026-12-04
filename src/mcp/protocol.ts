@@ -168,17 +168,34 @@ const holdsMediaAnywhere = (ast: SchemaAST.AST): boolean => {
   return false;
 };
 
-export const isMisplaced = (
-  action: Action.Any,
-  { rest, otherwise }: Lift
-): boolean =>
-  [
-    action.input,
-    ...action.error,
-    ...(rest === undefined ? [] : [rest]),
-    ...(otherwise === undefined ? [] : [otherwise]),
-  ].some(({ ast }) => holdsMediaAnywhere(ast)) ||
-  (otherwise !== undefined && !isText(otherwise));
+const servedBeside = (lift: Lift): Codec | undefined => {
+  switch (lift._tag) {
+    case "Plain": {
+      return lift.success;
+    }
+
+    case "Fields": {
+      return lift.rest;
+    }
+
+    case "Either": {
+      return lift.otherwise;
+    }
+  }
+};
+
+export const isMisplaced = (action: Action.Any, lift: Lift): boolean => {
+  const served = servedBeside(lift);
+
+  return (
+    [
+      action.input,
+      ...action.error,
+      ...(served === undefined ? [] : [served]),
+    ].some(({ ast }) => holdsMediaAnywhere(ast)) ||
+    (lift._tag === "Either" && !isText(lift.otherwise))
+  );
+};
 
 const mediaOf = (
   { name, kind, many }: Field,
@@ -193,8 +210,11 @@ const mediaOf = (
   return many || values.length > 1 ? values : values[0];
 };
 
-export const unliftedFrom = (lift: Lift, result: McpSchema.CallToolResult) => {
-  const [whole] = lift.fields;
+export const unliftedFrom = (
+  fields: readonly Field[],
+  result: McpSchema.CallToolResult
+) => {
+  const [whole] = fields;
 
   if (whole !== undefined && whole.name === undefined) {
     return mediaOf(whole, result);
@@ -206,11 +226,11 @@ export const unliftedFrom = (lift: Lift, result: McpSchema.CallToolResult) => {
     return structuredContent;
   }
 
-  const lifted = new Set(lift.fields.map(({ name }) => name));
+  const lifted = new Set(fields.map(({ name }) => name));
 
   return Object.fromEntries([
     ...Object.entries(structuredContent).filter(([key]) => !lifted.has(key)),
-    ...lift.fields.flatMap((field) => {
+    ...fields.flatMap((field) => {
       const value = mediaOf(field, result);
 
       return field.name === undefined || value === undefined
