@@ -73,18 +73,36 @@ const Seen = Action.make("seen", {
   success: Schema.Union([Schema.String, Action.Image]),
 });
 
+const Card = Action.make("card", {
+  ...read,
+  success: Schema.Union([
+    Schema.Struct({ title: Schema.String }),
+    Action.Image,
+  ]),
+});
+
+const Strip = Action.make("strip", {
+  ...read,
+  success: Schema.Union([Schema.String, Schema.Array(Action.Image)]),
+});
+
 const tools = ActionToolkit.make(
-  Action.implement([Shot, Album, Framed, Caption, Nested, Render, Note, Seen], {
-    note: () => Effect.succeed("bed"),
-    seen: () => Effect.succeed(image),
-    shot: () => Effect.succeed({ caption: "bed", image }),
-    album: () => Effect.succeed([image, photo]),
-    framed: () => Effect.succeed({ image }),
-    caption: () => Effect.succeed({ caption: "bed" }),
-    nested: () => Effect.succeed({ screen: { image } }),
-    render: (_input, { progress }) =>
-      Effect.as(progress({ percent: 50 }), { caption: "bed", image }),
-  })
+  Action.implement(
+    [Shot, Album, Framed, Caption, Nested, Render, Note, Seen, Card, Strip],
+    {
+      card: () => Effect.succeed({ title: "bed" }),
+      strip: () => Effect.succeed([]),
+      note: () => Effect.succeed("bed"),
+      seen: () => Effect.succeed(image),
+      shot: () => Effect.succeed({ caption: "bed", image }),
+      album: () => Effect.succeed([image, photo]),
+      framed: () => Effect.succeed({ image }),
+      caption: () => Effect.succeed({ caption: "bed" }),
+      nested: () => Effect.succeed({ screen: { image } }),
+      render: (_input, { progress }) =>
+        Effect.as(progress({ percent: 50 }), { caption: "bed", image }),
+    }
+  )
 );
 
 const resultsOf = (name: keyof typeof tools.toolkit.tools) =>
@@ -137,6 +155,18 @@ describe("a toolkit tool of an action answering media", () => {
           { type: "text", text: "bed" },
         ]);
         expect(seen?.modelOutput).toMatchObject([filePartOf(image)]);
+      })
+  );
+
+  it.effect(
+    "sends a union's other member as its JSON, and an empty array of images as nothing",
+    () =>
+      Effect.gen(function* () {
+        const [card] = yield* resultsOf("card");
+        const [strip] = yield* resultsOf("strip");
+
+        expect(card?.modelOutput).toMatchObject([textPartOf({ title: "bed" })]);
+        expect(strip?.modelOutput).toStrictEqual([]);
       })
   );
 

@@ -254,6 +254,22 @@ const assertToolsServable = (
   }
 };
 
+const structuredOf = (lift: Lift): Codec | undefined => {
+  switch (lift._tag) {
+    case "Plain": {
+      return lift.success;
+    }
+
+    case "Fields": {
+      return lift.rest;
+    }
+
+    case "Either": {
+      return undefined;
+    }
+  }
+};
+
 const nativeInternalErrorText =
   "Tool execution failed due to an internal server error.";
 
@@ -363,10 +379,13 @@ const registerTools = Effect.fnUntraced(function* (
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const run = answeringWhole(action, handler) as ErasedHandler<never>;
     const lift = liftOf(toolSuccess);
-    const media = lift.fields.length === 0 ? undefined : lift;
 
-    const structuredSuccess = media === undefined ? toolSuccess : media.rest;
-    const text = media === undefined && isText(toolSuccess);
+    const structuredSuccess = structuredOf(lift);
+
+    const text = lift._tag === "Plain" && isText(toolSuccess);
+
+    const isOtherwise =
+      lift._tag === "Either" ? Schema.is(lift.otherwise) : () => false;
 
     const structured =
       structuredSuccess === undefined || text
@@ -401,20 +420,19 @@ const registerTools = Effect.fnUntraced(function* (
     const call = (input: ErasedValue) =>
       asCaller(authentication, action, reported(input));
 
-    const liftedFieldNames = new Set(media?.fields.map(({ name }) => name));
+    const liftedFieldNames = new Set(
+      lift._tag === "Plain" ? [] : lift.fields.map(({ name }) => name)
+    );
 
     const resultOf = (encoded: ErasedValue, success: ErasedValue) => {
-      const answer =
-        text || media?.otherwise !== undefined ? encoded : undefined;
-
-      if (Predicate.isString(answer)) {
+      if ((text || isOtherwise(success)) && Predicate.isString(encoded)) {
         return new McpSchema.CallToolResult({
           isError: false,
-          content: [{ type: "text", text: answer }],
+          content: [{ type: "text", text: encoded }],
         });
       }
 
-      if (media === undefined) {
+      if (lift._tag === "Plain") {
         return new McpSchema.CallToolResult({
           isError: false,
           structuredContent: encoded,
@@ -422,7 +440,7 @@ const registerTools = Effect.fnUntraced(function* (
         });
       }
 
-      const blocks = liftedFrom(media, success).map(contentBlockOf);
+      const blocks = liftedFrom(lift.fields, success).map(contentBlockOf);
 
       if (structured === undefined) {
         return new McpSchema.CallToolResult({

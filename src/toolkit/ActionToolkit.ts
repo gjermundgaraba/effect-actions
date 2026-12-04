@@ -32,6 +32,7 @@ import type {
   ErasedValue,
 } from "../contract/implementation.js";
 import { liftedFrom, liftOf } from "../contract/lift.js";
+import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import { progressSink } from "../contract/progress.js";
 import { provideServed } from "../contract/serving.js";
@@ -183,41 +184,51 @@ type ProgressOf<P> = P extends Codec
     >
   : never;
 
+const jsonTextPartOf = (encoded: unknown) =>
+  Prompt.textPart({
+    text: Predicate.isString(encoded) ? encoded : JSON.stringify(encoded),
+  });
+
+const filePartsOf = (lifted: readonly Lifted[]) =>
+  lifted.map(({ value }) =>
+    Prompt.filePart({ mediaType: value.mimeType, data: value.data })
+  );
+
 const modelOutputOf = (success: Codec) => {
   const lift = liftOf(success);
 
-  if (lift.fields.length === 0) {
-    return undefined;
+  switch (lift._tag) {
+    case "Plain": {
+      return undefined;
+    }
+
+    case "Either": {
+      const isOtherwise = Schema.is(lift.otherwise);
+
+      const encodeOtherwise = Schema.encodeUnknownSync(
+        Schema.toCodecJson(lift.otherwise)
+      );
+
+      return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] =>
+        isOtherwise(result)
+          ? [jsonTextPartOf(encodeOtherwise(result))]
+          : filePartsOf(liftedFrom(lift.fields, result));
+    }
+
+    case "Fields": {
+      const encodeRest =
+        lift.rest === undefined
+          ? undefined
+          : Schema.encodeUnknownSync(Schema.toCodecJson(lift.rest));
+
+      return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] => [
+        ...(encodeRest === undefined
+          ? []
+          : [Prompt.textPart({ text: JSON.stringify(encodeRest(result)) })]),
+        ...filePartsOf(liftedFrom(lift.fields, result)),
+      ];
+    }
   }
-
-  const encodeRest =
-    lift.rest === undefined
-      ? undefined
-      : Schema.encodeUnknownSync(Schema.toCodecJson(lift.rest));
-
-  const encodeOtherwise =
-    lift.otherwise === undefined
-      ? undefined
-      : Schema.encodeUnknownSync(Schema.toCodecJson(lift.otherwise));
-
-  const textOf = (result: ErasedValue) => {
-    const text =
-      encodeOtherwise === undefined || liftedFrom(lift, result).length > 0
-        ? undefined
-        : encodeOtherwise(result);
-
-    return Predicate.isString(text) ? [Prompt.textPart({ text })] : [];
-  };
-
-  return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] => [
-    ...textOf(result),
-    ...(encodeRest === undefined
-      ? []
-      : [Prompt.textPart({ text: JSON.stringify(encodeRest(result)) })]),
-    ...liftedFrom(lift, result).map(({ value }) =>
-      Prompt.filePart({ mediaType: value.mimeType, data: value.data })
-    ),
-  ];
 };
 
 const jsonToolOf = (action: Action.Any) => {
