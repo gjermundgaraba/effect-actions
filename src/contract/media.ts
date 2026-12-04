@@ -12,8 +12,9 @@ export const Media = Schema.Struct({
 
 /**
  * An image, a media field of a success: `{ data: Uint8Array, mimeType: string }`, `mimeType` such
- * as `image/png`. A top-level field of a struct success, one, optional, or a required array, or the
- * whole success, one or an array: an MCP tool lifts it into an image block of its own, a toolkit tool
+ * as `image/png`. A top-level field of a struct success, one, optional, or a required array, the
+ * whole success, one or an array, or a member of a union success whose other members encode to a
+ * string, such as a tool answering a file's text or its image: an MCP tool lifts it into an image block of its own, a toolkit tool
  * into a file part of what its model reads, and every other surface sends it as JSON, the bytes in
  * base64. `ActionMcp` refuses it anywhere else, and a toolkit sends it there in the JSON.
  *

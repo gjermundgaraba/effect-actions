@@ -249,7 +249,7 @@ const assertToolsServable = (
 
   if (misplaced.length > 0) {
     throw new Error(
-      `MCP media must be the success or an array of it, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of actions)`
+      `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of actions)`
     );
   }
 };
@@ -404,11 +404,13 @@ const registerTools = Effect.fnUntraced(function* (
     const liftedFieldNames = new Set(media?.fields.map(({ name }) => name));
 
     const resultOf = (encoded: ErasedValue, success: ErasedValue) => {
-      if (text) {
+      const answer =
+        text || media?.otherwise !== undefined ? encoded : undefined;
+
+      if (Predicate.isString(answer)) {
         return new McpSchema.CallToolResult({
           isError: false,
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          content: [{ type: "text", text: encoded as string }],
+          content: [{ type: "text", text: answer }],
         });
       }
 
@@ -665,6 +667,7 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  *
  * - A success is `isError: false` with `structuredContent` its JSON and the same JSON as one text block, both `null` for an action without `success`; an `Action.Image` field is left out of `structuredContent` and its text, its block following them, and a success of images alone has no `structuredContent`.
  * - A success whose schema encodes only to a string, such as `Schema.String`, a string literal or `Schema.DateTimeUtc`, is its raw text as one text block on every revision, with no `structuredContent` and no `outputSchema`, since Claude Code shows a model serialized `structuredContent` in place of every text block: return file contents or command output as such a string, never as a field of an object, which reaches a model JSON-escaped.
+ * - A union success of `Action.Image`, or an array of it, and members that encode only to a string, such as `Schema.Union([Schema.String, Action.Image])`, answers a string as its raw text block alone and media as its image blocks alone, with no `structuredContent` and no `outputSchema`; a union of media and a member that encodes to anything else is refused as the endpoint is made.
  * - A union holding a string, such as `Schema.NullOr(Schema.String)` or an optional string, is sent as any other success, so a 2026-07-28 client gets the string as `structuredContent` and JSON-quoted text, which reaches a Claude Code model escaped: return `""` for nothing, not `null`.
  * - A declared error is an `isError: true` tool result in a 200 whose one text block is its `message`, or the error itself when it is a string, or its JSON when it has no `message` or an empty one, with its JSON in `_meta["io.github.gjermundgaraba.effect-actions/error"]`, from which `client` decodes it, Effect's `McpSchema.ToolErrorInfo` `{ kind: "failure" }` in `_meta["website.effect/toolError"]`, with `tag` its `_tag` where it has a non-empty one, and no `structuredContent`: write each `message` for the model, since its other fields reach a model only through it; a refusal is answered as `Action.Unauthenticated` and `Action.Forbidden` say.
  * - An action answering a stream, `Action.Stream`, answers its elements collected into one array once the stream ends, a success of that array.

@@ -72,7 +72,7 @@ A tool is its contract ([Action.md](Action.md#define-a-contract)): a model knows
 
 ## Return images and other media
 
-Give the success an `Action.Image` field and return its bytes and MIME type from the handler: `get_camera_snapshot` in [mcp-tools/src/printers/Printers.ts](node_modules/@gjermundgaraba/effect-actions/examples/mcp-tools/src/printers/Printers.ts); `ActionMcp.client` decodes it back. Where `ActionMcp` refuses one is on `Action.Image`: [kitchen-sink/src/Actions.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/Actions.ts).
+Give the success an `Action.Image` field and return its bytes and MIME type from the handler: `get_camera_snapshot` in [mcp-tools/src/printers/Printers.ts](node_modules/@gjermundgaraba/effect-actions/examples/mcp-tools/src/printers/Printers.ts); `ActionMcp.client` decodes it back. A tool that answers text or an image, such as one reading a file that may be a picture, takes `Schema.Union([Schema.String, Action.Image])` as its success and returns either. Where `ActionMcp` refuses one is on `Action.Image`: [kitchen-sink/src/Actions.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/Actions.ts).
 
 ## Protect tools
 

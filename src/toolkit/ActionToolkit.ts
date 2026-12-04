@@ -1,4 +1,4 @@
-import { Effect, Schema, SchemaGetter } from "effect";
+import { Effect, Predicate, Schema, SchemaGetter } from "effect";
 import type { Context, Layer } from "effect";
 import { Prompt, Tool, Toolkit } from "effect/ai";
 
@@ -195,7 +195,22 @@ const modelOutputOf = (success: Codec) => {
       ? undefined
       : Schema.encodeUnknownSync(Schema.toCodecJson(lift.rest));
 
+  const encodeOtherwise =
+    lift.otherwise === undefined
+      ? undefined
+      : Schema.encodeUnknownSync(Schema.toCodecJson(lift.otherwise));
+
+  const textOf = (result: ErasedValue) => {
+    const text =
+      encodeOtherwise === undefined || liftedFrom(lift, result).length > 0
+        ? undefined
+        : encodeOtherwise(result);
+
+    return Predicate.isString(text) ? [Prompt.textPart({ text })] : [];
+  };
+
   return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] => [
+    ...textOf(result),
     ...(encodeRest === undefined
       ? []
       : [Prompt.textPart({ text: JSON.stringify(encodeRest(result)) })]),
