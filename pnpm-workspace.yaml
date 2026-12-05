@@ -3,7 +3,7 @@ catalog:
   "@effect/platform-node": 4.2.0
   "@effect/sql-sqlite-node": 4.2.0
   # Supports Vite+ 1.9.0's tsrs7 and the lint preset's <0.75.0 peer range.
-  "@effect/tsgo": 0.74.3
+  "@effect/tsgo": 0.76.0
   "@effect/vitest": 4.2.0
   effect: 4.2.0
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
