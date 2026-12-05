@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
+  Cause,
   Effect,
   Exit,
   Logger,
@@ -295,6 +296,34 @@ describe("an action answering a stream, in process", () => {
         Effect.provideService(Tracer.Tracer, tracer),
         Effect.provide(Logger.layer([logger]))
       );
+    }
+  );
+
+  it.effect(
+    "ends the stream's span without failing where the stream ends in its declared error",
+    () => {
+      const { named, tracer } = recordSpans();
+
+      return Effect.gen(function* () {
+        const client = yield* Action.client(tails);
+        const line = { n: 0, text: "kept", at: new Date(0) };
+        const seen: Array<typeof Line.Type> = [];
+
+        const exit = yield* Effect.exit(
+          Stream.runForEach(
+            client.tail({ lines: [line, line], goneAt: 1 }),
+            (element) => Effect.sync(() => seen.push(element))
+          )
+        );
+
+        assert(Exit.isFailure(exit));
+        expect(Cause.squash(exit.cause)).toStrictEqual(new LogGone({ at: 1 }));
+        expect(seen).toStrictEqual([line]);
+        const status = named("tail")?.status;
+        assert(status?._tag === "Ended");
+        expect(Exit.isSuccess(status.exit)).toBe(true);
+        expect(named("tail")?.attributes.get("error.type")).toBe("LogGone");
+      }).pipe(Effect.provideService(Tracer.Tracer, tracer));
     }
   );
 

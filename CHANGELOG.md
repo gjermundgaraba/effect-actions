@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.42.0
+
+### Breaking changes
+
+**An action span no longer fails on a declared error.** A handler's declared error, `Action.Unauthenticated` and `Action.Forbidden` end the action's span without failing, with the error's `_tag` in `error.type` (`_OTHER` for an error without one) so a backend can still find declared answers; the caller still receives the error. This reverses the recorded guarantee that the action span ends with the call's exit, which made every expected answer an error in a tracing backend. A defect, an undeclared failure (answered as a defect) and an interruption still fail it. Spans around the action keep their own rules: an `ActionHttp` server span fails only on a 5xx, and an `ActionRpc` server span, which `RpcServer` ends with the call's exit, still fails on a declared error. Migrate: a query or alert that counted failed action spans to find declared errors reads `error.type` on them instead.
+
 ## 0.41.1
 
 ### Changes

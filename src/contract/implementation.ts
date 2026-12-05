@@ -11,7 +11,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import type { Scope } from "effect";
+import type { Scope, Tracer } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone, CallerKeyed } from "./caller.js";
@@ -131,6 +131,66 @@ const asDefects = (
   ];
 };
 
+const failsOnly = (cause: Cause.Cause<ErasedValue>): boolean =>
+  cause.reasons.every(Cause.isFailReason);
+
+const noteAnswer = (cause: Cause.Cause<ErasedValue>) => {
+  const error: unknown = Option.getOrUndefined(Cause.findErrorOption(cause));
+
+  return Effect.annotateCurrentSpan(
+    "error.type",
+    Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
+      ? error._tag
+      : "_OTHER"
+  );
+};
+
+class Answered {
+  readonly cause: Cause.Cause<ErasedValue>;
+
+  constructor(cause: Cause.Cause<ErasedValue>) {
+    this.cause = cause;
+  }
+}
+
+const answeredIn = (cause: Cause.Cause<ErasedValue>) =>
+  failsOnly(cause)
+    ? Effect.as(noteAnswer(cause), new Answered(cause))
+    : Effect.failCause(cause);
+
+const unanswered = <A>(value: A | Answered): Effect.Effect<A, ErasedValue> =>
+  value instanceof Answered
+    ? Effect.failCause(value.cause)
+    : Effect.succeed(value);
+
+const withAnsweringSpan =
+  (name: string, options: Tracer.SpanOptions) =>
+  <A, R>(stream: Stream.Stream<A, ErasedValue, R>) =>
+    Stream.suspend(() => {
+      let answer: Cause.Cause<ErasedValue> | undefined;
+
+      return stream.pipe(
+        Stream.catchCause((cause) =>
+          failsOnly(cause)
+            ? Stream.fromEffectDrain(
+                Effect.andThen(
+                  noteAnswer(cause),
+                  Effect.sync(() => {
+                    answer = cause;
+                  })
+                )
+              )
+            : Stream.failCause(cause)
+        ),
+        Stream.withSpan(name, options),
+        Stream.concat(
+          Stream.suspend(() =>
+            answer === undefined ? Stream.empty : Stream.failCause(answer)
+          )
+        )
+      );
+    });
+
 const dispatch = (
   action: Action.Any,
   handle: WrittenHandler<unknown>,
@@ -210,7 +270,7 @@ const dispatch = (
               ...actionAttributes,
             })
           ),
-          Stream.withSpan(action.name, { ...span, ...trace })
+          withAnsweringSpan(action.name, { ...span, ...trace })
         )
       );
   }
@@ -230,7 +290,9 @@ const dispatch = (
       )
     ).pipe(
       Effect.annotateLogs(actionAttributes),
-      Effect.withSpan(action.name, span, trace)
+      Effect.catchCause(answeredIn),
+      Effect.withSpan(action.name, span, trace),
+      Effect.flatMap(unanswered)
     );
 };
 
