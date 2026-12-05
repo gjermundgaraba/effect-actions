@@ -45,7 +45,7 @@ describe("MCP protocol revisions", () => {
         path: "/mcp",
         description: "A configured server",
         websiteUrl: "https://example.com",
-        icons: [{ src: "https://example.com/icon.png" }],
+        icons: [new McpSchema.Icon({ src: "https://example.com/icon.png" })],
         extensions: { "io.example/extension": {} },
       })
     );
@@ -716,7 +716,7 @@ describe("projection boundaries", () => {
             which: Schema.Literals(["lost", "gone", "moved", "cleared"]),
           }),
           success: Schema.String,
-          error: [Lost, Gone.check(nonEmpty), Moved, Cleared],
+          error: [Lost, Gone, Moved, Cleared],
         });
 
         const failures = {

@@ -201,9 +201,8 @@ describe("Action.client", () => {
         const negativeZerosAsZero = yield* client.zero({ value: -0 });
         const omittedInputAsClassInstance = yield* client.search();
 
-        const plainObjectRefused = yield* Effect.flip(
-          client.search({ tag: "x" })
-        );
+        const plain = structuredClone(new Filters({ tag: "x" }));
+        const plainObjectRefused = yield* Effect.flip(client.search(plain));
 
         expect(doubled).toBe(42);
         expect(greeted).toBe("Hello, Bea");

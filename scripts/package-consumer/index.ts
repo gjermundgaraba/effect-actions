@@ -43,7 +43,7 @@ if (rootImport !== "absent") {
   throw new Error("The package root must not be an entry point");
 }
 
-const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
+export const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
   // @ts-expect-error -- Published declarations must reject incorrect input.
   void client.greet({ payload: { name: 123 } });
 
@@ -54,8 +54,6 @@ const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
 
   return wrong;
 };
-
-void checkTypes;
 
 const served = await Effect.gen(function* () {
   const client = yield* ActionHttp.client(Http);
@@ -74,8 +72,6 @@ const served = await Effect.gen(function* () {
     return wrong;
   };
 
-  void checkClientTypes;
-
   const greeting = yield* client.greet({ name: "Ada" });
   const mcp = yield* ActionMcp.client([Greet]);
   const called = yield* mcp.greet({ name: "Ada" });
@@ -88,7 +84,13 @@ const served = await Effect.gen(function* () {
     })
   );
 
-  return { greeting, called, listed: listed.status, raw: yield* raw.text };
+  return {
+    greeting,
+    called,
+    listed: listed.status,
+    raw: yield* raw.text,
+    checkClientTypes,
+  };
 }).pipe(Effect.provide(Testing.layer(routes)), Effect.runPromise);
 
 if (served.greeting !== "Hello, Ada!") {
@@ -120,12 +122,8 @@ const greet = Action.implement(Greet, ({ name }) =>
 
 const binding = ActionToolkit.make(greet);
 
-const checkToolkitTypes = () => {
-  // @ts-expect-error -- Published Toolkit names must remain literal.
-  void binding.toolkit.tools.missing;
-};
-
-void checkToolkitTypes;
+// @ts-expect-error -- Published Toolkit names must remain literal.
+export type MissingTool = (typeof binding.toolkit.tools)["missing"];
 
 const toolResults = await Effect.gen(function* () {
   const tools = yield* binding.toolkit;
@@ -157,16 +155,14 @@ const Write = Action.make("write", {
   success: Schema.String,
 });
 
-const checkCliTypes = (failure: ActionCli.UserError<Action.Forbidden>) => {
+export const checkCliTypes = (
+  failure: ActionCli.UserError<Action.Forbidden>
+): Action.Forbidden => {
   // @ts-expect-error -- Remote commands accept only the binding's own actions.
   void ActionCli.remoteCommand(Http, Read);
 
-  const refused: Action.Forbidden = failure.cause;
-
-  void refused;
+  return failure.cause;
 };
-
-void checkCliTypes;
 
 if (!Read.readOnly || Write.readOnly) {
   throw new Error("Published readOnly metadata failed");
@@ -201,7 +197,7 @@ class Denied extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Denied", {}) {}
 
-const checkImplementTypes = () => {
+export const checkImplementTypes = () => {
   Action.implement(Read, () => Effect.succeed("read"), {
     // @ts-expect-error -- A published authorizer only refuses.
     authorize: () => Effect.fail(new Denied()),
@@ -242,8 +238,6 @@ const checkImplementTypes = () => {
   );
 };
 
-void checkImplementTypes;
-
 const guardedRoutes = ActionHttp.layer(GuardedHttp, guarded).pipe(
   Layer.provide(authenticate)
 );
@@ -268,11 +262,10 @@ const refusals = await Effect.gen(function* () {
       Effect.catchTag("Denied", () => Effect.succeed(""))
     );
 
-  void checkErrorTypes;
-
   return {
     unauthenticated: yield* Effect.flip(anonymous.read()),
     forbidden: yield* Effect.flip(client.write()),
+    checkErrorTypes,
   };
 }).pipe(Effect.provide(Testing.layer(guardedRoutes)), Effect.runPromise);
 
@@ -284,13 +277,11 @@ if (!(refusals.forbidden instanceof Action.Forbidden)) {
   throw new TypeError("Published hook allowed a write");
 }
 
-const checkLocalTypes = Effect.gen(function* () {
+export const checkLocalTypes = Effect.gen(function* () {
   const actions = yield* Action.client(guarded);
 
   // @ts-expect-error -- A published in-process call owes its caller.
   const owed: Effect.Effect<string, Action.BuiltIn> = actions.read();
 
-  void owed;
+  return yield* owed;
 });
-
-void checkLocalTypes;
