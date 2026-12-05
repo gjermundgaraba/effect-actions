@@ -38,9 +38,9 @@ You maintain this repository for the long term, and its design is up to you. Whe
 
 In docs, skills, this file and issue text, write only what the code can't show, such as a decision, a constraint or its reason: a copy drifts from the code and the next agent trusts the copy.
 
-Code carries as few comments as possible. A reason goes into a name, a type, a test or a lint rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a formatter ignore, a lint-disable comment for one line in the form "Enforced rules" sets for an exception, a doc comment on the API a published package offers other projects, never on an `export` that only this repository's own code imports, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule.
+Code carries as few comments as possible. A reason goes into a name, a type, a test or a lint rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a formatter ignore, a lint-disable comment the "Lint" section allows, a doc comment on the API a published package offers other projects, never on an `export` that only this repository's own code imports, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule.
 
-Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that types, lint rules and the other tests miss. Test each behavior once, in the layer that owns it (see "Tests"). Write no test for an unlikely corner case that breaches no hard boundary (see the `architecture` skill), for what a type, a schema or a dependency already guarantees, or for call order, mock interactions or incidental wording. The `deslop` skill applies this rule to tests.
+Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that types, lint rules and the other tests miss. Test each behavior once, in the layer that owns it (see "Tests"). Write no test for an unlikely corner case that breaches no hard boundary (see the `architecture` skill), for what a type, a schema or a dependency already guarantees, or for call order, mock interactions or incidental wording; a test that fails when upstream behaviour the code relies on moves stays (see "Upstream behavior the code depends on"). The `deslop` skill applies this rule to tests.
 
 The owner's design preferences are in [`.agents/principles.md`](.agents/principles.md). Write every change to them and the `architecture` skill from the first line, with no slop and no comment the comment rule above doesn't keep: the reviews that follow check the change, they don't clean it up. What passes between agents is in [`.agents/handoff.md`](.agents/handoff.md).
 
@@ -85,7 +85,7 @@ These are the project's own hard boundaries: reasons to keep handling for a corn
 
 ## Enforced rules
 
-Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a lint rule or a test where one can, and drop the row once the mistake can't happen. An exception goes on the offending line as a lint-disable comment for that line with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
+Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a lint rule or a test where one can, and drop the row once the mistake can't happen. An exception lives where the "Lint" section says, with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
 
 | Rule | Enforced by |
 | --- | --- |
