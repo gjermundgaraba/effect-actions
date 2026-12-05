@@ -18,7 +18,6 @@ export interface Proving {
 
 export type Called = Pick<Action.Any, "name" | "caller">;
 
-/** What names one caller of a surface: its authentication's `principal`. */
 export interface Keyed {
   readonly principal: (identity: Action.Any["input"]["Type"]) => string;
   readonly schema?: Codec | undefined;

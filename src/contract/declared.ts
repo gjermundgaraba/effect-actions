@@ -20,10 +20,6 @@ export const errorList = (
 
 type ListOf<G> = G extends Action.Errors ? G : readonly [G];
 
-/**
- * The errors options `O` declare, as at run time: those `error` always gives, or, where it may
- * be absent, those it gives or none, so clients decode each that may arrive.
- */
 export type ErrorsOf<O> = O extends unknown
   ? "error" extends keyof O
     ? O extends {
@@ -39,11 +35,6 @@ export type ErrorsOf<O> = O extends unknown
 
 type Single<T> = true extends Types.IsUnion<T> ? never : T;
 
-/**
- * The errors a binding of errors `E` surely declares: each slot of one error in a list of
- * fixed length, never one of an array of unknown length, which may be empty, nor of a list
- * `E` may be one of several.
- */
 export type Certain<E extends Action.Errors> =
   true extends Types.IsUnion<E>
     ? never

@@ -6,7 +6,6 @@ import type * as Action from "../contract/Action.js";
 import type { Reporting } from "../contract/progress.js";
 import { progressOf } from "./progress.js";
 
-/** The endpoint answered with an HTTP status other than 200, and a body no declared error decodes. */
 export class StatusError extends Schema.TaggedError<
   StatusError,
   { readonly brand: unique symbol }
@@ -15,9 +14,6 @@ export class StatusError extends Schema.TaggedError<
   body: Schema.String,
 }) {}
 
-/**
- * The endpoint answered with a JSON-RPC error, such as the native server's for an unknown tool.
- */
 export class ProtocolError extends Schema.TaggedError<
   ProtocolError,
   { readonly brand: unique symbol }
@@ -26,7 +22,6 @@ export class ProtocolError extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** The endpoint answered 200 without a JSON-RPC reply to read, as JSON or as an event stream. */
 export class NoReply extends Schema.TaggedError<
   NoReply,
   { readonly brand: unique symbol }
@@ -34,7 +29,6 @@ export class NoReply extends Schema.TaggedError<
   body: Schema.String,
 }) {}
 
-/** The tool returned an error whose text decodes as none of the action's declared errors. */
 export class UndeclaredError extends Schema.TaggedError<
   UndeclaredError,
   { readonly brand: unique symbol }
@@ -42,11 +36,6 @@ export class UndeclaredError extends Schema.TaggedError<
   text: Schema.String,
 }) {}
 
-/**
- * The tool returned a result whose content does not fit its action's success: no structured
- * content where the success needs it, or, for a success whose schema encodes only to a string,
- * no text block, or structured content beside it.
- */
 export class UnexpectedContent extends Schema.TaggedError<
   UnexpectedContent,
   { readonly brand: unique symbol }
@@ -54,14 +43,6 @@ export class UnexpectedContent extends Schema.TaggedError<
   body: Schema.String,
 }) {}
 
-/**
- * The endpoint's event stream held more than `maxEventSize` characters with no frame ending, the
- * most a client holds while it waits for one.
- *
- * **Gotchas**
- *
- * - The limit is on what is held unended, as Effect's SSE parser checks it after each chunk: a frame larger than it that ends within the chunk carrying it is read.
- */
 export class FrameTooLarge extends Schema.TaggedError<
   FrameTooLarge,
   { readonly brand: unique symbol }
@@ -100,6 +81,7 @@ const sentenceOf = Match.typeTags<(typeof Reason)["Type"], string>()({
  * **Gotchas**
  *
  * - `returned an error: Invalid parameters for tool …`, an `UndeclaredError`, from a call its types allowed: the endpoint serves another contract under that name; give `client` the served contract value.
+ * - `FrameTooLarge` limits what is held unended, as Effect's SSE parser checks it after each chunk: a frame larger than `maxEventSize` that ends within the chunk carrying it is read.
  */
 export class McpCallError extends Schema.TaggedError<
   McpCallError,

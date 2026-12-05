@@ -1129,7 +1129,7 @@ export const reaching = <
 
     return {
       polls: true,
-      webhook: offersWebhook(event)
+      reachedEntityWebhooks: offersWebhook(event)
         ? {
             subscribe: (subscribing) =>
               inEntity(subscribing.input, (held) =>

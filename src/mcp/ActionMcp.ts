@@ -75,7 +75,7 @@ import {
   httpProtocol,
   isMisplaced,
   isObjectSchema,
-  isText,
+  encodesOnlyToString,
   protocols,
   toolJsonSchema,
 } from "./protocol.js";
@@ -388,7 +388,7 @@ const registerTools = Effect.fnUntraced(function* (
 
     const structuredSuccess = structuredOf(lift);
 
-    const text = lift._tag === "Plain" && isText(toolSuccess);
+    const text = lift._tag === "Plain" && encodesOnlyToString(toolSuccess);
 
     const isOtherwise =
       lift._tag === "Either" ? Schema.is(lift.otherwise) : () => false;

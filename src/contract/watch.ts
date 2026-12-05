@@ -359,11 +359,6 @@ export const watching = <E, R, SE = never>(
   });
 };
 
-/**
- * The arguments of `watch(event, ...)` after the event: its input, which may be left out when
- * `{}` is a valid encoded input, as for an action's call, and the watch's options `O`, whose
- * `resume` store may fail with `SE`.
- */
 export type WatchArgs<
   E extends Event.Any,
   SE,
@@ -372,10 +367,6 @@ export type WatchArgs<
   ? [input?: E["input"]["Type"], options?: O & Event.WatchOptions<SE>]
   : [input: E["input"]["Type"], options?: O & Event.WatchOptions<SE>];
 
-/**
- * What a watch given the options `O` requires beyond its client's: the receiver, where its `mode`
- * may be a `Webhook.delivery`.
- */
 export type WatchRequirement<O> = O extends { readonly mode?: infer M }
   ? [Extract<M, Event.WebhookDelivery>] extends [never]
     ? never

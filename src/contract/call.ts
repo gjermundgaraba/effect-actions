@@ -6,13 +6,6 @@ import { InvalidInput } from "./errors.js";
 import type { ErasedValue } from "./implementation.js";
 import type { CallOptions, ProgressArgs } from "./progress.js";
 
-/**
- * A call of `A` answering `R`, taking `{ onProgress }` after its input where `A` declares
- * `progress`. It may leave its input out when `{}` is a valid encoded input, such as for an
- * action declared without `input` or one whose every field has a decoding default, and then
- * sends the input `{}` decodes to. Every client shares this rule: `ActionHttp.client`,
- * `ActionRpc.client`, `ActionMcp.client` and `Action.client`.
- */
 export type Call<A extends Action.Any, R> = {} extends A["input"]["Encoded"]
   ? (...input: [] | [input: A["input"]["Type"], ...ProgressArgs<A>]) => R
   : (input: A["input"]["Type"], ...options: ProgressArgs<A>) => R;

@@ -170,7 +170,6 @@ export type Refusal = (typeof Refusal)["Type"];
 
 export const builtIns = [InvalidInput, ...refusals, Unavailable] as const;
 
-/** The built-in failures' schemas. */
 export type BuiltIns = (typeof builtIns)[number];
 
 /** The built-in failures as one schema: `Schema.is(Action.BuiltIn)(error)`. */

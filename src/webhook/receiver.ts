@@ -22,7 +22,7 @@ const decodeBody = Schema.decodeUnknownOption(Body);
 
 interface Place {
   readonly key: Uint8Array;
-  readonly deliver: (body: Delivered) => boolean;
+  readonly offer: (body: Delivered) => boolean;
   readonly seen: Recent;
 }
 
@@ -35,7 +35,7 @@ export const makeReceiver = (path: `/${string}`) =>
     const places = new Map<string, Place>();
 
     const register = (
-      deliver: (body: Delivered) => boolean
+      offer: (body: Delivered) => boolean
     ): Effect.Effect<Registered, never, Scope.Scope> =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -45,7 +45,7 @@ export const makeReceiver = (path: `/${string}`) =>
 
           const key = crypto.getRandomValues(new Uint8Array(32));
 
-          places.set(id, { key, deliver, seen: makeRecent() });
+          places.set(id, { key, offer, seen: makeRecent() });
 
           return { id, secret: signingSecretOf(key) };
         }),
@@ -111,7 +111,7 @@ export const makeReceiver = (path: `/${string}`) =>
         return HttpServerResponse.empty();
       }
 
-      if (!place.deliver(body.value)) {
+      if (!place.offer(body.value)) {
         return HttpServerResponse.empty({ status: 503 });
       }
 

@@ -74,17 +74,12 @@ export const answeringOf = ({
     : Answering.Progressed({ success, progress });
 };
 
-/** What a handler or a call of an action with success `S` answers: a stream, or one value. */
 export type Answer<S extends Codec, E, R> = [S] extends [never]
   ? Effect.Effect<never, E, R>
   : [S] extends [StreamOf<infer Element>]
     ? Elements.Stream<Element["Type"], E, R>
     : Effect.Effect<S["Type"], E, R>;
 
-/**
- * The success a tool answers for an action with success `S`: an array of the elements of one
- * answering a stream, collected whole, or `S`.
- */
 export type ToolSuccess<S extends Codec> = [S] extends [StreamOf<infer Element>]
   ? Schema.$Array<Element>
   : S;
@@ -95,7 +90,6 @@ export const toolSuccessOf = (success: Codec): Codec => {
   return element === undefined ? success : Schema.Array(element);
 };
 
-/** What a call of an action with success `S` gives one at a time: an element, or its answer. */
 export type Each<S extends Codec> = [S] extends [StreamOf<infer Element>]
   ? Element["Type"]
   : S["Type"];

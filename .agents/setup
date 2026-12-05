@@ -24,7 +24,6 @@ install_vp_unless_newer_installed() {
 }
 
 step "Vite+ $vp_version or newer" install_vp_unless_newer_installed
-# shellcheck disable=SC1091
 . "$vp_env_the_installer_adds_to_login_profiles"
 step "Node.js and pnpm" vp env install
 step "dependencies" vp install --frozen-lockfile

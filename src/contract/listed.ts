@@ -2,7 +2,6 @@ import type * as Action from "./Action.js";
 import * as Event from "./Event.js";
 import { assertOnce } from "./names.js";
 
-/** The members of the list `T` that are `U`: `T` itself where every one is, `[]` where none is. */
 export type Only<T extends readonly unknown[], U> = [
   Exclude<T[number], U>,
 ] extends [never]

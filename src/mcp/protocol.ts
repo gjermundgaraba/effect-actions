@@ -128,8 +128,7 @@ export const fieldKey = "io.github.gjermundgaraba.effect-actions/field";
 
 export const errorKey = "io.github.gjermundgaraba.effect-actions/error";
 
-/** Whether a success's schema encodes only to a string, which a tool sends as its raw text alone. */
-export const isText = (success: Codec): boolean =>
+export const encodesOnlyToString = (success: Codec): boolean =>
   toolJsonSchema(Schema.toCodecJson(success), false)?.["type"] === "string";
 
 const partsAndEncodedSideOf = (
@@ -193,7 +192,7 @@ export const isMisplaced = (action: Action.Any, lift: Lift): boolean => {
       ...action.error,
       ...(served === undefined ? [] : [served]),
     ].some(({ ast }) => holdsMediaAnywhere(ast)) ||
-    (lift._tag === "Either" && !isText(lift.otherwise))
+    (lift._tag === "Either" && !encodesOnlyToString(lift.otherwise))
   );
 };
 

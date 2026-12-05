@@ -355,11 +355,6 @@ export class Implementation<
     return Implementation.own(app).#handlers.key.key;
   }
 
-  /**
-   * The builders of `app`, its handlers' and its authorizer's, as a layer. Effect memoizes each
-   * by reference within one layer graph, so every surface serving `app` there, and every
-   * implementation sharing its builder, shares one run.
-   */
   static layerOf(app: AnyImplementation): Layer.Layer<never, unknown, unknown> {
     const source = Implementation.own(app);
 
@@ -409,50 +404,31 @@ export class Implementation<
 export type AnyImplementation<A extends Action.Any = Action.Any> =
   Implementation<A, unknown, unknown, unknown, unknown, unknown, unknown>;
 
-/** What a surface serves: one implementation, of actions or of events, or a list of them. */
 export type Served =
   | AnyImplementation
   | AnyEventImplementation
   | ReadonlyArray<AnyImplementation | AnyEventImplementation>;
 
-/** What a surface serving no events takes: one action implementation, or a list of them. */
 export type ServedActions = AnyImplementation | readonly AnyImplementation[];
 
-/** The implementations `S` stands for. */
 export type Member<S> = S extends ReadonlyArray<infer App> ? App : S;
 
-/**
- * Options that may list actions and event types of `C`, the shape every selecting surface's
- * options share.
- */
 export interface Selection<C extends Action.Any | Event.Any> {
   readonly actions?: readonly C[] | undefined;
 }
 
-/**
- * The actions options `O` select, of `All`: those its `actions` lists when it always lists
- * them, none where it lists event types alone, and every one otherwise. Options whose `actions`
- * may be absent, being optional or a union with options lacking it, select every action at run
- * time, so they narrow nothing.
- */
 export type Selected<O, All extends Action.Any> = O extends {
   readonly actions: ReadonlyArray<infer C>;
 }
   ? Extract<C, Action.Any>
   : All;
 
-/** The event types options `O` select, of `All`, as `Selected` selects actions. */
 export type SelectedEvents<O, All extends Event.Any> = O extends {
   readonly actions: ReadonlyArray<infer C>;
 }
   ? Extract<C, Event.Any>
   : All;
 
-/**
- * The middleware options `O` install, each a member of `L`: its `middleware` when always given,
- * an array of unknown length when it may be absent, which installs none or all of them, and
- * none otherwise.
- */
 export type MiddlewareOf<O, L extends readonly unknown[]> = O extends {
   readonly middleware: infer M extends L;
 }
@@ -463,23 +439,16 @@ export type MiddlewareOf<O, L extends readonly unknown[]> = O extends {
       : []
     : [];
 
-/** The actions options `O` select of the implementations `Apps` stand for. */
 export type SelectedOf<O, Apps extends Served> = Selected<
   O,
   ActionOf<Member<Apps>>
 >;
 
-/** The event types options `O` select of the implementations `Apps` stand for. */
 export type SelectedEventsOf<O, Apps extends Served> = SelectedEvents<
   O,
   EventOf<Member<Apps>>
 >;
 
-/**
- * The actions or event types a client of options `O` offers, of `All`: those `actions` may
- * list, wherever some member of `O` may list them, as each is present whether the list is
- * given or not; every one where no member lists any.
- */
 export type Offered<O, All extends Action.Any | Event.Any> = [
   Listing<O>,
 ] extends [never]
@@ -490,12 +459,6 @@ type Listing<O> = O extends unknown
   ? NonNullable<O["actions" & keyof O]>
   : never;
 
-/**
- * No key of any member of `O` beyond those of `Keys`, so a misspelled option is refused
- * rather than ignored: options inferred whole, as a type parameter, skip TypeScript's own
- * check, and `keyof` a union holds only the keys every member has. An index signature of `O`,
- * a record built at runtime, names no key, so it is left to the runtime check.
- */
 export type Known<O, Keys> = {
   readonly [
     K in Exclude<
@@ -505,11 +468,6 @@ export type Known<O, Keys> = {
   ]?: never;
 };
 
-/**
- * The parameters of an optional options argument of type `O`: required where `O` names what
- * only a given argument holds, such as listed actions, so explicit type arguments cannot
- * narrow what an omitted argument leaves whole.
- */
 export type OptionalUnless<O, Given> = {} extends O
   ? [options?: Given]
   : [options: Given];
@@ -520,7 +478,6 @@ export const toList = (served: Served): readonly AnyImplementation[] =>
       !Predicate.isTagged(app, "EventImplementation")
   );
 
-/** The actions of the implementations a surface serves. */
 export type ActionOf<App> = App extends {
   readonly actions: ReadonlyArray<infer A>;
 }
@@ -538,13 +495,6 @@ type Matches<
       : never
   : never;
 
-/**
- * The actions of `App` a surface given the actions `Listed` may serve, as `select` selects
- * them by identity: an action whose type either is assignable to, or is assigned by, one
- * listed. So an implementation typed wider than its contract, or a list typed wider than its
- * actions, an erased one included, still counts, and another contract of a listed name, which
- * the surface leaves out beside an action it serves, does not.
- */
 export type Serving<App, Listed extends Action.Any> =
   ActionOf<App> extends infer A extends Action.Any
     ? A extends unknown
@@ -560,15 +510,10 @@ export type Serving<App, Listed extends Action.Any> =
       : never
     : never;
 
-/**
- * What each implementation among `App` owes per request where a surface serving the actions
- * `Listed` serves it: its authorizer's services, and the handlers' of the actions it serves.
- */
 export type ServedRequest<App, Listed extends Action.Any> = App extends unknown
   ? RequestOf<App, Serving<App, Listed>>
   : never;
 
-/** The implementations among `App` holding an action of `Listed`: those a surface builds. */
 export type Holding<App, Listed extends Action.Any> = App extends unknown
   ? [Serving<App, Listed>] extends [never]
     ? never
@@ -648,7 +593,6 @@ export const select = <App, C extends Pick<Action.Any, "name">>(
   });
 };
 
-/** The protected members of a contract union, of actions or of events. */
 export type Protected<A extends Pick<Action.Any, "caller">> = A extends unknown
   ? A["caller"] extends typeof Anyone
     ? never
@@ -661,11 +605,6 @@ type AuthenticationOf<A extends Action.Any> = A["caller"] extends typeof Anyone
   ? never
   : ServiceOf<A["caller"]>;
 
-/**
- * Per-request requirements of `App`'s authorization and handler for each `A` it
- * implements: those of every name `A`'s may be, so a union or an erased name owes each it may
- * stand for.
- */
 export type RequestOf<App, A extends Action.Any> = App extends {
   readonly "~request": infer R;
   readonly "~authorizeRequest": infer RA;

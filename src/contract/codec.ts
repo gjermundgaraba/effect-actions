@@ -1,14 +1,11 @@
 import { Schema } from "effect";
 
-/** A schema a contract holds: one with no services to decode or encode. */
 export type Codec = Schema.Codec<unknown>;
 
-/** Struct fields, given in place of a schema. */
 export type Fields = Readonly<Record<string, Codec>>;
 
 export const NoInput = Schema.Record(Schema.String, Schema.Never);
 
-/** The schema a contract holds for `S`, given as a schema or as struct fields. */
 export type CodecOf<S extends Codec | Fields> = S extends Codec
   ? S
   : S extends Schema.Struct.Fields

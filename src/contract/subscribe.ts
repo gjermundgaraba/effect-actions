@@ -31,7 +31,6 @@ export const webhookFields = {
 export const WebhookSubscriptionOf = <E extends Event.Any>(event: E) =>
   SubscriptionOf(event).pipe(Schema.fieldsAssign(webhookFields));
 
-/** A webhook subscribe's request, its input decoded, as a surface reads it whatever its event. */
 export type AnyWebhookSubscription = ReturnType<
   typeof WebhookSubscriptionOf<Event.Any>
 >["Type"];
@@ -39,7 +38,6 @@ export type AnyWebhookSubscription = ReturnType<
 export const WebhookCancellationOf = <E extends Event.Any>(event: E) =>
   Schema.Struct({ input: event.input, delivery: WebhookTarget });
 
-/** A webhook unsubscribe's request, its input decoded, whatever its event. */
 export type AnyWebhookCancellation = ReturnType<
   typeof WebhookCancellationOf<Event.Any>
 >["Type"];
@@ -53,11 +51,6 @@ export const DeliveryStatus = Schema.Struct({
 
 export type DeliveryStatus = typeof DeliveryStatus.Type;
 
-/**
- * A webhook subscription's grant: its id, which each delivery's `X-MCP-Subscription-Id` carries,
- * when to refresh it by, the position it is safe to resume from, and whether delivery starts
- * later than the cursor asked.
- */
 export const Subscribed = Schema.Struct({
   id: Schema.String,
   refreshBefore: Schema.NullOr(Schema.String),

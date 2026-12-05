@@ -9,34 +9,23 @@ import type * as Event from "./Event.js";
 import { Gap, untaggedOccurrenceOf } from "./occurrence.js";
 import type { Fed } from "./pages.js";
 
-/** A POST a receiver verified, its JSON body: an occurrence, or an envelope. */
 export interface Delivered {
   readonly [key: string]: Schema.Json;
 }
 
 export const watchParameter = "watch";
 
-/**
- * One watch's place at a receiver: the id its delivery URL names in `watchParameter`, and the
- * secret to subscribe with.
- */
 export interface Registered {
   readonly id: string;
   readonly secret: SigningSecret;
 }
 
-/**
- * Where a watch by webhook receives its deliveries in this process: `Webhook.layerReceiver`
- * provides it beside its route at `path`, and `register` keeps a watch's place for its scope,
- * handing each verified body to `deliver`, which answers `false` while the watch has no room
- * for it.
- */
 export class Receiving extends Context.Service<
   Receiving,
   {
     readonly path: `/${string}`;
     readonly register: (
-      deliver: (body: Delivered) => boolean
+      offer: (body: Delivered) => boolean
     ) => Effect.Effect<Registered, never, Scope.Scope>;
   }
 >()("effect-actions/Receiving") {}
