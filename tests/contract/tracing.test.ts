@@ -47,6 +47,30 @@ const answered = (span: Tracer.Span | undefined, errorType: string) => {
 };
 
 describe("the action span", () => {
+  it.effect("names an untagged declared error _OTHER in error.type", () => {
+    const { named, tracer } = recordSpans();
+    const Refused = Schema.Struct({ reason: Schema.String });
+
+    return Effect.gen(function* () {
+      const client = yield* Action.client(
+        Action.implement(
+          Action.make("refuseUntagged", {
+            description: "Refuse with an untagged declared error",
+            readOnly: true,
+            caller: Action.Anyone,
+            error: Refused,
+          }),
+          () => Effect.fail({ reason: "no" })
+        )
+      );
+
+      const exit = yield* Effect.exit(client.refuseUntagged());
+
+      assert(Exit.isFailure(exit));
+      answered(named("refuseUntagged"), "_OTHER");
+    }).pipe(Effect.provideService(Tracer.Tracer, tracer));
+  });
+
   it.effect(
     "ends without failing on a declared error, naming it in error.type, while the caller still gets it",
     () => {

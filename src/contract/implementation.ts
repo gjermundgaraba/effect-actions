@@ -135,10 +135,7 @@ const failsOnly = (cause: Cause.Cause<ErasedValue>): boolean =>
   cause.reasons.every(Cause.isFailReason);
 
 const noteAnswer = (cause: Cause.Cause<ErasedValue>) => {
-  const [first] = cause.reasons;
-
-  const error: unknown =
-    first !== undefined && Cause.isFailReason(first) ? first.error : undefined;
+  const error: unknown = Option.getOrUndefined(Cause.findErrorOption(cause));
 
   return Effect.annotateCurrentSpan(
     "error.type",
