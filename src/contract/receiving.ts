@@ -15,8 +15,6 @@ export interface Delivered {
 
 export const watchParameter = "watch";
 
-export type Delivery = "delivered" | "full";
-
 export interface Registered {
   readonly id: string;
   readonly secret: SigningSecret;
@@ -27,7 +25,7 @@ export class Receiving extends Context.Service<
   {
     readonly path: `/${string}`;
     readonly register: (
-      deliver: (body: Delivered) => Delivery
+      offer: (body: Delivered) => boolean
     ) => Effect.Effect<Registered, never, Scope.Scope>;
   }
 >()("effect-actions/Receiving") {}

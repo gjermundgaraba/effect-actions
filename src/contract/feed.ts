@@ -44,10 +44,9 @@ type ErasedOccurrence = Event.Occurrence<Event.Any>;
 export interface Feed {
   readonly event: Event.Any;
   readonly polls: boolean;
-  readonly release: (
-    input: ErasedValue,
-    subscriber: string
-  ) => Effect.Effect<void>;
+  readonly release?:
+    | ((input: ErasedValue, subscriber: string) => Effect.Effect<void>)
+    | undefined;
   readonly reachedEntityWebhooks?: WebhookHolder | undefined;
   readonly admit: Effect.Effect<void, unknown, unknown>;
   readonly poll: (
@@ -193,7 +192,6 @@ const checkRun = (
 
   return {
     polls,
-    release: () => Effect.void,
     poll: (input, cursor) => Effect.map(read(input, cursor), answeredPage),
     stream: (input, cursor) =>
       Stream.unwrap(
@@ -348,7 +346,6 @@ const logRun = (
 
   return {
     polls: false,
-    release: () => Effect.void,
     poll: (input, cursor, { maxEvents = logPageSize }) =>
       Effect.flatMap(
         Effect.all([

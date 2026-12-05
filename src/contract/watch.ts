@@ -244,11 +244,10 @@ export const watching = <E, R, SE = never>(
         const received =
           yield* Queue.unbounded<Effect.Effect<readonly Fed[], E>>();
 
-        const { id, secret } = yield* receiving.register((body) =>
-          Queue.sizeUnsafe(received) < capacity &&
-          Queue.offerUnsafe(received, webhook.read(body))
-            ? "delivered"
-            : "full"
+        const { id, secret } = yield* receiving.register(
+          (body) =>
+            Queue.sizeUnsafe(received) < capacity &&
+            Queue.offerUnsafe(received, webhook.read(body))
         );
 
         const url = new URL(

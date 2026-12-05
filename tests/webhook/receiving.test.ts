@@ -18,11 +18,7 @@ import * as Action from "../../src/contract/Action.js";
 import { WebhookSecret } from "../../src/contract/callback.js";
 import * as Event from "../../src/contract/Event.js";
 import { Receiving } from "../../src/contract/receiving.js";
-import type {
-  Delivered,
-  Delivery,
-  Registered,
-} from "../../src/contract/receiving.js";
+import type { Delivered, Registered } from "../../src/contract/receiving.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
@@ -532,14 +528,12 @@ describe("Webhook.layerReceiver", () => {
     const room = { left: true };
     const receiver = Webhook.layerReceiver({ path: "/hooks" });
 
-    const deliver = (body: Delivered): Delivery => {
+    const deliver = (body: Delivered) => {
       if (room.left) {
         accepted.push(body);
-
-        return "delivered";
       }
 
-      return "full";
+      return room.left;
     };
 
     const holder = Layer.effectDiscard(

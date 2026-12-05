@@ -960,7 +960,9 @@ const watcherOf =
               ).pipe(readOn("In process", event.name)),
           },
           options
-        ).pipe(Elements.ensuring(feed.release(value, subscriber)));
+        ).pipe(
+          Elements.ensuring(feed.release?.(value, subscriber) ?? Effect.void)
+        );
       })
     );
   };
