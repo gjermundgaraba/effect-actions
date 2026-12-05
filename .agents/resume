@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# An orb's kernel uses heuristic overcommit with about 3 GB of RAM and no swap,
+# so it refuses one 4 GiB reservation. `vp check` and `vp lint` reserve that
+# much in oxc's allocator pool and panic with "Linting failed before analysis
+# started"; overcommit lets the untouched reservation through.
+if [[ "$(cat /proc/sys/vm/overcommit_memory)" != 1 ]]; then
+  sudo -n sysctl -qw vm.overcommit_memory=1
+fi

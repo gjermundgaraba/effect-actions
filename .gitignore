@@ -19,3 +19,4 @@ shopping-carts.db*
 .wrangler/
 
 .agents/repos/
+.amp/portals/*
