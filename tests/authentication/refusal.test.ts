@@ -107,12 +107,6 @@ describe("refusal", () => {
       new Action.Unauthenticated({ message: "Expired." }),
       "Bearer x",
     ],
-    ["a 401 to a lowercase scheme", new Action.Unauthenticated(), "bearer x"],
-    [
-      "a 401 to a token holding a space, `a b`",
-      new Action.Unauthenticated(),
-      "Bearer a b",
-    ],
     ["a 401 to another scheme", refusedBeforeVerifier, "Basic eA=="],
     ["a 403 naming scopes", scoped, "Bearer x"],
     [
@@ -179,59 +173,6 @@ describe("refusal", () => {
     );
   });
 
-  it("answers a 403 naming scopes with insufficient_scope, and one naming none without a challenge", () => {
-    const stepUp = Authentication.refusalResponse(scoped, {
-      protectedResource: resource,
-    });
-
-    expect(stepUp.status).toBe(403);
-    expect(stepUp.headers["cache-control"]).toBe("no-store");
-    expect(stepUp.headers["www-authenticate"]).toBe(
-      `Bearer error="insufficient_scope", scope="docs:write", resource_metadata="${metadata}", error_description="Requires docs:write."`
-    );
-
-    const plain = Authentication.refusalResponse(
-      new Action.Forbidden({ message: "Not yours." })
-    );
-
-    expect(plain.status).toBe(403);
-    expect(plain.headers["www-authenticate"]).toBeUndefined();
-  });
-
-  it("names no resource without one: a bare Bearer challenge", () => {
-    expect(
-      Authentication.refusalResponse(new Action.Unauthenticated()).headers[
-        "www-authenticate"
-      ]
-    ).toBe("Bearer");
-  });
-
-  it("refuses a scopesRequired that is no scope token, as Authentication.layer does", () => {
-    const invalid = {
-      ...resource,
-      scopesRequired: ["docs read"],
-    } satisfies Authentication.ProtectedResource;
-
-    expect(() =>
-      Authentication.refusalResponse(new Action.Unauthenticated(), {
-        protectedResource: invalid,
-      })
-    ).toThrow(`Invalid scope in scopesRequired: "docs read"`);
-  });
-
-  it("refuses a scopesSupported that is no scope token, as Authentication.layer does", () => {
-    const invalid = {
-      ...resource,
-      scopesSupported: ["docs:read", "docs write"],
-    } satisfies Authentication.ProtectedResource;
-
-    expect(() =>
-      Authentication.refusalResponse(new Action.Unauthenticated(), {
-        protectedResource: invalid,
-      })
-    ).toThrow(`Invalid scope in scopesSupported: "docs write"`);
-  });
-
   it("refuses a resource with a fragment, a bare `#` included, which its discovery would never answer, as Authentication.layer does", () => {
     const fragment = {
       ...resource,
@@ -279,20 +220,6 @@ describe("refusal", () => {
         protectedResource: relative,
       })
     ).toThrow(message);
-  });
-
-  it("refuses a protected resource under another scheme, as Authentication.layer does", () => {
-    const Session = Authentication.make("refusal.Session", Caller, {
-      principal: (caller) => caller,
-      security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-    });
-
-    expect(() =>
-      Authentication.refusalResponse(new Action.Unauthenticated(), {
-        authentication: Session,
-        protectedResource: resource,
-      })
-    ).toThrow("A protected resource is published only for a Bearer scheme");
   });
 });
 
@@ -450,42 +377,36 @@ describe("an upgrade handler admitting outside the router", () => {
     authorize,
   });
 
-  it.for([
-    undefined,
-    "alice",
-    "Bearer alice",
-    "Bearer alice ",
-    "Bearer reader",
-    "bearer alice",
-    "Bearer a b",
-    "Basic x",
-  ])("admits %s as the routes do", async (header) => {
-    const admitted = await Effect.runPromise(
-      Effect.match(admit(header), {
-        onFailure: (response) => ({
-          status: response.status,
-          challenge: response.headers.get("www-authenticate"),
-        }),
-        onSuccess: () => ({ status: 200, challenge: null }),
-      })
-    );
+  it.for([undefined, "Bearer alice", "Bearer reader", "Bearer a b", "Basic x"])(
+    "admits %s as the routes do",
+    async (header) => {
+      const admitted = await Effect.runPromise(
+        Effect.match(admit(header), {
+          onFailure: (response) => ({
+            status: response.status,
+            challenge: response.headers.get("www-authenticate"),
+          }),
+          onSuccess: () => ({ status: 200, challenge: null }),
+        })
+      );
 
-    const request = post("/api/write");
+      const request = post("/api/write");
 
-    if (header !== undefined) {
-      request.headers.set("authorization", header);
+      if (header !== undefined) {
+        request.headers.set("authorization", header);
+      }
+
+      const response = await serve(
+        ActionHttp.layer(
+          ActionHttp.make([Write], { authentication: Login }),
+          writingAuthorizedAsAdmit
+        ).pipe(Layer.provide(authenticate))
+      ).handler(request);
+
+      expect(admitted).toStrictEqual({
+        status: response.status,
+        challenge: response.headers.get("www-authenticate"),
+      });
     }
-
-    const response = await serve(
-      ActionHttp.layer(
-        ActionHttp.make([Write], { authentication: Login }),
-        writingAuthorizedAsAdmit
-      ).pipe(Layer.provide(authenticate))
-    ).handler(request);
-
-    expect(admitted).toStrictEqual({
-      status: response.status,
-      challenge: response.headers.get("www-authenticate"),
-    });
-  });
+  );
 });

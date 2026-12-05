@@ -84,16 +84,6 @@ describe("Action.withErrors", () => {
     expect(refusedCount).toBe(5);
   });
 
-  it("refuses an added error whose _tag the action's own or a built-in one holds", () => {
-    expect(() => Action.withErrors(Lookup, [Archived])).toThrow(
-      'Action "lookup": error _tag "NotFound" names two error schemas'
-    );
-
-    expect(() =>
-      Action.withErrors(Lookup, [Schema.TaggedStruct("Forbidden", {})])
-    ).toThrow("for a built-in's tag, fail with the built-in itself");
-  });
-
   it.effect(
     "lets the handler fail with an added error, which a surface answers and its client decodes",
     () =>

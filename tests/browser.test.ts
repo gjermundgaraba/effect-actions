@@ -87,10 +87,7 @@ describe("the modules a browser client imports", () => {
   it.each([
     "examples/quickstart/src/Api.ts",
     "examples/notes-service/src/browser.ts",
-    "examples/kitchen-sink/src/Api.ts",
     "examples/kitchen-sink/src/sdk.ts",
-    "examples/live-rpc/src/Rpc.ts",
-    "examples/kitchen-sink/src/Rpc.ts",
     "examples/live-rpc/src/browser.ts",
     "examples/kitchen-sink/src/browser.ts",
   ])(

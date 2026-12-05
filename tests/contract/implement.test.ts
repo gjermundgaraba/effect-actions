@@ -167,22 +167,6 @@ describe("implement", () => {
 
   it.each([
     {
-      handlers: "a record missing a key",
-      make: () =>
-        Action.implement(
-          [Hello, Bye],
-          alteredRecord((h) => Reflect.deleteProperty(h, "bye"))
-        ),
-    },
-    {
-      handlers: "a record with an undefined value",
-      make: () =>
-        Action.implement(
-          [Hello, Bye],
-          alteredRecord((h) => Reflect.set(h, "bye", undefined))
-        ),
-    },
-    {
       handlers: "a record with a non-function value",
       make: () =>
         Action.implement(

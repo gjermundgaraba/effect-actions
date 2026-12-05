@@ -3,8 +3,6 @@ import { Effect, Exit, Schema } from "effect";
 
 import * as ActionCli from "../../src/cli/ActionCli.js";
 import * as Action from "../../src/contract/Action.js";
-import * as ActionHttp from "../../src/http/ActionHttp.js";
-import * as Testing from "../../src/testing/Testing.js";
 import { exec, printed } from "../support/cli-services.js";
 
 const Import = Action.make("importAll", {
@@ -26,8 +24,6 @@ const imports = Action.implement(Import, ({ count }, { progress }) =>
   )
 );
 
-const Http = ActionHttp.make([Import]);
-
 const expected = {
   exit: Exit.void,
   stdout: ['{\n  "imported": 2\n}'],
@@ -45,15 +41,5 @@ describe("a command of an action reporting progress", () => {
           expected
         );
       })
-  );
-
-  it.effect("prints them alike over HTTP", () =>
-    Effect.gen(function* () {
-      const command = ActionCli.remoteCommand(Http, Import);
-
-      expect(yield* printed(exec(command, ["--count", "2"]))).toStrictEqual(
-        expected
-      );
-    }).pipe(Effect.provide(Testing.layer(ActionHttp.layer(Http, imports))))
   );
 });

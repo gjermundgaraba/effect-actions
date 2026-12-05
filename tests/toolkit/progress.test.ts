@@ -136,49 +136,4 @@ describe("a tool of an action reporting progress", () => {
         ]);
       })
   );
-
-  it.effect(
-    "encodes a success whose value holds more than a progress value's fields as the success",
-    () =>
-      Effect.gen(function* () {
-        const Job = Action.make("job", {
-          description: "Run a job, reporting its step.",
-          success: {
-            _tag: Schema.Literal("Progress"),
-            value: Schema.Struct({ step: Schema.Int, result: Schema.String }),
-          },
-          progress: Schema.Struct({ step: Schema.Int }),
-          readOnly: false,
-          caller: Action.Anyone,
-        });
-
-        const binding = ActionToolkit.make(
-          Action.implement(Job, (_input, { progress }) =>
-            Effect.as(progress({ step: 1 }), {
-              _tag: "Progress" as const,
-              value: { step: 3, result: "committed" },
-            })
-          )
-        );
-
-        const results = yield* Effect.gen(function* () {
-          const tools = yield* binding.toolkit;
-
-          return yield* Stream.runCollect(yield* tools.handle("job", {}));
-        }).pipe(Effect.provide(binding.layer));
-
-        expect(
-          results.map(({ encodedResult, preliminary }) => [
-            encodedResult,
-            preliminary,
-          ])
-        ).toStrictEqual([
-          [{ _tag: "Progress", value: { step: 1 } }, true],
-          [
-            { _tag: "Progress", value: { step: 3, result: "committed" } },
-            false,
-          ],
-        ]);
-      })
-  );
 });

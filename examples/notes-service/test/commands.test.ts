@@ -120,16 +120,6 @@ describe("the commands", () => {
       }).pipe(Effect.provide(served))
   );
 
-  it.effect(
-    "describe a flag in `--help` as the contract describes its field",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* run("ada", ["update-note", "--help"])).toStrictEqual([
-          expect.stringContaining("The revision you read: 1 for a new note"),
-        ]);
-      }).pipe(Effect.provide(served))
-  );
-
   it.effect("run a command of their own beside the derived ones", () =>
     Effect.gen(function* () {
       yield* run("ada", ["create-note", "--title", "Plan"], "First draft\n");

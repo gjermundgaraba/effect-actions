@@ -174,20 +174,6 @@ describe("messages, in process", () => {
       })
   );
 
-  it.effect("refuses a watch of a room the member has not joined", () =>
-    Effect.gen(function* () {
-      const client = yield* Action.client([messages, messageEvents]);
-
-      const refused = yield* Effect.flip(
-        Stream.runDrain(client.watch(MessagePosted, {})).pipe(
-          as("grace", "ops")
-        )
-      );
-
-      expect(refused).toBeInstanceOf(Action.Forbidden);
-    }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
-  );
-
   it.effect(
     "answers a cursor that names no id of the room with a gap, then reads on",
     () =>

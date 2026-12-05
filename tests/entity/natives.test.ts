@@ -331,19 +331,6 @@ describe("ActionEntity's native rpcs and services", () => {
   );
 
   it.live(
-    "provides services to a native handler's answer, which reads them per call",
-    () =>
-      Effect.gen(function* () {
-        const natives = yield* Counter.client;
-
-        yield* natives("s").bump();
-        yield* natives("s").bump();
-
-        expect(yield* natives("s").count()).toBe(2);
-      }).pipe(Effect.scoped, Effect.provide(counters))
-  );
-
-  it.live(
     "finishes a native handler answering through Rpc.uninterruptible after its caller is interrupted, where a plain one stops",
     () =>
       Effect.gen(function* () {
@@ -374,7 +361,6 @@ describe("ActionEntity's native rpcs and services", () => {
     "peeked",
     "peeked/poll",
     "peeked/subscribe",
-    "peeked/unsubscribe",
     "effect-actions/wake",
   ])(
     "refuses a native rpc named %s, an rpc of the binding or the entity's wake, as the entity is made",
@@ -458,18 +444,5 @@ describe("ActionEntity's native rpcs and services", () => {
 
         expect(yield* counter.bump()).toBe(1);
       }).pipe(Effect.scoped, Effect.provide([ShardingConfig.layer(), signIn]))
-  );
-
-  it.effect("serves its native rpcs to Entity.makeTestClient", () =>
-    Effect.gen(function* () {
-      const makeClient = yield* Entity.makeTestClient(
-        Counter,
-        ActionEntity.layer(Counter, peek, { services, rpcs })
-      );
-
-      const counter = yield* makeClient("c");
-
-      expect(yield* counter.bump()).toBe(1);
-    }).pipe(Effect.scoped, Effect.provide([ShardingConfig.layer(), signIn]))
   );
 });

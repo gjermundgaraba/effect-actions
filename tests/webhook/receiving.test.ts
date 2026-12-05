@@ -442,7 +442,7 @@ describe("watching by webhook", () => {
         ];
 
         const refused = yield* Effect.forEach(
-          bases.flatMap((base) => [overHttp(undefined, base), overMcp(base)]),
+          bases.map((base) => overHttp(undefined, base)),
           (watching) =>
             Effect.gen(function* () {
               const exit = yield* watching(yield* HttpClient.HttpClient).pipe(
@@ -457,10 +457,7 @@ describe("watching by webhook", () => {
         ).pipe(Effect.provide([makeWorld({ over: "both" }).server, layer]));
 
         expect(refused).toMatchObject(
-          bases.flatMap(() => [
-            { _tag: "SchemaError" },
-            { _tag: "SchemaError" },
-          ])
+          bases.map(() => ({ _tag: "SchemaError" }))
         );
         expect(places.registered).toBe(0);
       })

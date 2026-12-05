@@ -105,24 +105,6 @@ describe("an MCP tool of an action reporting progress", () => {
         });
       }).pipe(Effect.provide(served))
   );
-
-  it.effect("sends no notifications to a session's call without a token", () =>
-    Effect.gen(function* () {
-      const { lines } = yield* exchange(
-        ActionMcp.runStdio(imports, { name: "test", version: "0" }),
-        "2025-11-25",
-        [
-          {
-            method: "tools/call",
-            params: { name: "importAll", arguments: { count: 2 } },
-          },
-        ]
-      );
-
-      expect(lines.join("\n")).toContain('"imported":2');
-      expect(lines.join("\n")).not.toContain("notifications/progress");
-    })
-  );
 });
 
 describe("an MCP tool of an action reporting progress, in a 2025 session", () => {

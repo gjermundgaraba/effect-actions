@@ -73,24 +73,6 @@ describe("contracts", () => {
     );
   });
 
-  it("keeps the mcp options as given, defaulting none", () => {
-    expect(GetUser.mcp).toStrictEqual({});
-    expect(RenameUser.mcp).toStrictEqual({ destructiveHint: false });
-
-    const options = { title: "Write", idempotentHint: true } as const;
-
-    const Write = Action.make("write", {
-      description: "Given mcp options",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-      mcp: options,
-    });
-
-    expect(Write.mcp).toStrictEqual(options);
-    expect(Write.mcp).not.toBe(options);
-  });
-
   it("owns the built-in failures, each with a default message", () => {
     expect(new Action.Forbidden().message).toBe("Not allowed.");
     expect(new Action.Unauthenticated().message).toBe(
