@@ -11,7 +11,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import type { Scope } from "effect";
+import type { Scope, Tracer } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone, CallerKeyed } from "./caller.js";
@@ -131,20 +131,21 @@ const asDefects = (
   ];
 };
 
-const isDeclaredAnswer = (cause: Cause.Cause<ErasedValue>): boolean =>
-  cause.reasons.length > 0 && cause.reasons.every(Cause.isFailReason);
+const failsOnly = (cause: Cause.Cause<ErasedValue>): boolean =>
+  cause.reasons.every(Cause.isFailReason);
 
-const errorType = (cause: Cause.Cause<ErasedValue>): string => {
+const noteAnswer = (cause: Cause.Cause<ErasedValue>) => {
   const [first] = cause.reasons;
 
   const error: unknown =
     first !== undefined && Cause.isFailReason(first) ? first.error : undefined;
 
-  return Predicate.hasProperty(error, "_tag") &&
-    Predicate.isString(error._tag) &&
-    error._tag !== ""
-    ? error._tag
-    : "_OTHER";
+  return Effect.annotateCurrentSpan(
+    "error.type",
+    Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
+      ? error._tag
+      : "_OTHER"
+  );
 };
 
 class Answered {
@@ -156,41 +157,42 @@ class Answered {
 }
 
 const answeredIn = (cause: Cause.Cause<ErasedValue>) =>
-  isDeclaredAnswer(cause)
-    ? Effect.as(
-        Effect.annotateCurrentSpan("error.type", errorType(cause)),
-        new Answered(cause)
-      )
+  failsOnly(cause)
+    ? Effect.as(noteAnswer(cause), new Answered(cause))
     : Effect.failCause(cause);
-
-const unansweredStream = <A, R>(
-  spanned: Stream.Stream<A | Answered, ErasedValue, R>
-): Stream.Stream<A, ErasedValue, R> =>
-  Stream.suspend(() => {
-    let answer: Answered | undefined;
-
-    return spanned.pipe(
-      Stream.filter((value): value is A => {
-        if (value instanceof Answered) {
-          answer = value;
-
-          return false;
-        }
-
-        return true;
-      }),
-      Stream.concat(
-        Stream.suspend(() =>
-          answer === undefined ? Stream.empty : Stream.failCause(answer.cause)
-        )
-      )
-    );
-  });
 
 const unanswered = <A>(value: A | Answered): Effect.Effect<A, ErasedValue> =>
   value instanceof Answered
     ? Effect.failCause(value.cause)
     : Effect.succeed(value);
+
+const withAnsweringSpan =
+  (name: string, options: Tracer.SpanOptions) =>
+  <A, R>(stream: Stream.Stream<A, ErasedValue, R>) =>
+    Stream.suspend(() => {
+      let answer: Cause.Cause<ErasedValue> | undefined;
+
+      return stream.pipe(
+        Stream.catchCause((cause) =>
+          failsOnly(cause)
+            ? Stream.fromEffectDrain(
+                Effect.andThen(
+                  noteAnswer(cause),
+                  Effect.sync(() => {
+                    answer = cause;
+                  })
+                )
+              )
+            : Stream.failCause(cause)
+        ),
+        Stream.withSpan(name, options),
+        Stream.concat(
+          Stream.suspend(() =>
+            answer === undefined ? Stream.empty : Stream.failCause(answer)
+          )
+        )
+      );
+    });
 
 const dispatch = (
   action: Action.Any,
@@ -271,9 +273,7 @@ const dispatch = (
               ...actionAttributes,
             })
           ),
-          Stream.catchCause((cause) => Stream.fromEffect(answeredIn(cause))),
-          Stream.withSpan(action.name, { ...span, ...trace }),
-          unansweredStream
+          withAnsweringSpan(action.name, { ...span, ...trace })
         )
       );
   }

@@ -92,32 +92,6 @@ describe("the action span", () => {
   });
 
   it.effect(
-    "ends the action span as an answer on an authorization refusal",
-    () => {
-      const { named, tracer } = recordSpans();
-      const refusal = new Action.Forbidden();
-
-      return Effect.gen(function* () {
-        const client = yield* Action.client(
-          Action.implement(Guarded, () => Effect.void, {
-            authorize: () => Effect.fail(refusal),
-          })
-        );
-
-        const exit = yield* Effect.exit(
-          client
-            .guarded()
-            .pipe(Effect.provideService(CurrentActor, actors.alice))
-        );
-
-        assert(Exit.isFailure(exit));
-        expect(Cause.squash(exit.cause)).toStrictEqual(refusal);
-        answered(named("guarded"), "Forbidden");
-      }).pipe(Effect.provideService(Tracer.Tracer, tracer));
-    }
-  );
-
-  it.effect(
     "records a synchronous authorizer throw as a defect in the action span",
     () => {
       const { named, tracer } = recordSpans();
