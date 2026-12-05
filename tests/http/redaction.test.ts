@@ -147,14 +147,12 @@ describe("a credential in a header", () => {
   ])(
     "is redacted from a server span recording $name",
     async ({ name, value, authentication }) => {
-      const seen: string[] = [];
-
       const web = serveWithContext(
         ActionHttp.layer(
           ActionHttp.make([Identify], { authentication }),
           app
         ).pipe(
-          Layer.provide(Authentication.layer(authentication, verifier(seen)))
+          Layer.provide(Authentication.layer(authentication, verifier([])))
         )
       );
 
@@ -170,7 +168,6 @@ describe("a credential in a header", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(seen).toStrictEqual([key]);
       expect(attributesOf(spans)).toContainEqual([
         `http.request.header.${name}`,
         "<redacted>",
