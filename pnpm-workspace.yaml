@@ -2,7 +2,7 @@ catalog:
   "@clanker-stuff/oxlint-config": 0.6.1
   "@effect/platform-node": 4.2.0
   "@effect/sql-sqlite-node": 4.2.0
-  "@effect/tsgo": 0.74.4
+  "@effect/tsgo": 0.76.0
   "@effect/vitest": 4.2.0
   effect: 4.2.0
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
