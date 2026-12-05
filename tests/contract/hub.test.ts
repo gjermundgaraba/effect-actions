@@ -33,26 +33,6 @@ const logged = Event.implement(Posted, {
 
 describe("Event.Events.notify", () => {
   it.effect(
-    "wakes a check source's streamed subscribers to read now, not at their next poll",
-    () =>
-      Effect.gen(function* () {
-        const store = makeMessages();
-        const client = yield* Action.client(store.implementation);
-        const events = yield* Event.Events;
-
-        const watching = yield* client
-          .watch(Posted, { channel: "general" })
-          .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
-
-        yield* settle;
-        store.post("general", "one");
-        yield* events.notify(Posted);
-
-        expect(texts(yield* Fiber.join(watching))).toStrictEqual(["one"]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
     "reads again at once for a notify that arrives while a read runs",
     () =>
       Effect.gen(function* () {

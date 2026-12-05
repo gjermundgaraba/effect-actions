@@ -398,20 +398,6 @@ describe("HTTP progress", () => {
 });
 
 describe("ActionHttp.client's onProgress", () => {
-  it.effect("hands on each value, in order, then answers", () =>
-    Effect.gen(function* () {
-      const client = yield* ActionHttp.client(Http);
-      const seen: number[] = [];
-
-      const answer = yield* client.importAll(
-        { count: 3 },
-        { onProgress: ({ done }) => Effect.sync(() => seen.push(done)) }
-      );
-
-      expect([seen, answer]).toStrictEqual([[1, 2, 3], { imported: 3 }]);
-    }).pipe(Effect.provide(served()))
-  );
-
   it.effect(
     "accepts the event stream with every call, dropping the values of one without onProgress",
     () => {

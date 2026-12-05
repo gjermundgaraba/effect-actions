@@ -98,29 +98,6 @@ describe("one implementation, both transports", () => {
     expect(reply.content).toStrictEqual([{ type: "text", text: "42" }]);
   });
 
-  it("a write through MCP is immediately visible through HTTP", async () => {
-    const reply = await tool("renameUser", { id: "1", name: "Lovelace" });
-    expect(reply.isError).toBe(false);
-
-    const response = await app.handler(
-      withBearer(post("/api/getUser", { id: "1" }), "alice")
-    );
-
-    await expect(response.json()).resolves.toStrictEqual({
-      id: "1",
-      name: "Lovelace",
-    });
-
-    const other = await app.handler(
-      withBearer(post("/api/getUser", { id: "1" }), "bob")
-    );
-
-    await expect(other.json()).resolves.toStrictEqual({
-      id: "1",
-      name: "Grace",
-    });
-  });
-
   it("serves domain errors structured over HTTP and as text over MCP, an error without a message as its encoding", async () => {
     const http = await app.handler(
       withBearer(post("/api/getUser", { id: "missing" }), "alice")

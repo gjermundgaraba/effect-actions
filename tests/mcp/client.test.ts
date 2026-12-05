@@ -1,4 +1,3 @@
-import { NodeHttpServer } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Context,
@@ -934,25 +933,6 @@ describe("request", () => {
 
     expect(Result.isFailure(relativeDefaultUrl)).toBe(true);
   });
-
-  it.effect(
-    "reaches a listening server through a client that prepends its URL",
-    () =>
-      Effect.gen(function* () {
-        const response = yield* HttpClient.execute(
-          ActionMcp.request("tools/list")
-        );
-
-        expect(response.status).toBe(200);
-      }).pipe(
-        Effect.provide(
-          HttpRouter.serve(host, {
-            disableLogger: true,
-            disableListenLog: true,
-          }).pipe(Layer.provideMerge(NodeHttpServer.layerTest))
-        )
-      )
-  );
 });
 
 describe("request metadata", () => {

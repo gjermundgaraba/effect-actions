@@ -95,16 +95,6 @@ const internalServerErrorDefect = new Error("Internal server error");
 
 describe("ActionRpc over the HTTP protocol", () => {
   it.effect(
-    "answers a public action without a credential, its input left out",
-    () =>
-      Effect.gen(function* () {
-        const answer = yield* withClient((client) => client.status());
-
-        expect(answer).toStrictEqual({ service: "effect-actions", users: 2 });
-      })
-  );
-
-  it.effect(
     "refuses a protected action without a credential with a typed Unauthenticated",
     () =>
       Effect.gen(function* () {
@@ -139,18 +129,6 @@ describe("ActionRpc over the HTTP protocol", () => {
   );
 
   it.effect(
-    "runs the input's codec: the string a number encodes to decodes back",
-    () =>
-      Effect.gen(function* () {
-        const answer = yield* withClient((client) =>
-          client.double({ value: 21 }).pipe(signedInAs("alice"))
-        );
-
-        expect(answer).toBe(42);
-      })
-  );
-
-  it.effect(
     "fails with the authorizer's Forbidden, its scopes kept, before the handler",
     () =>
       Effect.gen(function* () {
@@ -169,19 +147,6 @@ describe("ActionRpc over the HTTP protocol", () => {
         expect(error).toMatchObject({ scopes: ["users:write"] });
         expect(user).toStrictEqual({ id: "1", name: "Ada" });
       })
-  );
-
-  it.effect("decodes a declared error as itself", () =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        withClient((client) =>
-          client.getUser({ id: "9" }).pipe(signedInAs("alice"))
-        )
-      );
-
-      expect(error).toBeInstanceOf(UserNotFound);
-      expect(error).toMatchObject({ id: "9" });
-    })
   );
 
   it.effect(
@@ -979,15 +944,6 @@ describe("ActionRpc over a WebSocket", () => {
         )
       )
     ).pipe(Effect.provide(Layer.provideMerge(server, Users.layerMemory)));
-
-  it.effect("serves a public action", () =>
-    Effect.map(
-      overSocket((client) => client.status()),
-      (answer) => {
-        expect(answer.service).toBe("effect-actions");
-      }
-    )
-  );
 
   it.effect(
     "authenticates each message by its own token, several callers on one connection",

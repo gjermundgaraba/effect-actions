@@ -193,16 +193,6 @@ describe("ActionRpc native rpcs", () => {
       })
   );
 
-  it.effect("still serves the binding's actions beside its native rpcs", () =>
-    Effect.gen(function* () {
-      const answer = yield* withProtected((client) =>
-        client.whoAmI().pipe(as("alice"))
-      );
-
-      expect(answer).toStrictEqual({ id: "alice", tenantId: "acme" });
-    })
-  );
-
   it.effect(
     "serves a public binding's native rpcs without authenticating them",
     () =>

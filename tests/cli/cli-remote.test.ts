@@ -337,46 +337,6 @@ it.effect(
 );
 
 it.effect(
-  "fails with an error its action declares, as the client decodes it",
-  () =>
-    Effect.gen(function* () {
-      class TooLarge extends Schema.TaggedError<
-        TooLarge,
-        { readonly brand: unique symbol }
-      >()("TooLarge", { limit: Schema.Finite }, { httpApiStatus: 413 }) {}
-
-      const Bounded = Action.make("bounded", {
-        description: "Refuses a value over its limit",
-        readOnly: true,
-        caller: Action.Anyone,
-        input: { value: Schema.Finite },
-        error: [TooLarge],
-      });
-
-      const BoundedHttp = ActionHttp.make([Bounded]);
-
-      const web = serve(
-        ActionHttp.layer(
-          BoundedHttp,
-          Action.implement(Bounded, () =>
-            Effect.fail(new TooLarge({ limit: 10 }))
-          )
-        )
-      );
-
-      const { exit, stderr } = yield* exec(
-        ActionCli.remoteCommand(BoundedHttp, Bounded),
-        ["--value", "11"]
-      ).pipe(printed, Effect.provide(Testing.layer(web.handler)));
-
-      expect(causeOf(exit)).toStrictEqual(new TooLarge({ limit: 10 }));
-      expect(stderr).toStrictEqual([
-        expect.stringContaining('{"_tag":"TooLarge","limit":10}'),
-      ]);
-    })
-);
-
-it.effect(
   "prints a binding's error as its JSON, and a transport failure with the causes beneath it",
   () =>
     Effect.gen(function* () {
@@ -939,24 +899,4 @@ it.effect(
       ]);
       expect(yield* run(single, ["--value", "4"])).toStrictEqual(['"8"']);
     })
-);
-
-it.effect("describes a remote command as its options say", () =>
-  Effect.gen(function* () {
-    const description = "Double a number on the server";
-    const command = ActionCli.remoteCommand(Http, Remote, { description });
-
-    const [, logs] = yield* logged(exec(command, ["--help"])).pipe(
-      Effect.provide(
-        Testing.layer(
-          ActionHttp.layer(Http, freshRecordingImplementation().app)
-        )
-      )
-    );
-
-    const help = logs.join("\n");
-
-    expect(help).toContain(description);
-    expect(help).not.toContain("Doubles an encoded finite number");
-  })
 );

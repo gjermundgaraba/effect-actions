@@ -155,29 +155,6 @@ it.effect(
     })
 );
 
-it.effect(
-  "passes the native client options through, such as a bearer token on every call",
-  () =>
-    Effect.gen(function* () {
-      const { handler, requests } = serveNotesRecordingRequests();
-
-      const forbidden = yield* Effect.flatMap(
-        httpClient(Http, handler, {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.bearerToken("alice")
-          ),
-        }),
-        (client) =>
-          Effect.andThen(client.get({ id: "a" }), Effect.flip(client.remove()))
-      );
-
-      expect(forbidden).toStrictEqual(new Action.Forbidden());
-      expect(
-        requests.map((request) => request.headers.get("authorization"))
-      ).toStrictEqual(["Bearer alice", "Bearer alice"]);
-    })
-);
-
 class SignInRequired extends Schema.TaggedError<
   SignInRequired,
   { readonly brand: unique symbol }

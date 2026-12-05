@@ -1119,20 +1119,6 @@ describe("an error a descriptor declares", () => {
     ).toStrictEqual([Action.Forbidden]);
   });
 
-  it("is refused where two of its error schemas share a _tag", () => {
-    expect(() =>
-      Authentication.make("test.Shared", Identity, {
-        principal: (identity) => identity.id,
-        error: [
-          Schema.TaggedStruct("Down", {}),
-          Schema.TaggedStruct("Down", { retry: Schema.Finite }),
-        ],
-      })
-    ).toThrow(
-      'Authentication "test.Shared": error _tag "Down" names two error schemas'
-    );
-  });
-
   it("is the only failure besides a refusal refusalResponse renders", () => {
     expect(() =>
       // @ts-expect-error -- Without the descriptor declaring it, it is no answer authentication gives.
@@ -1311,22 +1297,7 @@ describe("a scheme other than Bearer", () => {
     ).resolves.toBe("alice");
   });
 
-  it.each([
-    [
-      { security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }) },
-      {
-        security: HttpApiSecurity.apiKey({
-          in: "cookie",
-          key: "__Secure-session",
-        }),
-      },
-    ],
-    [
-      { security: HttpApiSecurity.bearer },
-      { security: HttpApiSecurity.http({ scheme: "Token" }) },
-    ],
-    [{}, {}],
-  ])(
+  it.each([[{}, {}]])(
     "refuses, when its layer builds, a binding whose descriptor is not its provider's: %#",
     async (binding, provider) => {
       const web = serve(

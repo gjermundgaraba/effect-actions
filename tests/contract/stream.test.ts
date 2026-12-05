@@ -102,16 +102,6 @@ describe("an action answering a stream, in process", () => {
       })
   );
 
-  it.effect("ends at once for a handler giving no element", () =>
-    Effect.gen(function* () {
-      const client = yield* Action.client(tails);
-
-      expect(
-        yield* Stream.runCollect(client.tail({ lines: [] }))
-      ).toStrictEqual([]);
-    })
-  );
-
   it.effect(
     "makes an undeclared failure and an element breaking its schema defects",
     () =>

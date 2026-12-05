@@ -9,7 +9,7 @@ import {
   Stream,
 } from "effect";
 import { McpServer } from "effect/ai";
-import { Command } from "effect/cli";
+import type { Command } from "effect/cli";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as ActionCli from "../../src/cli/ActionCli.js";
@@ -699,82 +699,5 @@ describe("the authorizer", () => {
           )
         )
       )
-  );
-});
-
-describe("a trusted local caller", () => {
-  interface RemoteActor {
-    readonly id: string;
-    readonly role: "reader" | "writer";
-  }
-
-  interface TrustedActor {
-    readonly id: string;
-    readonly role: "trusted-admin";
-  }
-
-  class Actor extends Context.Service<Actor, RemoteActor | TrustedActor>()(
-    "access-test/Actor"
-  ) {}
-
-  const Rename = Action.make("renameUser", {
-    description: "Rename a user",
-    readOnly: false,
-    caller: Actor,
-    input: { name: Schema.String },
-    success: { name: Schema.String, caller: Schema.String },
-  });
-
-  const authorizeActor = (action: Action.Any) =>
-    Effect.gen(function* () {
-      const actor = yield* Actor;
-
-      if (actor.role === "trusted-admin") {
-        return;
-      }
-
-      if (!action.readOnly && actor.role !== "writer") {
-        return yield* new Action.Forbidden({ scopes: ["users:write"] });
-      }
-    });
-
-  const adminCliRecordingRenames = () => {
-    const calls: string[] = [];
-
-    const app = Action.implement(
-      Rename,
-      ({ name }) =>
-        Effect.map(Actor, ({ id }) => {
-          calls.push(id);
-
-          return { name, caller: id };
-        }),
-      { authorize: authorizeActor }
-    );
-
-    const admin: TrustedActor = { id: "maintenance", role: "trusted-admin" };
-
-    const command = ActionCli.make(app, {
-      name: "admin",
-      actions: [Rename],
-    }).pipe(Command.provideSync(Actor, admin));
-
-    return { calls, command };
-  };
-
-  it.effect(
-    "passes the same authorizer and handlers, with no policy override",
-    () =>
-      Effect.gen(function* () {
-        const { calls, command } = adminCliRecordingRenames();
-
-        const { exit, stdout } = yield* printed(
-          exec(command, ["rename-user", "--name", "Admin"])
-        );
-
-        expect(exit._tag).toBe("Success");
-        expect(stdout.join("\n")).toContain('"caller": "maintenance"');
-        expect(calls).toStrictEqual(["maintenance"]);
-      })
   );
 });

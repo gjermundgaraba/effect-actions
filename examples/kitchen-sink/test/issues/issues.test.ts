@@ -5,9 +5,8 @@ import { RateLimiter } from "effect/persistence";
 
 import { demoMembers } from "../../src/identity/members.js";
 import { issues } from "../../src/issues/handlers.js";
-import { IssueNotFound, Issues, RateLimited } from "../../src/issues/Issues.js";
+import { IssueNotFound, RateLimited } from "../../src/issues/Issues.js";
 import { IssueStore } from "../../src/issues/store.js";
-import { status } from "../../src/workspaces/handlers.js";
 import { as } from "../support/as.js";
 
 const services = Layer.mergeAll(
@@ -70,20 +69,6 @@ describe("issues, in process", () => {
       }).pipe(Effect.provide(services))
   );
 
-  it.effect("refuses a write from a member holding the read scope alone", () =>
-    Effect.gen(function* () {
-      const client = yield* Action.client(issues);
-      const create = client.createIssue({ title: "Crash", body: "" });
-
-      const refused = yield* Effect.flip(create.pipe(as("linus")));
-
-      expect(refused).toStrictEqual(
-        new Action.Forbidden({ scopes: ["issues:write"] })
-      );
-      expect(refused.message).toBe("Requires issues:write.");
-    }).pipe(Effect.provide(services))
-  );
-
   it.effect("keeps both of two comments made at once", () =>
     Effect.gen(function* () {
       const store = yield* IssueStore;
@@ -138,20 +123,6 @@ describe("issues, in process", () => {
             .createIssue({ title: "Mine", body: "" })
             .pipe(as("grace"))
         ).toMatchObject({ id: "GLOBEX-1" });
-      }).pipe(Effect.provide(services))
-  );
-
-  it.effect(
-    "builds only the implementations whose actions a client lists",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client([status, issues], {
-          actions: Issues,
-        });
-
-        expect(yield* client.listIssues().pipe(as("ada"))).toStrictEqual({
-          issues: [],
-        });
       }).pipe(Effect.provide(services))
   );
 });

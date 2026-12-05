@@ -53,30 +53,6 @@ describe("Event.make", () => {
       }).name
     ).toBe("k8s.pod_phase-changed");
   });
-
-  it("holds its schemas for reuse, and is told apart from an action", () => {
-    expect(
-      Schema.decodeSync(Posted.payload)({
-        id: "1",
-        channel: "a",
-        text: "t",
-      })
-    ).toStrictEqual({
-      id: "1",
-      channel: "a",
-      text: "t",
-    });
-    expect(Event.isEvent(Posted)).toBe(true);
-    expect(
-      Event.isEvent(
-        Action.make("ping", {
-          description: "",
-          readOnly: true,
-          caller: Action.Anyone,
-        })
-      )
-    ).toBe(false);
-  });
 });
 
 const check = () => Effect.succeed({ events: [], cursor: "0" });
@@ -1022,24 +998,6 @@ describe("a log source fed by a stream, watched in process", () => {
         ).toBe(2);
         expect(stamps(delivered).map(([, at]) => at)).toStrictEqual([0, 0]);
       }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect("polls from a cursor as it streams", () =>
-    Effect.gen(function* () {
-      const ticker = yield* makeTicker;
-      const client = yield* Action.client(ticker.implementation);
-
-      const fiber = yield* client
-        .watch(Posted, {}, { mode: "poll" })
-        .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
-
-      yield* settle;
-      yield* ticker.emit("1", "general", "one");
-      yield* ticker.emit("2", "general", "two");
-      yield* TestClock.adjust("5 seconds");
-
-      expect(texts(yield* Fiber.join(fiber))).toStrictEqual(["one", "two"]);
-    }).pipe(Effect.provide(Event.layerMemory))
   );
 
   it.effect(

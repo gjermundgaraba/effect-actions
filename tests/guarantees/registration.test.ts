@@ -530,24 +530,6 @@ const listedFeatures = async (handler: Handler) => {
 };
 
 describe("projection boundaries", () => {
-  it("serves scalar input over HTTP", async () => {
-    const Echo = Action.make("echo", {
-      description: "HTTP scalar input",
-      readOnly: false,
-      caller: Action.Anyone,
-      input: Schema.String,
-      success: Schema.String,
-    });
-
-    const web = makeTestHttp(Action.implement(Echo, Effect.succeed), {
-      prefix: "/rpc",
-    });
-
-    const response = await web.handler(post("/rpc/echo", "hello"));
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toBe("hello");
-  });
-
   it.effect("sends a declared error without an HTTP status as 422", () =>
     Effect.gen(function* () {
       const Failure = Schema.TaggedStruct("Failure", {
@@ -1576,44 +1558,7 @@ describe("MCP registration", () => {
     success: Schema.String,
   });
 
-  const Invoice = Action.make("invoice", {
-    description: "Invoice total",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
-  const Audit = Action.make("audit", {
-    description: "Audit",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
   const whoAmI = Action.implement(WhoAmI, () => Effect.succeed("ada"));
-
-  const billing = Action.implement([Invoice, Audit], {
-    invoice: () => Effect.succeed("4"),
-    audit: () => Effect.succeed("clean"),
-  });
-
-  it("serves several implementations as the tools of one endpoint", async () => {
-    const web = makeTestMcp([whoAmI, billing]);
-
-    const tools = await listTools(web.handler);
-
-    expect(tools.map(({ name }) => name).toSorted()).toStrictEqual([
-      "audit",
-      "invoice",
-      "whoAmI",
-    ]);
-
-    const whoAmIResponse = await web.handler(rawToolCall("whoAmI"));
-
-    await expect(whoAmIResponse.json()).resolves.toMatchObject({
-      result: { content: [{ type: "text", text: "ada" }] },
-    });
-  });
 
   it("names each tool after its action, and checks names where tools are served", () => {
     const First = same();

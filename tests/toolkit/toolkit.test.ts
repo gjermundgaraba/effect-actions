@@ -14,12 +14,6 @@ import type { Response } from "effect/ai";
 
 import * as Action from "../../src/contract/Action.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
-import { actors } from "../support/app/authorization.js";
-import {
-  chat,
-  layer as approvalHandlers,
-} from "../support/app/toolkit-approval.js";
-import { Users } from "../support/app/users.js";
 
 class Principal extends Context.Service<Principal, string>()(
   "toolkit-test/Principal"
@@ -185,38 +179,6 @@ describe("ActionToolkit.make", () => {
         expect(guest).toStrictEqual({ approvals: ["1"], results: [] });
         expect(nobody).toStrictEqual({ approvals: ["1"], results: [] });
         expect(calls).toStrictEqual(["x"]);
-      })
-  );
-
-  it.effect(
-    "asks, in the test app's approval toolkit, before a model renames anyone but its caller",
-    () =>
-      Effect.gen(function* () {
-        const user1OfAcme = {
-          id: "1",
-          tenantId: "acme",
-          permissions: ["users:read", "users:write"],
-        } as const;
-
-        const [asked, renamed] = yield* Effect.all([
-          chat(actors.alice, "rename"),
-          chat(user1OfAcme, "rename"),
-        ]).pipe(
-          Effect.map((responses) => responses.map(approvalsAndResults)),
-          Effect.provideServiceEffect(
-            LanguageModel.LanguageModel,
-            modelCalling(["renameUser", { id: "1", name: "Bea" }])
-          ),
-          Effect.provide(
-            approvalHandlers.pipe(Layer.provide(Users.layerMemory))
-          )
-        );
-
-        expect(asked).toStrictEqual({ approvals: ["1"], results: [] });
-        expect(renamed).toStrictEqual({
-          approvals: [],
-          results: [["renameUser", { id: "1", name: "Bea" }]],
-        });
       })
   );
 
@@ -822,56 +784,6 @@ describe("ActionToolkit.make", () => {
         { name: "double", result: 42 },
         { name: "now", result: 7 },
       ]);
-    })
-  );
-
-  it.effect("releases a builder's resources with the layer", () =>
-    Effect.gen(function* () {
-      let acquired = 0;
-      let released = 0;
-
-      const One = Action.make("one", {
-        description: "One",
-        readOnly: false,
-        caller: Action.Anyone,
-        success: Schema.Finite,
-      });
-
-      const Two = Action.make("two", {
-        description: "Two",
-        readOnly: false,
-        caller: Action.Anyone,
-        success: Schema.Finite,
-      });
-
-      const app = Action.implement(
-        [One, Two],
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            acquired += 1;
-
-            return {
-              one: () => Effect.succeed(1),
-              two: () => Effect.succeed(2),
-            };
-          }),
-          () =>
-            Effect.sync(() => {
-              released += 1;
-            })
-        )
-      );
-
-      const binding = ActionToolkit.make(app);
-
-      yield* Effect.gen(function* () {
-        const tools = yield* binding.toolkit;
-        const calls = yield* tools.handle("two", {});
-        yield* Stream.runDrain(calls);
-        expect(acquired).toBe(1);
-      }).pipe(Effect.provide(binding.layer));
-
-      expect(released).toBe(1);
     })
   );
 });

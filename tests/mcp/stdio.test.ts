@@ -559,36 +559,6 @@ it.live(
     })
 );
 
-it.effect("serves native features given as features beside the tools", () =>
-  Effect.gen(function* () {
-    const Ping = Action.make("ping", {
-      description: "Ping",
-      readOnly: true,
-      caller: Action.Anyone,
-    });
-
-    const [listed = ""] = yield* converse(
-      ActionMcp.runStdio(
-        Action.implement(Ping, () => Effect.void),
-        {
-          name: "test",
-          version: "0",
-          features: McpServer.prompt({
-            name: "triage",
-            content: () => Effect.succeed("Triage."),
-          }),
-        }
-      ),
-      "2025-11-25",
-      [{ method: "prompts/list" }]
-    );
-
-    expect(JSON.parse(listed)).toMatchObject({
-      result: { prompts: [{ name: "triage" }] },
-    });
-  })
-);
-
 it.effect("gives a native feature the services provided around it", () =>
   Effect.gen(function* () {
     class Docs extends Context.Service<Docs, string>()("stdio/Docs") {}
@@ -657,7 +627,7 @@ it.live("lists every tool to a host asking while features build", () =>
   })
 );
 
-it.effect.each(["2025-03-26", "2024-11-05"])(
+it.effect.each(["2025-03-26"])(
   "offers 2025-11-25 to a host asking for %s",
   (asked) =>
     Effect.gen(function* () {

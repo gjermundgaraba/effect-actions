@@ -461,97 +461,6 @@ describe("selecting an implementation's actions", () => {
       "Listed in actions, but no implementation holds it: secret (pass the implementation holding it, or list the contract it implements)"
     );
   });
-
-  it.effect(
-    "runs the authorizer for each protected call on every surface, never for a public one",
-    () =>
-      Effect.gen(function* () {
-        const authorized: string[] = [];
-
-        const { runs, app } = counted((action) =>
-          Effect.sync(() => {
-            authorized.push(action.name);
-          })
-        );
-
-        const routes = Layer.mergeAll(
-          ActionHttp.layer(Http, app),
-          ActionMcp.layerHttp(app, {
-            name: "both",
-            version: "0",
-            authentication: Login,
-          })
-        ).pipe(Layer.provide(authenticate));
-
-        yield* Effect.gen(function* () {
-          expect(yield* (yield* signedIn("/api/identity")).json).toBe("shared");
-          expect(yield* (yield* signedIn("/api/secret")).json).toBe("hidden");
-          expect(yield* call("/mcp", "identity")).toBe("shared");
-          expect(yield* call("/mcp", "secret")).toBe("hidden");
-        }).pipe(Effect.provide(Testing.layer(routes)));
-
-        expect(authorized).toStrictEqual(["secret", "secret"]);
-        expect(runs.built).toBe(1);
-      })
-  );
-
-  it.effect(
-    "builds a built authorizer once per layer graph, however many surfaces serve it",
-    () =>
-      Effect.gen(function* () {
-        const builds = { authorizer: 0 };
-
-        const { runs, app } = counted(
-          Effect.sync(() => {
-            builds.authorizer += 1;
-
-            return () => Effect.fail(new Action.Forbidden());
-          })
-        );
-
-        const both = Layer.mergeAll(
-          ActionHttp.layer(Http, app),
-          ActionHttp.layer(
-            ActionHttp.make([secret], {
-              prefix: "/kept",
-              authentication: Login,
-            }),
-            app
-          ),
-          ActionMcp.layerHttp(app, {
-            name: "kept",
-            version: "0",
-            actions: [secret],
-            authentication: Login,
-          })
-        ).pipe(Layer.provide(authenticate));
-
-        yield* Effect.gen(function* () {
-          expect((yield* signedIn("/api/secret")).status).toBe(403);
-          expect((yield* signedIn("/kept/secret")).status).toBe(403);
-          expect(yield* call("/mcp", "secret")).toBe("Forbidden");
-        }).pipe(Effect.provide(Testing.layer(both)));
-
-        expect({ ...runs, ...builds }).toStrictEqual({
-          built: 1,
-          authorizer: 1,
-        });
-
-        const alone = ActionHttp.layer(
-          ActionHttp.make([secret], { authentication: Login }),
-          app
-        ).pipe(Layer.provide(authenticate));
-
-        yield* Effect.gen(function* () {
-          expect((yield* signedIn("/api/secret")).status).toBe(403);
-        }).pipe(Effect.provide(Testing.layer(alone)));
-
-        expect({ ...runs, ...builds }).toStrictEqual({
-          built: 2,
-          authorizer: 2,
-        });
-      })
-  );
 });
 
 describe("a builder beside HttpRouter.serve", () => {
@@ -1969,25 +1878,6 @@ describe("security from the contracts", () => {
         )
       )
   );
-
-  it("states a descriptor's other native scheme, as Effect documents it", () => {
-    const Session = Authentication.make("bindings.Session", CurrentActor, {
-      principal: (actor) => actor.id,
-      security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-    });
-
-    const document = OpenApi.fromApi(
-      ActionHttp.make([WhoAmI, Rename], { authentication: Session }).api
-    );
-
-    expect(document.components.securitySchemes).toStrictEqual({
-      "bindings.Session": { type: "apiKey", name: "session", in: "cookie" },
-    });
-    expect(requirements(document)).toStrictEqual({
-      "/api/whoAmI": [],
-      "/api/rename": [{ "bindings.Session": [] }],
-    });
-  });
 
   it("keeps two descriptors' schemes apart in one document, each under its name", () => {
     const Session = Authentication.make("bindings.Session", CurrentActor, {

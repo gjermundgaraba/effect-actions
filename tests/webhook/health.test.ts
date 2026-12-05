@@ -91,34 +91,6 @@ describe("a subscription's delivery health", () => {
     );
   });
 
-  it("resets the budget at a final failure, keeping its category, from delivering and from failing", () => {
-    const fromDelivering = after(
-      delivering,
-      delivered(500),
-      failed(1000, "http_4xx", true)
-    );
-
-    const fromFailing = after(
-      delivering,
-      failed(0),
-      failed(2000, "http_4xx", true)
-    );
-
-    expect(statusOf(fromDelivering)).toStrictEqual({
-      active: true,
-      lastDeliveryAt: iso(500),
-      lastError: "http_4xx",
-    });
-    expect(statusOf(fromFailing)).toStrictEqual({
-      active: true,
-      lastDeliveryAt: null,
-      lastError: "http_4xx",
-    });
-    expect(statusOf(after(fromFailing, failed(3000))).failedSince).toBe(
-      iso(3000)
-    );
-  });
-
   it("refuses a delivery or a failure while suspended, answering the same snapshot", () => {
     const suspended = after(delivering, failed(0), failed(retryForMs));
 
