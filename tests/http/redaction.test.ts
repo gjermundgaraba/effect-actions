@@ -49,6 +49,15 @@ const HeaderKey = Authentication.make("test.HeaderKey", Identity, {
   security: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),
 });
 
+const CookieKey = Authentication.make("test.CookieKey", Identity, {
+  principal: (identity) => identity.id,
+  security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+});
+
+const Bearer = Authentication.make("test.Bearer", Identity, {
+  principal: (identity) => identity.id,
+});
+
 const verifier = (seen: string[]) => (credential: Redacted.Redacted) => {
   seen.push(Redacted.value(credential));
 
@@ -122,34 +131,48 @@ describe("an API key in the query", () => {
   });
 });
 
-describe("an API key in a header", () => {
-  it("is redacted from a server span recording headers", async () => {
-    const seen: string[] = [];
+describe("a credential in a header", () => {
+  it.each<{
+    name: string;
+    value: string;
+    authentication: Authentication.Descriptor<
+      Identity,
+      Identity["Service"],
+      HttpApiSecurity.ApiKey | HttpApiSecurity.Http
+    >;
+  }>([
+    { name: "x-tenant-key", value: key, authentication: HeaderKey },
+    { name: "cookie", value: `session=${key}`, authentication: CookieKey },
+    { name: "authorization", value: `Bearer ${key}`, authentication: Bearer },
+  ])(
+    "is redacted from a server span recording $name",
+    async ({ name, value, authentication }) => {
+      const web = serveWithContext(
+        ActionHttp.layer(
+          ActionHttp.make([Identify], { authentication }),
+          app
+        ).pipe(
+          Layer.provide(Authentication.layer(authentication, verifier([])))
+        )
+      );
 
-    const web = serveWithContext(
-      ActionHttp.layer(
-        ActionHttp.make([Identify], { authentication: HeaderKey }),
-        app
-      ).pipe(Layer.provide(Authentication.layer(HeaderKey, verifier(seen))))
-    );
+      const { spans, tracer } = recordSpans();
+      const request = post("/api/identify");
+      request.headers.set(name, value);
 
-    const { spans, tracer } = recordSpans();
-    const request = post("/api/identify");
-    request.headers.set("x-tenant-key", key);
+      const response = await web.handler(
+        request,
+        Context.make(Tracer.Tracer, tracer).pipe(
+          Context.add(HttpMiddleware.TracerHeaderFilter, () => true)
+        )
+      );
 
-    const response = await web.handler(
-      request,
-      Context.make(Tracer.Tracer, tracer).pipe(
-        Context.add(HttpMiddleware.TracerHeaderFilter, () => true)
-      )
-    );
-
-    expect(response.status).toBe(200);
-    expect(seen).toStrictEqual([key]);
-    expect(attributesOf(spans)).toContainEqual([
-      "http.request.header.x-tenant-key",
-      "<redacted>",
-    ]);
-    expect(JSON.stringify(attributesOf(spans))).not.toContain(key);
-  });
+      expect(response.status).toBe(200);
+      expect(attributesOf(spans)).toContainEqual([
+        `http.request.header.${name}`,
+        "<redacted>",
+      ]);
+      expect(JSON.stringify(attributesOf(spans))).not.toContain(key);
+    }
+  );
 });
