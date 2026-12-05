@@ -46,15 +46,14 @@ expectTypeOf<keyof typeof binding.toolkit.tools>().toEqualTypeOf<
   "named" | "service_free" | "guarded"
 >();
 
-const exactNamedSuccess: Tool.Success<typeof binding.toolkit.tools.named> =
-  "principal";
-
-void exactNamedSuccess;
+expectTypeOf<
+  Tool.Success<typeof binding.toolkit.tools.named>
+>().toEqualTypeOf<string>();
 
 // @ts-expect-error -- Native tool successes retain the action schema's decoded type.
-const wrongNamedSuccess: Tool.Success<typeof binding.toolkit.tools.named> = 1;
-
-void wrongNamedSuccess;
+export const wrongNamedSuccess: Tool.Success<
+  typeof binding.toolkit.tools.named
+> = 1;
 
 class Gone extends Schema.TaggedError<
   Gone,

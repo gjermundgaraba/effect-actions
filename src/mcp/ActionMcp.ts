@@ -284,7 +284,12 @@ const nativeJsonTextOf = (
 ): McpSchema.CallToolResult["content"] =>
   encoded === undefined
     ? []
-    : [{ type: "text", text: JSON.stringify(encoded) }];
+    : [
+        McpSchema.TextContent.make({
+          type: "text",
+          text: JSON.stringify(encoded),
+        }),
+      ];
 
 const errorTextOf = (encoded: ErasedValue): string => {
   if (Predicate.isString(encoded)) {
@@ -319,12 +324,13 @@ const contentBlockOf = ({
   kind,
   field,
   value,
-}: Lifted): McpSchema.ContentBlock => ({
-  type: kind,
-  data: value.data,
-  mimeType: value.mimeType,
-  ...(field === undefined ? {} : { _meta: { [fieldKey]: field } }),
-});
+}: Lifted): McpSchema.ContentBlock =>
+  McpSchema.ImageContent.make({
+    type: kind,
+    data: value.data,
+    mimeType: value.mimeType,
+    ...(field === undefined ? {} : { _meta: { [fieldKey]: field } }),
+  });
 
 const toolOf = (
   action: Action.Any,

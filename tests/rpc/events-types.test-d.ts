@@ -72,8 +72,9 @@ export const watchOverRpc = Effect.gen(function* () {
     Event.make("x.y", { description: "", payload: {}, caller: Action.Anyone })
   );
 
-  // @ts-expect-error -- A binding listing no event type has no `watch`.
-  void (yield* ActionRpc.client(ActionRpc.make([Open]))).watch;
+  expectTypeOf(
+    yield* ActionRpc.client(ActionRpc.make([Open]))
+  ).not.toHaveProperty("watch");
 });
 
 class ResolveRegion extends RpcMiddleware.Service<

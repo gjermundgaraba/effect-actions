@@ -189,13 +189,16 @@ export const declarationTypes = () => {
     actions: [Double],
     authentication: Login,
   });
-  ActionMcp.layerHttp(appNotReadingIdentity, {
+
+  const wrongOptions = {
     name: "wrong",
     version: "0",
     actions: [Double],
-    // @ts-expect-error -- A protected MCP endpoint names a descriptor of the contract's identity.
     authentication: wrong,
-  });
+  };
+
+  // @ts-expect-error -- A protected MCP endpoint names a descriptor of the contract's identity.
+  ActionMcp.layerHttp(appNotReadingIdentity, wrongOptions);
 
   ActionMcp.layerHttp(erasedImplementation, {
     name: "erased",

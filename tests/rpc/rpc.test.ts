@@ -1102,6 +1102,7 @@ describe("ActionRpc over a socket server", () => {
         expect(anonymous).toBeInstanceOf(Action.Unauthenticated);
       }).pipe(Effect.provide(Layer.provideMerge(server, Users.layerMemory)))
   );
+
   it.effect(
     "gives a verifier reading the request one holding the message's headers, as no socket gives one",
     () =>

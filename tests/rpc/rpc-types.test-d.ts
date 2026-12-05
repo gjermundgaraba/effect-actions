@@ -88,12 +88,14 @@ ActionRpc.make([Open, Get]);
 
 ActionRpc.make([Open]);
 
-ActionRpc.make([Get], {
-  // @ts-expect-error -- The descriptor authenticates another identity.
+const otherIdentity = {
   authentication: Authentication.make("rpc-types.Other", Tenant, {
     principal: (tenant) => tenant,
   }),
-});
+};
+
+// @ts-expect-error -- The descriptor authenticates another identity.
+ActionRpc.make([Get], otherIdentity);
 
 // @ts-expect-error -- No option `prefix`: an RPC binding mounts nowhere.
 ActionRpc.make([Open], { prefix: "/rpc" });
