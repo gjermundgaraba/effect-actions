@@ -25,8 +25,52 @@ const Guarded = Action.make("guarded", {
   caller: CurrentActor,
 });
 
+class NoteMissing extends Schema.TaggedError<
+  NoteMissing,
+  { readonly brand: unique symbol }
+>()("NoteMissing", {
+  id: Schema.String,
+}) {}
+
+const ReadNote = Action.make("readNote", {
+  description: "Read a note that may be missing",
+  input: { id: Schema.String },
+  readOnly: true,
+  caller: Action.Anyone,
+  error: NoteMissing,
+});
+
+const answered = (span: Tracer.Span | undefined, errorType: string) => {
+  assert(span?.status._tag === "Ended");
+  expect(Exit.isSuccess(span.status.exit)).toBe(true);
+  expect(span.attributes.get("error.type")).toBe(errorType);
+};
+
 describe("the action span", () => {
-  it("records a failed action span when the caller's identity is absent", async () => {
+  it.effect(
+    "ends without failing on a declared error, naming it in error.type, while the caller still gets it",
+    () => {
+      const { named, tracer } = recordSpans();
+
+      return Effect.gen(function* () {
+        const client = yield* Action.client(
+          Action.implement(ReadNote, ({ id }) =>
+            Effect.fail(new NoteMissing({ id }))
+          )
+        );
+
+        const exit = yield* Effect.exit(client.readNote({ id: "n-7" }));
+
+        assert(Exit.isFailure(exit));
+        expect(Cause.squash(exit.cause)).toStrictEqual(
+          new NoteMissing({ id: "n-7" })
+        );
+        answered(named("readNote"), "NoteMissing");
+      }).pipe(Effect.provideService(Tracer.Tracer, tracer));
+    }
+  );
+
+  it("ends the action span as an answer when the caller's identity is absent", async () => {
     const { named, tracer } = recordSpans();
 
     const call = Effect.gen(function* () {
@@ -44,31 +88,34 @@ describe("the action span", () => {
 
     assert(Exit.isFailure(exit));
     expect(Cause.squash(exit.cause)).toBeInstanceOf(Action.Unauthenticated);
-    expect(named("guarded")?.status).toMatchObject({ _tag: "Ended", exit });
+    answered(named("guarded"), "Unauthenticated");
   });
 
-  it.effect("records an authorization refusal in the action span", () => {
-    const { named, tracer } = recordSpans();
-    const refusal = new Action.Forbidden();
+  it.effect(
+    "ends the action span as an answer on an authorization refusal",
+    () => {
+      const { named, tracer } = recordSpans();
+      const refusal = new Action.Forbidden();
 
-    return Effect.gen(function* () {
-      const client = yield* Action.client(
-        Action.implement(Guarded, () => Effect.void, {
-          authorize: () => Effect.fail(refusal),
-        })
-      );
+      return Effect.gen(function* () {
+        const client = yield* Action.client(
+          Action.implement(Guarded, () => Effect.void, {
+            authorize: () => Effect.fail(refusal),
+          })
+        );
 
-      yield* Effect.exit(
-        client.guarded().pipe(Effect.provideService(CurrentActor, actors.alice))
-      );
+        const exit = yield* Effect.exit(
+          client
+            .guarded()
+            .pipe(Effect.provideService(CurrentActor, actors.alice))
+        );
 
-      const status = named("guarded")?.status;
-      assert(status?._tag === "Ended");
-      assert(Exit.isFailure(status.exit));
-      assert(Cause.hasFails(status.exit.cause));
-      expect(Cause.squash(status.exit.cause)).toBe(refusal);
-    }).pipe(Effect.provideService(Tracer.Tracer, tracer));
-  });
+        assert(Exit.isFailure(exit));
+        expect(Cause.squash(exit.cause)).toStrictEqual(refusal);
+        answered(named("guarded"), "Forbidden");
+      }).pipe(Effect.provideService(Tracer.Tracer, tracer));
+    }
+  );
 
   it.effect(
     "records a synchronous authorizer throw as a defect in the action span",

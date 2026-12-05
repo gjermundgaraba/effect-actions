@@ -87,7 +87,7 @@ export const notes = Action.implement(
 A plain handler, no builder, is [quickstart/src/greeting/handlers.ts](../examples/quickstart/src/greeting/handlers.ts). The builder's rules, once per layer graph, a scope per call, passing the builder to `implement` itself, calling through `Action.client` and never the function you passed, are on `Action.implement`.
 
 - **One implementation may hold public and protected actions**, and actions only some surfaces serve: group by domain.
-- **Leave a handler's `Effect.fn` unnamed** unless you need handler-only timing. The span named after the action covers authorization, the handler and call cleanup, carrying `action.name` and `action.read_only` on it and its logs. Credential verification and input decoding run before it, so a request they reject has no action span; response encoding runs after it, so it can fail after a successful one.
+- **Leave a handler's `Effect.fn` unnamed** unless you need handler-only timing. The span named after the action covers authorization, the handler and call cleanup, carrying `action.name` and `action.read_only` on it and its logs. A declared error, `Action.Unauthenticated` and `Action.Forbidden` included, is an answer, not a fault: the span ends without failing and names the error's `_tag` in `error.type`, while the caller still receives the error; a defect or an interruption fails it. Credential verification and input decoding run before it, so a request they reject has no action span; response encoding runs after it, so it can fail after a successful one.
 
 ## Authorize calls
 

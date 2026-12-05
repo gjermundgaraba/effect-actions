@@ -131,6 +131,67 @@ const asDefects = (
   ];
 };
 
+const isDeclaredAnswer = (cause: Cause.Cause<ErasedValue>): boolean =>
+  cause.reasons.length > 0 && cause.reasons.every(Cause.isFailReason);
+
+const errorType = (cause: Cause.Cause<ErasedValue>): string => {
+  const [first] = cause.reasons;
+
+  const error: unknown =
+    first !== undefined && Cause.isFailReason(first) ? first.error : undefined;
+
+  return Predicate.hasProperty(error, "_tag") &&
+    Predicate.isString(error._tag) &&
+    error._tag !== ""
+    ? error._tag
+    : "_OTHER";
+};
+
+class Answered {
+  readonly cause: Cause.Cause<ErasedValue>;
+
+  constructor(cause: Cause.Cause<ErasedValue>) {
+    this.cause = cause;
+  }
+}
+
+const answeredIn = (cause: Cause.Cause<ErasedValue>) =>
+  isDeclaredAnswer(cause)
+    ? Effect.as(
+        Effect.annotateCurrentSpan("error.type", errorType(cause)),
+        new Answered(cause)
+      )
+    : Effect.failCause(cause);
+
+const unansweredStream = <A, R>(
+  spanned: Stream.Stream<A | Answered, ErasedValue, R>
+): Stream.Stream<A, ErasedValue, R> =>
+  Stream.suspend(() => {
+    let answer: Answered | undefined;
+
+    return spanned.pipe(
+      Stream.filter((value): value is A => {
+        if (value instanceof Answered) {
+          answer = value;
+
+          return false;
+        }
+
+        return true;
+      }),
+      Stream.concat(
+        Stream.suspend(() =>
+          answer === undefined ? Stream.empty : Stream.failCause(answer.cause)
+        )
+      )
+    );
+  });
+
+const unanswered = <A>(value: A | Answered): Effect.Effect<A, ErasedValue> =>
+  value instanceof Answered
+    ? Effect.failCause(value.cause)
+    : Effect.succeed(value);
+
 const dispatch = (
   action: Action.Any,
   handle: WrittenHandler<unknown>,
@@ -210,7 +271,9 @@ const dispatch = (
               ...actionAttributes,
             })
           ),
-          Stream.withSpan(action.name, { ...span, ...trace })
+          Stream.catchCause((cause) => Stream.fromEffect(answeredIn(cause))),
+          Stream.withSpan(action.name, { ...span, ...trace }),
+          unansweredStream
         )
       );
   }
@@ -230,7 +293,9 @@ const dispatch = (
       )
     ).pipe(
       Effect.annotateLogs(actionAttributes),
-      Effect.withSpan(action.name, span, trace)
+      Effect.catchCause(answeredIn),
+      Effect.withSpan(action.name, span, trace),
+      Effect.flatMap(unanswered)
     );
 };
 
