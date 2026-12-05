@@ -230,7 +230,7 @@ const remote = ActionCli.remoteCommand(http, RemoteAction, {
   render: (output) => output.toUpperCase(),
 });
 
-const remoteCount = ActionCli.remoteCommand(http, Count, {
+export const remoteCount = ActionCli.remoteCommand(http, Count, {
   render: (output) => output.toFixed(0),
 });
 
@@ -243,8 +243,6 @@ expectTypeOf<
 expectTypeOf<
   Command.Services<typeof remoteGroup>
 >().toEqualTypeOf<HttpClient.HttpClient>();
-
-void remoteCount;
 
 // @ts-expect-error -- A remote command selects an action of the binding.
 ActionCli.remoteCommand(http, Plain);
@@ -345,15 +343,13 @@ expectTypeOf<Command.Services<typeof signedInGroup>>().toEqualTypeOf<
 >();
 
 // @ts-expect-error -- A run provides what the client's methods require.
-const unprovided: Command.Command<
+signedInGroup satisfies Command.Command<
   string,
   Record<string, never>,
   Record<string, never>,
   unknown,
   HttpClient.HttpClient
-> = signedInGroup;
-
-void unprovided;
+>;
 
 const configured = ActionCli.remote(http, {
   name: "remote",
@@ -775,11 +771,9 @@ Command.runWith(declares, { version: "0" })([]).pipe(
   Effect.catchReason("UserError", "Other", Effect.succeed)
 );
 
-const matched = (error: Command.Error<typeof declares>) =>
+export const matched = (error: Command.Error<typeof declares>) =>
   // @ts-expect-error -- `UserError` is a type only: `instanceof` would leave its cause `any`.
   error instanceof ActionCli.UserError;
-
-void matched;
 
 const localListed = ActionCli.make(local, {
   name: "local",

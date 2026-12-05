@@ -43,7 +43,7 @@ if (rootImport !== "absent") {
   throw new Error("The package root must not be an entry point");
 }
 
-const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
+export const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
   // @ts-expect-error -- Published declarations must reject incorrect input.
   void client.greet({ payload: { name: 123 } });
 
@@ -55,27 +55,22 @@ const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
   return wrong;
 };
 
-void checkTypes;
+export const checkClientTypes = (client: ActionHttp.Client<typeof Http>) => {
+  // @ts-expect-error -- Published declarations must type the client's input.
+  void client.greet({ name: 123 });
+
+  type Greeting = ReturnType<typeof client.greet>;
+
+  // @ts-expect-error -- Published declarations must retain the client's result type.
+  const wrong: Effect.Effect<number, Effect.Error<Greeting>> = client.greet({
+    name: "Ada",
+  });
+
+  return wrong;
+};
 
 const served = await Effect.gen(function* () {
   const client = yield* ActionHttp.client(Http);
-
-  const checkClientTypes = () => {
-    // @ts-expect-error -- Published declarations must type the client's input.
-    void client.greet({ name: 123 });
-
-    type Greeting = ReturnType<typeof client.greet>;
-
-    // @ts-expect-error -- Published declarations must retain the client's result type.
-    const wrong: Effect.Effect<number, Effect.Error<Greeting>> = client.greet({
-      name: "Ada",
-    });
-
-    return wrong;
-  };
-
-  void checkClientTypes;
-
   const greeting = yield* client.greet({ name: "Ada" });
   const mcp = yield* ActionMcp.client([Greet]);
   const called = yield* mcp.greet({ name: "Ada" });
@@ -120,12 +115,8 @@ const greet = Action.implement(Greet, ({ name }) =>
 
 const binding = ActionToolkit.make(greet);
 
-const checkToolkitTypes = () => {
-  // @ts-expect-error -- Published Toolkit names must remain literal.
-  void binding.toolkit.tools.missing;
-};
-
-void checkToolkitTypes;
+// @ts-expect-error -- Published Toolkit names must remain literal.
+"missing" satisfies keyof typeof binding.toolkit.tools;
 
 const toolResults = await Effect.gen(function* () {
   const tools = yield* binding.toolkit;
@@ -157,16 +148,14 @@ const Write = Action.make("write", {
   success: Schema.String,
 });
 
-const checkCliTypes = (failure: ActionCli.UserError<Action.Forbidden>) => {
+export const checkCliTypes = (
+  failure: ActionCli.UserError<Action.Forbidden>
+) => {
   // @ts-expect-error -- Remote commands accept only the binding's own actions.
   void ActionCli.remoteCommand(Http, Read);
 
-  const refused: Action.Forbidden = failure.cause;
-
-  void refused;
+  failure.cause satisfies Action.Forbidden;
 };
-
-void checkCliTypes;
 
 if (!Read.readOnly || Write.readOnly) {
   throw new Error("Published readOnly metadata failed");
@@ -201,7 +190,7 @@ class Denied extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Denied", {}) {}
 
-const checkImplementTypes = () => {
+export const checkImplementTypes = () => {
   Action.implement(Read, () => Effect.succeed("read"), {
     // @ts-expect-error -- A published authorizer only refuses.
     authorize: () => Effect.fail(new Denied()),
@@ -242,11 +231,22 @@ const checkImplementTypes = () => {
   );
 };
 
-void checkImplementTypes;
-
 const guardedRoutes = ActionHttp.layer(GuardedHttp, guarded).pipe(
   Layer.provide(authenticate)
 );
+
+export const checkErrorTypes = (
+  client: ActionHttp.Client<typeof GuardedHttp>
+) =>
+  client.read().pipe(
+    Effect.catchTags({
+      Unauthenticated: () => Effect.succeed(""),
+      Forbidden: () => Effect.succeed(""),
+      InvalidInput: () => Effect.succeed(""),
+    }),
+    // @ts-expect-error -- Published clients must type their failures precisely.
+    Effect.catchTag("Denied", () => Effect.succeed(""))
+  );
 
 const refusals = await Effect.gen(function* () {
   const anonymous = yield* ActionHttp.client(GuardedHttp);
@@ -256,19 +256,6 @@ const refusals = await Effect.gen(function* () {
       HttpClientRequest.bearerToken("ada")
     ),
   });
-
-  const checkErrorTypes = () =>
-    client.read().pipe(
-      Effect.catchTags({
-        Unauthenticated: () => Effect.succeed(""),
-        Forbidden: () => Effect.succeed(""),
-        InvalidInput: () => Effect.succeed(""),
-      }),
-      // @ts-expect-error -- Published clients must type their failures precisely.
-      Effect.catchTag("Denied", () => Effect.succeed(""))
-    );
-
-  void checkErrorTypes;
 
   return {
     unauthenticated: yield* Effect.flip(anonymous.read()),
@@ -284,13 +271,9 @@ if (!(refusals.forbidden instanceof Action.Forbidden)) {
   throw new TypeError("Published hook allowed a write");
 }
 
-const checkLocalTypes = Effect.gen(function* () {
-  const actions = yield* Action.client(guarded);
-
+export const checkLocalTypes = (actions: Action.Client<typeof guarded>) => {
   // @ts-expect-error -- A published in-process call owes its caller.
   const owed: Effect.Effect<string, Action.BuiltIn> = actions.read();
 
-  void owed;
-});
-
-void checkLocalTypes;
+  return owed;
+};

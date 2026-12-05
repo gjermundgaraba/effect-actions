@@ -122,8 +122,9 @@ export const watchOverHttp = Effect.gen(function* () {
     Stream.Error<typeof ticked>
   >();
 
-  // @ts-expect-error -- A binding listing no event type has no `watch`.
-  void (yield* ActionHttp.client(ActionHttp.make([Open]))).watch;
+  expectTypeOf(
+    yield* ActionHttp.client(ActionHttp.make([Open]))
+  ).not.toHaveProperty("watch");
 });
 
 export const watchFromBrowser = () => {

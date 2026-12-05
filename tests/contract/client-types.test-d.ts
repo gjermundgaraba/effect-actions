@@ -82,12 +82,11 @@ export const eachMethodOwingItsOwnImplementations = Effect.gen(function* () {
     Effect.Error<ReturnType<typeof actions.status>>
   >().toEqualTypeOf<Action.BuiltIn>();
 
-  const publicActionOwingNothing: {
+  (yield* actions.status()) satisfies {
     readonly service: string;
     readonly users: number;
-  } = yield* actions.status();
+  };
 
-  void publicActionOwingNothing;
   void actions.double({ value: 21 });
   // @ts-expect-error -- The string is its encoding, which a caller never passes.
   void actions.double({ value: "21" });

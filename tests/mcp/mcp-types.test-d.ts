@@ -340,8 +340,7 @@ export const transformErrorsAndServices = Effect.gen(function* () {
   expectTypeOf<Effect.Services<typeof plain>>().toEqualTypeOf<never>();
 
   // @ts-expect-error -- A call requires what the transform requires.
-  const unprovided: Effect.Effect<void, CallFailure | SignInRequired> = call;
-  void unprovided;
+  call satisfies Effect.Effect<void, CallFailure | SignInRequired>;
 });
 
 const Watched = Event.make("account.watched", {
@@ -409,8 +408,7 @@ export const watchOverMcp = Effect.gen(function* () {
   >();
   expectTypeOf<Stream.Services<typeof watching>>().toBeNever();
 
-  // @ts-expect-error -- A client listing no event type has no `watch`.
-  void (yield* ActionMcp.client([Open])).watch;
+  expectTypeOf(yield* ActionMcp.client([Open])).not.toHaveProperty("watch");
 });
 
 const Tail = Action.make("tail", {

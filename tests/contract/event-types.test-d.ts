@@ -148,8 +148,7 @@ export const watchTypedByTheEventAndOwingItsSubscription = Effect.gen(
 export const noWatchWithoutEvents = Effect.gen(function* () {
   const client = yield* Action.client(userActions);
 
-  // @ts-expect-error -- A client given no event implementation has no `watch`.
-  void client.watch;
+  expectTypeOf(client).not.toHaveProperty("watch");
 });
 
 export const surfacesServingNoEventsRefuseThem = () => {

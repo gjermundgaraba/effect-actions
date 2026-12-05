@@ -86,10 +86,8 @@ export const typeAssertions = () => {
     authorize: Action.allowAll,
   });
 
-  // @ts-expect-error -- No public implementation Layer.
-  void single.layer;
-  // @ts-expect-error -- No public handler record.
-  void single.handlers;
+  expectTypeOf(single).not.toHaveProperty("layer");
+  expectTypeOf(single).not.toHaveProperty("handlers");
   // @ts-expect-error -- Implementations cannot be fabricated from a contract.
   ActionHttp.layer(Http, [{ actions: [Double] }]);
   // @ts-expect-error -- Spreading a nominal implementation cannot manufacture its private builder.
@@ -470,8 +468,7 @@ export const implementTypes = () => {
 
 export const clientTypes = Effect.gen(function* () {
   const client = yield* ActionHttp.client(Http);
-  const doubled: number = yield* client.double({ value: 21 });
-  void doubled;
+  (yield* client.double({ value: 21 })) satisfies number;
   yield* client.whoAmI();
 });
 
@@ -844,9 +841,7 @@ export const declaredErrorTypes = () => {
   });
 
   // @ts-expect-error -- Typed over any action, an authorizer cannot fail with an error of its own.
-  const unbounded: Action.Authorize<Action.Any> = limit;
-
-  void unbounded;
+  limit satisfies Action.Authorize<Action.Any>;
 
   const limited = Action.implement(
     [Get, Put],
@@ -1203,11 +1198,9 @@ export const builtAuthorizerTypes = () => {
 
       return (action) =>
         Effect.gen(function* () {
-          const name: "lookup" | "rename" = action.name;
+          action.name satisfies "lookup" | "rename";
           // @ts-expect-error -- No other action.
-          const other: "other" = action.name;
-
-          void [name, other];
+          action.name satisfies "other";
 
           if (!permissions.allows(yield* Actor, action.readOnly)) {
             return yield* new Action.Forbidden();
@@ -1309,11 +1302,9 @@ export const builtAuthorizerTypes = () => {
       }
 
       return Effect.fn(function* (action) {
-        const name: "lookup" | "rename" = action.name;
+        action.name satisfies "lookup" | "rename";
         // @ts-expect-error -- No other action.
-        const other: "other" = action.name;
-
-        void [name, other];
+        action.name satisfies "other";
 
         // @ts-expect-error -- A misspelled field is refused, not read as `undefined`.
         if (action.redOnly === false) {
@@ -1330,11 +1321,9 @@ export const builtAuthorizerTypes = () => {
   const single = Action.implement(Lookup, handlers.lookup, {
     authorize: Effect.map(Permissions, (permissions) =>
       Effect.fn("authorize")(function* (action) {
-        const name: "lookup" = action.name;
+        action.name satisfies "lookup";
         // @ts-expect-error -- Only its own action.
-        const other: "rename" = action.name;
-
-        void [name, other];
+        action.name satisfies "rename";
 
         if (!permissions.allows(yield* Actor, action.readOnly)) {
           return yield* new Action.Forbidden();
@@ -1348,11 +1337,9 @@ export const builtAuthorizerTypes = () => {
       const permissions = yield* Permissions;
 
       return Effect.fnUntraced(function* (action) {
-        const name: "rename" = action.name;
+        action.name satisfies "rename";
         // @ts-expect-error -- Only its own action.
-        const other: "lookup" = action.name;
-
-        void [name, other];
+        action.name satisfies "lookup";
 
         if (!permissions.allows(yield* Actor, action.readOnly)) {
           return yield* new Action.Forbidden();
@@ -1810,7 +1797,7 @@ export const voidSuccessTypes = () => {
   Action.implement(Explicit, () => Effect.succeed(1));
 };
 
-const generic = <const H extends Action.Mcp>(mcp: H) =>
+export const generic = <const H extends Action.Mcp>(mcp: H) =>
   Action.make("generic", {
     description: "Options of a type parameter",
     readOnly: false,
@@ -1819,7 +1806,7 @@ const generic = <const H extends Action.Mcp>(mcp: H) =>
     mcp,
   });
 
-const typed = (mcp: Action.Mcp) =>
+export const typed = (mcp: Action.Mcp) =>
   Action.make("typed", {
     description: "Options of a helper",
     readOnly: false,
@@ -1917,9 +1904,6 @@ export const mcpOptionTypes = (built: Action.Mcp, dangerous: boolean) => {
     // @ts-expect-error -- A misspelled hint in either branch is refused.
     mcp: dangerous ? loose : valid,
   });
-
-  void generic;
-  void typed;
 };
 
 export const servedRequirementTypes = () => {
@@ -2201,7 +2185,7 @@ export const exportedTypes = (
 
   expectTypeOf<(typeof struct)["input"]>().toEqualTypeOf<typeof emptyStruct>();
 
-  void [
+  return [
     binding,
     app,
     authorizeDouble,
@@ -2212,8 +2196,11 @@ export const exportedTypes = (
     params,
     auth,
     shared,
+    actionClientOptions,
+    layerOptions,
+    authenticationOptions,
+    verifiers,
   ];
-  void [actionClientOptions, layerOptions, authenticationOptions, verifiers];
 };
 
 {

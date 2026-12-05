@@ -91,15 +91,10 @@ export const effectClientTypes = Effect.gen(function* () {
     readonly at: DateTime.Utc;
   }>();
 
-  const at: DateTime.Utc = (yield* get).at;
-  void at;
-
-  const listed: readonly string[] = yield* methods.list();
-  const limited: readonly string[] = yield* methods.list({ limit: 1 });
-  const counted: number = yield* methods.count();
-  void listed;
-  void limited;
-  void counted;
+  (yield* get).at satisfies DateTime.Utc;
+  (yield* methods.list()) satisfies readonly string[];
+  (yield* methods.list({ limit: 1 })) satisfies readonly string[];
+  (yield* methods.count()) satisfies number;
 
   // @ts-expect-error -- Input is typed by the action.
   methods.get({ id: 1 });
@@ -146,17 +141,11 @@ export const classInputOmittedWhenItsFieldsAreOptional = Effect.gen(
     const methods = yield* ActionHttp.client(ActionHttp.make([Filter, Find]));
     const mcp = yield* ActionMcp.client([Filter, Find]);
 
-    const all: readonly string[] = yield* methods.filter();
-
-    const tagged: readonly string[] = yield* methods.filter(
+    (yield* methods.filter()) satisfies readonly string[];
+    (yield* methods.filter(
       new Filters({ tag: "x" })
-    );
-
-    const tool: readonly string[] = yield* mcp.filter();
-
-    void all;
-    void tagged;
-    void tool;
+    )) satisfies readonly string[];
+    (yield* mcp.filter()) satisfies readonly string[];
 
     // @ts-expect-error -- A class with a required field needs its argument, as a struct does.
     methods.find();
@@ -247,12 +236,10 @@ export const transformErrorsAndServices = Effect.gen(function* () {
   const count = methods.count();
 
   // @ts-expect-error -- A call requires what the transform requires.
-  const unprovided: Effect.Effect<
+  count satisfies Effect.Effect<
     Effect.Success<typeof count>,
     Effect.Error<typeof count>
-  > = count;
-
-  void unprovided;
+  >;
 });
 
 export const plainTransformKeepsTheChannels = Effect.gen(function* () {
