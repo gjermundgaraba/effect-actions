@@ -35,11 +35,11 @@ The examples run the source as it was when the process started. Restart a server
 Before driving, and whenever a result looks wrong:
 
 ```sh
-curl -fsS http://127.0.0.1:3417/healthz                    # ok
-ps -o pid,lstart,args -p "$(cat "$run/notes-server.pid")"  # our process, started after the last edit
+curl -fsS http://127.0.0.1:3417/healthz
+ps -o pid,lstart,args -p "$(cat "$run/notes-server.pid")"
 ```
 
-If `/healthz` answers but the PID isn't ours, another run owns the port: pick another port rather than drive it.
+`/healthz` prints `ok`, and `ps` shows the process you started, started after your last edit. If `/healthz` answers but the PID isn't ours, another run owns the port: pick another port rather than drive it.
 
 ## Drive
 
