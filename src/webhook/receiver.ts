@@ -7,6 +7,7 @@ import { signingSecretOf } from "../contract/callback.js";
 import { watchParameter } from "../contract/receiving.js";
 import type {
   Delivered,
+  Delivery,
   Receiving,
   Registered,
 } from "../contract/receiving.js";
@@ -22,7 +23,7 @@ const decodeBody = Schema.decodeUnknownOption(Body);
 
 interface Place {
   readonly key: Uint8Array;
-  readonly deliver: (body: Delivered) => boolean;
+  readonly deliver: (body: Delivered) => Delivery;
   readonly seen: Recent;
 }
 
@@ -35,7 +36,7 @@ export const makeReceiver = (path: `/${string}`) =>
     const places = new Map<string, Place>();
 
     const register = (
-      deliver: (body: Delivered) => boolean
+      deliver: (body: Delivered) => Delivery
     ): Effect.Effect<Registered, never, Scope.Scope> =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -111,7 +112,7 @@ export const makeReceiver = (path: `/${string}`) =>
         return HttpServerResponse.empty();
       }
 
-      if (!place.deliver(body.value)) {
+      if (place.deliver(body.value) === "full") {
         return HttpServerResponse.empty({ status: 503 });
       }
 

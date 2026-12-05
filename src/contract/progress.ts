@@ -18,29 +18,21 @@ export interface Reporting {
   readonly progress: (value: ErasedValue) => Effect.Effect<void>;
 }
 
-/** The second argument of a handler of `A`, where `A` declares `progress`: what it reports by. */
 export type ReportingOf<A extends { readonly progress: Codec | undefined }> =
   A["progress"] extends undefined
     ? []
     : [
         reporting: {
-          /** Reports `value` to the caller, never waiting for it: see `Action.Options.progress`. */
           readonly progress: (
             value: NonNullable<A["progress"]>["Type"]
           ) => Effect.Effect<void>;
         },
       ];
 
-/** What a call of an action reporting progress `P` takes after its input. */
 export interface CallOptions<P> {
-  /**
-   * Run with each progress value the handler reports, in order, before the call answers; which
-   * values reach it, and what its failure does, are on `Action.Options.progress`.
-   */
   readonly onProgress?: ((progress: P) => Effect.Effect<void>) | undefined;
 }
 
-/** What a call of `A` takes after its input, where `A` declares `progress`. */
 export type ProgressArgs<A extends { readonly progress: Codec | undefined }> =
   A["progress"] extends undefined
     ? []

@@ -41,45 +41,20 @@ import type { WebhookHolder } from "./webhooks.js";
 
 type ErasedOccurrence = Event.Occurrence<Event.Any>;
 
-/**
- * An implemented event type, behind its authorizer, as a surface serves it: a poll, whose
- * subscription `subscriber` names, such as its principal, and a stream, which lasts as long as it
- * is read. Both authenticate and authorize the subscriber first, and run as it.
- */
 export interface Feed {
   readonly event: Event.Any;
-  /**
-   * Whether its stream reads the source again at each page's `nextPoll`, on a timer, as a check
-   * source not `notified` and a reached entity's polls do, rather than only when notified or
-   * appended to.
-   */
   readonly polls: boolean;
-  /**
-   * Releases the `subscription` hook `subscriber`'s polls of `input` hold: present exactly where
-   * its source has a hook, held per subscriber.
-   */
-  readonly release?:
-    | ((input: ErasedValue, subscriber: string) => Effect.Effect<void>)
-    | undefined;
-  /**
-   * Where its webhook subscriptions are held, in place of the surface's `Webhooks`: present where
-   * `ActionEntity.reaching` reaches a protected event, whose entity holds them, so a subscribe
-   * goes to that entity with the subscriber's request.
-   */
-  readonly webhook?: WebhookHolder | undefined;
-  /**
-   * Authenticates the subscriber and authorizes it, as `poll` and `stream` do first.
-   */
+  readonly release: (
+    input: ErasedValue,
+    subscriber: string
+  ) => Effect.Effect<void>;
+  readonly reachedEntityWebhooks?: WebhookHolder | undefined;
   readonly admit: Effect.Effect<void, unknown, unknown>;
   readonly poll: (
     input: ErasedValue,
     cursor: string | null,
     options: PollOptions
   ) => Effect.Effect<Page, unknown, unknown>;
-  /**
-   * Admits the subscriber, then reads the feed from a cursor, as often as a subscription
-   * reopens it.
-   */
   readonly stream: (
     input: ErasedValue
   ) => Effect.Effect<
@@ -89,14 +64,11 @@ export interface Feed {
   >;
 }
 
-/** Who polls, and how many occurrences at most a log source's page holds. */
 export interface PollOptions {
   readonly subscriber?: string | undefined;
-  /** Capped at the page a log source reads anyway; a check's page is answered whole. */
   readonly maxEvents?: number | undefined;
 }
 
-/** What reads one event type's source, before its subscriber is admitted. */
 export interface Run extends Omit<Feed, "event" | "stream" | "admit"> {
   readonly stream: (
     input: ErasedValue,
@@ -106,10 +78,6 @@ export interface Run extends Omit<Feed, "event" | "stream" | "admit"> {
 
 type ErasedSource = Event.Source<Event.Any, unknown>;
 
-/**
- * Each event of an implementation with what runs its source, each built on its own over the
- * implementation's one builder, so a selection runs only the sources of the events it holds.
- */
 export type Running<E = unknown, R = unknown> = ReadonlyArray<
   readonly [Event.Any, Memoized<Run, E, R>]
 >;
@@ -225,6 +193,7 @@ const checkRun = (
 
   return {
     polls,
+    release: () => Effect.void,
     poll: (input, cursor) => Effect.map(read(input, cursor), answeredPage),
     stream: (input, cursor) =>
       Stream.unwrap(
@@ -379,6 +348,7 @@ const logRun = (
 
   return {
     polls: false,
+    release: () => Effect.void,
     poll: (input, cursor, { maxEvents = logPageSize }) =>
       Effect.flatMap(
         Effect.all([
@@ -599,7 +569,7 @@ const guarded = (
     event,
     polls: run.polls,
     release: run.release,
-    webhook: run.webhook,
+    reachedEntityWebhooks: run.reachedEntityWebhooks,
     admit,
     poll: (input, cursor, options) =>
       Effect.andThen(admit, () => run.poll(input, cursor, options)).pipe(
@@ -745,7 +715,6 @@ export const acquireFeeds = (
     (feeds) => feeds.flat()
   );
 
-/** The event types of the implementations `App`. */
 export type EventOf<App> = App extends {
   readonly events: ReadonlyArray<infer E extends Event.Any>;
 }
@@ -756,10 +725,6 @@ type IdentityOf<K> = K extends Context.Key<infer I, unknown> ? I : never;
 
 type RequestOf<R, Name> = Name extends keyof R ? R[Name] : never;
 
-/**
- * What a subscription of `E` owes per subscriber where the implementations `App` serve it: its
- * sources' services, and for a protected event its authorizer's and the subscriber's identity.
- */
 export type EventRequestOf<App, E extends Event.Any> = App extends {
   readonly events: ReadonlyArray<infer Held>;
   readonly "~eventRequest": infer R;
@@ -773,11 +738,6 @@ export type EventRequestOf<App, E extends Event.Any> = App extends {
     : never
   : never;
 
-/**
- * The event types of `App` a surface given the event types `Listed` serves, as `selectEvents`
- * selects them by identity: one whose type either is assignable to, or is assigned by, one
- * listed, so an implementation or a list typed wider than its event types still counts.
- */
 export type ServingEvents<App, Listed extends Event.Any> =
   EventOf<App> extends infer E extends Event.Any
     ? E extends unknown
@@ -789,7 +749,6 @@ export type ServingEvents<App, Listed extends Event.Any> =
       : never
     : never;
 
-/** The event implementations among `App` holding an event type of `Listed`: those a surface builds. */
 export type HoldingEvents<App, Listed extends Event.Any> = App extends unknown
   ? [ServingEvents<App, Listed>] extends [never]
     ? never
@@ -802,11 +761,6 @@ type ServesProtected<App, Listed extends Event.Any> = [
   ? false
   : true;
 
-/**
- * What a remote surface's requests owe the event implementations `App` per subscription where it
- * serves their event types of `Listed`: their sources' services, and their authorizer's where a
- * served one is protected; the identity is the endpoint's own to provide.
- */
 export type EventServedRequest<
   App,
   Listed extends Event.Any = EventOf<App>,
@@ -831,7 +785,6 @@ type EndpointRequest<R, E extends Event.Any> = E extends unknown
     : Exclude<RequestOf<R, E["name"]>, IdentityOf<E["caller"]>>
   : never;
 
-/** What building the event implementations `App` fails with, where their event types of `Listed` are served. */
 export type EventBuildError<
   App,
   Listed extends Event.Any = EventOf<App>,
@@ -844,7 +797,6 @@ export type EventBuildError<
     : EX | (ServesProtected<App, Listed> extends true ? EAX : never)
   : never;
 
-/** What building the event implementations `App` reads at startup, where their event types of `Listed` are served. */
 export type EventBuildServices<
   App,
   Listed extends Event.Any = EventOf<App>,

@@ -37,7 +37,6 @@ const defaultBounds = {
   maxEvents: 10_000,
 } as const;
 
-/** One entry of a log: what was published, and the key it was published to, if any. */
 export interface Logged<A> {
   readonly value: A;
   readonly key: string | undefined;
@@ -64,26 +63,16 @@ export interface Listed<A> {
 }
 
 export interface LogStorage<A> {
-  /** The last position written by `put`, or `undefined` before the first write or after storage is emptied. */
   readonly position: Effect.Effect<Position | undefined>;
-  /** Writes the position and any entry atomically, inside `transaction` where supplied. */
   readonly put: (
     position: Position,
     entry?: { readonly seq: number; readonly stored: Stored<A> }
   ) => Effect.Effect<void>;
-  /** Lists at most `limit` entries in ascending sequence order, starting at `from` inclusive. */
   readonly list: (
     from: number,
     limit: number
   ) => Effect.Effect<ReadonlyArray<readonly [seq: number, listed: Listed<A>]>>;
-  /** Deletes entries up to and including `seq`. */
   readonly deleteThrough: (seq: number) => Effect.Effect<void>;
-  /**
-   * Runs one whole append or read of the log, every call above inside it, holding what those
-   * calls wait on, such as a SQL transaction holding the connection: the log takes its own lock
-   * inside it, so a fiber holding that lock never waits for the storage. Without it, an append or
-   * read runs as it is.
-   */
   readonly transaction?:
     | (<X>(operation: Effect.Effect<X>) => Effect.Effect<X>)
     | undefined;

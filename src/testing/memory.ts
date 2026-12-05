@@ -7,7 +7,6 @@ import {
 } from "effect/http";
 import type { HttpRouter, HttpServer } from "effect/http";
 
-/** What in-memory routes may leave to the host: the router, the platform, nothing per request. */
 export type Served =
   | HttpRouter.HttpRouter
   | HttpRouter.Request<"Requires", never>

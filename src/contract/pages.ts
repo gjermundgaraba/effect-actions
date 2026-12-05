@@ -3,7 +3,6 @@ import { Duration, Effect, Option, Schema, Stream } from "effect";
 import type * as Event from "./Event.js";
 import { Checked, Gap, OccurrenceOf } from "./occurrence.js";
 
-/** One poll's answer, as a surface sends it and a client reads it. */
 export interface Page {
   readonly events: ReadonlyArray<Event.Occurrence<Event.Any>>;
   readonly cursor: string | null;
@@ -46,7 +45,6 @@ export const rpcPageOf = <E extends Event.Any>(event: E) =>
  */
 export const AnyPage = rpcPageWith(Schema.Unknown);
 
-/** What a feed's stream yields: what a subscriber receives, and where it has read up to. */
 export type Fed = Event.Received<Event.Any> | Checked;
 
 const pollFloor = Duration.seconds(1);

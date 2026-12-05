@@ -28,7 +28,6 @@ const cutResponses = [
   "Received empty HTTP response",
 ];
 
-/** A WebSocket close code an application sends, 4000 to 4999, such as a server's refusal. */
 export const isApplicationCode = (code: number) => code >= 4000 && code <= 4999;
 
 export const isRpcTransient = Predicate.or(

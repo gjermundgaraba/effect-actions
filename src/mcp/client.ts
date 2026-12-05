@@ -29,7 +29,12 @@ import type { Answer } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
 import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
 import { decodedSink } from "./progress.js";
-import { defaultPath, errorKey, isText, unliftedFrom } from "./protocol.js";
+import {
+  defaultPath,
+  errorKey,
+  encodesOnlyToString,
+  unliftedFrom,
+} from "./protocol.js";
 import {
   bodyOf,
   callError,
@@ -229,7 +234,7 @@ const callTool = <S extends Action.Any["success"]>(
 
     const answersText =
       lift._tag === "Plain"
-        ? isText(success)
+        ? encodesOnlyToString(success)
         : lift._tag === "Either" &&
           result.content.every((block) => block.type === "text");
 

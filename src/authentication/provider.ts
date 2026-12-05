@@ -17,10 +17,8 @@ import type {
   Serving,
 } from "../contract/implementation.js";
 
-/** One native security scheme: Bearer unless a descriptor names another. */
 export type Security = HttpApiSecurity.HttpApiSecurity;
 
-/** What a native scheme decodes: a `Redacted` token or key, or Basic credentials. */
 export type Credential = HttpApiSecurity.HttpApiSecurity.Type<Security>;
 
 /** The provider of a descriptor's verifier: a type of its own, apart from the actor. */
@@ -29,11 +27,6 @@ export interface Provider<I, Name extends string = string> {
   readonly "~effect-actions/Authentication/Name": Name;
 }
 
-/**
- * The native security middleware a descriptor's protected endpoints carry, which provides
- * the identity: an identifier of its own, which no `Authentication.layer` provides, so only
- * `ActionHttp.layer` satisfies it, from the provider.
- */
 export interface SecurityMiddleware<I, Name extends string = string> {
   readonly "~effect-actions/Authentication/Security": Name;
   readonly "~effect/http-api/HttpApiMiddleware": {
@@ -117,7 +110,6 @@ export interface Descriptor<
  */
 export type Any = Descriptor<unknown, unknown, Security, string, Action.Errors>;
 
-/** The identity an action's `caller` names, or `never` for none. */
 export type Identity<A extends Pick<Action.Any, "caller">> = [A] extends [never]
   ? never
   : A["caller"] extends Context.Key<infer I, unknown>
@@ -129,7 +121,6 @@ type Covered<A extends Pick<Action.Any, "caller">> =
     ? I
     : never;
 
-/** The `authentication` a binding of these actions takes: required once one is protected. */
 export type Required<A extends Pick<Action.Any, "caller">> = [
   Protected<A>,
 ] extends [never]
@@ -144,13 +135,11 @@ export type Required<A extends Pick<Action.Any, "caller">> = [
       >;
     };
 
-/** The provider `Authentication.layer` builds for the descriptor `D`. */
 export type ProviderOf<D> =
   D extends Descriptor<infer I, unknown, Security, infer Name, Action.Errors>
     ? Provider<I, Name>
     : never;
 
-/** Actions a binding takes without options: public ones, as a protected one names its descriptor. */
 export type PublicOnly<
   Actions extends ReadonlyArray<Pick<Action.Any, "caller">>,
 > = [Exclude<Actions[number], { readonly caller: typeof Anyone }>] extends [
@@ -161,14 +150,12 @@ export type PublicOnly<
       readonly "Protected actions take options naming their authentication": never;
     };
 
-/** The descriptor options `O` name, where they always name one. */
 export type DescriptorOf<O> = [O] extends [
   { readonly authentication: infer D extends Any },
 ]
   ? D
   : undefined;
 
-/** All protected actions on a surface use the descriptor's single identity key. */
 export type Matching<A extends Pick<Action.Any, "caller">, D> =
   unknown extends Covered<Protected<A>>
     ? unknown
@@ -205,11 +192,6 @@ export type RemoteRequest<App, A extends Action.Any> =
   | PublicRequest<App, A>
   | ProtectedRequestLessIdentity<App, A>;
 
-/**
- * The identity a remote layer's authentication provides every request, where `App` serves only
- * protected actions of `A` and event types of `E`: its middleware reading it then owes nothing.
- * None where one served is public, whose requests authenticate no one.
- */
 export type LayerIdentity<App, A extends Action.Any, E extends Event.Any> = [
   | Extract<Serving<App, A>, { readonly caller: typeof Anyone }>
   | Extract<ServingEvents<App, E>, { readonly caller: typeof Anyone }>,
@@ -217,11 +199,6 @@ export type LayerIdentity<App, A extends Action.Any, E extends Event.Any> = [
   ? Identity<Protected<Serving<App, A>> | Protected<ServingEvents<App, E>>>
   : never;
 
-/**
- * What a server of the actions `A` of the implementations `App` reads at startup, as
- * `BuildServices` states it, with the caller a builder yields named as the mistake it is: a server
- * has its caller per request.
- */
 export type ServerBuildServices<App, A extends Action.Any> = App extends unknown
   ? BuildServices<App, A> extends infer R
     ? R extends Identity<Protected<A>>
@@ -235,10 +212,6 @@ export type ServerBuildServices<App, A extends Action.Any> = App extends unknown
     : never
   : never;
 
-/**
- * What a call of `A` under the descriptor `D` may fail with from its verifier: the errors `D`
- * declares, for a protected action; none for a public one, which nothing verifies.
- */
 export type VerifierError<
   A extends Pick<Action.Any, "caller">,
   D,
@@ -248,10 +221,6 @@ export type VerifierError<
     ? E[number]
     : never;
 
-/**
- * The provider a surface's startup reads under the descriptor `D`, where the implementations
- * `App` serve a protected action of `A` or a protected event type of `E`.
- */
 export type ServedProvider<
   App,
   A extends Action.Any,

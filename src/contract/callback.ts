@@ -15,7 +15,6 @@ export const CallbackUrl = Schema.String.annotate({
   )
 );
 
-/** A Standard Webhooks signing secret: as written, `whsec_` and base64, and the key it holds. */
 export const SigningSecret = Schema.Struct({
   text: Schema.String,
   key: Schema.Uint8Array,

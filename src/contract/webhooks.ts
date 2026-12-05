@@ -12,42 +12,25 @@ import type {
   Subscribed,
 } from "./subscribe.js";
 
-/** An event type a surface may offer by webhook: a protected one, its caller an identity. */
 export type Protected = Event.Any & {
   readonly caller: Exclude<Event.Any["caller"], typeof Anyone>;
 };
 
-/** A feed a surface offers by webhook: one of a protected event type. */
 export interface WebhookFeed extends Feed {
   readonly event: Protected;
 }
 
-/** Which webhook subscription a request names: the subscriber, the event, its input, the URL. */
 export interface Subscription extends AnyWebhookCancellation {
   readonly feed: WebhookFeed;
   readonly principal: string;
 }
 
-/**
- * A request to start or refresh a webhook subscription, as its surface decoded it, `keyed` the
- * surface's authentication, whose `schema` keeps the subscriber's identity.
- */
 export interface Subscribing extends AnyWebhookSubscription {
   readonly feed: WebhookFeed;
   readonly principal: string;
   readonly keyed: Keyed;
 }
 
-/**
- * Where a surface's webhook subscriptions are held and delivered from: `Webhook.layer` provides
- * it, and a surface offers webhook delivery of its own events only where it is, and of a
- * protected event `ActionEntity.reaching` serves, held by the entity reached, which refuses
- * a subscription as `Unsupported` where it holds no `Webhook.layer`. A surface `serve`s the feeds it
- * offers by webhook as it builds, with its authentication, which restores their kept
- * subscriptions, and dies where they cannot be kept. `subscribe` runs as the subscriber, whose
- * context each delivery runs in; it fails as the feed's admission does, or with
- * `Event.SubscriptionError`.
- */
 export class Webhooks extends Context.Service<
   Webhooks,
   {
@@ -64,7 +47,6 @@ export class Webhooks extends Context.Service<
   }
 >()("effect-actions/Webhooks") {}
 
-/** Subscribes and unsubscribes a feed's webhooks where they are held. */
 export type WebhookHolder = Pick<
   Webhooks["Service"],
   "subscribe" | "unsubscribe"
@@ -77,7 +59,7 @@ const offeredByWebhook = (feed: Feed): feed is WebhookFeed =>
   offersWebhook(feed.event);
 
 const deliversByWebhook = (feed: Feed): feed is WebhookFeed =>
-  feed.webhook === undefined && offeredByWebhook(feed);
+  feed.reachedEntityWebhooks === undefined && offeredByWebhook(feed);
 
 export interface Subscriber extends Pick<
   Subscribing,
@@ -93,7 +75,9 @@ export const webhookSubscriber = (
 ): Option.Option<Effect.Effect<Subscriber, never, unknown>> =>
   keyed !== undefined && offeredByWebhook(feed)
     ? Option.map(
-        feed.webhook === undefined ? webhooks : Option.some(feed.webhook),
+        feed.reachedEntityWebhooks === undefined
+          ? webhooks
+          : Option.some(feed.reachedEntityWebhooks),
         (holder) =>
           Effect.map(Effect.service(feed.event.caller), (identity) => ({
             webhooks: holder,

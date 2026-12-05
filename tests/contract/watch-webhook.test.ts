@@ -17,7 +17,7 @@ import * as Action from "../../src/contract/Action.js";
 import { WebhookSecret } from "../../src/contract/callback.js";
 import * as Event from "../../src/contract/Event.js";
 import { Receiving, webhookFed } from "../../src/contract/receiving.js";
-import type { Delivered } from "../../src/contract/receiving.js";
+import type { Delivered, Delivery } from "../../src/contract/receiving.js";
 import { watching } from "../../src/contract/watch.js";
 import type {
   Grant,
@@ -39,7 +39,7 @@ interface Server {
   readonly answers: Array<Effect.Effect<Grant, Blip>>;
   readonly unsubscribed: string[];
   unsubscribe: Effect.Effect<void>;
-  deliver: (body: Delivered) => boolean;
+  deliver: (body: Delivered) => Delivery;
   registered: number;
 }
 
@@ -48,7 +48,7 @@ const makeServer = (...answers: Array<Effect.Effect<Grant, Blip>>): Server => ({
   answers,
   unsubscribed: [],
   unsubscribe: Effect.void,
-  deliver: () => false,
+  deliver: () => "full",
   registered: 0,
 });
 
@@ -140,7 +140,7 @@ describe("a watch by webhook", () => {
 
         yield* settled(() => server.requests.length === 1);
 
-        expect(server.deliver(occurrence("c1", "1"))).toBe(true);
+        expect(server.deliver(occurrence("c1", "1"))).toBe("delivered");
 
         yield* TestClock.adjust("30 seconds");
         yield* settled(() => server.requests.length === 2);
@@ -213,7 +213,7 @@ describe("a watch by webhook", () => {
         yield* TestClock.adjust("1 second");
 
         expect(ids(yield* Fiber.join(read))).toStrictEqual(["c1", "c2"]);
-        expect(accepted).toBe(true);
+        expect(accepted).toBe("delivered");
         expect(server.registered).toBe(1);
         expect(server.requests.map(({ cursor }) => cursor)).toStrictEqual([
           null,
@@ -268,8 +268,9 @@ describe("a watch by webhook", () => {
 
         const sent = Array.from({ length: 20 }, (_, index) => `c${index}`);
 
-        const accepted = sent.filter((id, index) =>
-          server.deliver(occurrence(id, String(index)))
+        const accepted = sent.filter(
+          (id, index) =>
+            server.deliver(occurrence(id, String(index))) === "delivered"
         );
 
         expect(accepted).toStrictEqual(sent.slice(0, 16));
@@ -277,8 +278,10 @@ describe("a watch by webhook", () => {
         yield* Deferred.succeed(gate, undefined);
 
         for (const id of sent.slice(accepted.length)) {
-          yield* settled(() =>
-            server.deliver(occurrence(id, String(sent.indexOf(id))))
+          yield* settled(
+            () =>
+              server.deliver(occurrence(id, String(sent.indexOf(id)))) ===
+              "delivered"
           );
         }
 

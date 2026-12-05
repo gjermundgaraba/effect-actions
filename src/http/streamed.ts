@@ -43,7 +43,6 @@ type EventOf<N extends Sent["event"], D extends Codec> = ReturnType<
   typeof eventOf<N, D>
 >;
 
-/** The success of the endpoint of action `A` declaring errors `E`, as `ActionHttp` builds it. */
 export type SuccessOf<A extends Action.Any, E extends Schema.Top> =
   A["success"] extends StreamOf<infer Element>
     ? HttpApiSchema.StreamSse<

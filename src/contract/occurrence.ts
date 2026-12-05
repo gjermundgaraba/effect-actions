@@ -13,10 +13,6 @@ export const Gap = Schema.TaggedStruct("Gap", {
 /** A gap in what a subscriber received. */
 export type Gap = typeof Gap.Type;
 
-/**
- * Where a feed has read up to without an occurrence to show for it, such as a quiet page or an
- * occurrence a subscriber's `match` rejected: a watch keeps it as its cursor and never yields it.
- */
 export const Checked = Schema.TaggedStruct("Checked", {
   cursor: Schema.NullOr(Schema.String),
 });
@@ -40,7 +36,6 @@ const fieldsOf = <Name extends Schema.Top, Data extends Schema.Top>(
   }),
 });
 
-/** The schema of an occurrence of `E`. */
 export type OccurrenceSchema<E extends Event.Any> = Schema.TaggedStruct<
   "Occurrence",
   ReturnType<typeof fieldsOf<Schema.Literal<E["name"]>, E["payload"]>>
