@@ -20,3 +20,4 @@ shopping-carts.db*
 
 .agents/repos/
 .amp/portals/*
+.verify/
