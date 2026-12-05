@@ -54,6 +54,8 @@ Vite+ (`vp`) selects the pinned Node and pnpm toolchain; `.agents/setup` install
 
 Run `vp run ready` before handing off changes. Check a change by hand with the `verify-effect-actions` skill. effect-actions has no deployed service (it releases on `v*` tags to npm), so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-effect-actions` true to the library.
 
+A PR's screenshots and recordings upload with the classic token in `$GH_ATTACH_TOKEN`, as `landing-a-change` says.
+
 ## Working safely and validating
 
 These rules override the regenerated Vite+ block above; do not edit that block.

@@ -7,6 +7,8 @@ description: "How a ticket starts: whether it needs a spec, and how to write one
 
 A ticket gets a reviewed spec before any code, unless it is small: the change is obvious, adds no part, state or setting, and stays out of the critical parts (principle 6 in `.agents/principles.md`), such as a one-line fix or a wording change. A small ticket goes straight to the build. Say in your report why it had no spec.
 
+When users will see the change, take a screenshot of each state it changes before your first edit, with the project's verification skill: once the code changes, the before state is gone, and the PR shows it beside the after, as `landing-a-change` says.
+
 ## Writing a spec
 
 1. Load the `architecture` skill so the design stays clean, layered, and modular.

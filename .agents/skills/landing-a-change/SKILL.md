@@ -28,9 +28,15 @@ The title says in plain words what changes for the people who use the project. T
 - **Why:** the problem or request the change answers, with a link to the issue or spec.
 - **How:** the approach in a few lines, in the design's own terms, not a list of files.
 - **Watch for:** each thing a reviewer must know before merging, such as a breaking change, a behaviour that changes, a migration, a choice you made by yourself, or a check you could not run. Leave it out when there is none.
-- **Proof:** each check from step 2 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. When users can see the change, show it: a before and an after screenshot of each state it changes, and a recording of it whenever you can capture one.
+- **Proof:** each check from step 2 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. When users can see the change, show it: each state it changes as one row of a table with the columns State, Before and After, so the two screenshots sit side by side, and a recording from the run in step 2 of each interaction it changes, such as a dialog opening, a form refusing input or a page scrolling.
 
-Embed images so the PR shows them: commit them in a commit that no branch holds, on top of the ref `refs/evidence/<branch>` when it exists, push that commit to the ref, and embed each as `![<state>](https://github.com/<owner>/<repo>/blob/<commit>/<file>?raw=true)`. Images and GIFs show inline; link a video. Inspect each file before you push it: no key, token, cookie, connection string or personal data may show in it, nor in the text. Crop it, or leave it out and say why.
+The before screenshots are the ones `ticket-spec` has you take before your first edit. If you have none, run the base commit in a git worktree beside your branch and take them there. Leave a before out only for a state that is new, or when the base won't run, and say why in its Before cell.
+
+Stop each recording before the browser or app closes, or the file can be empty, and convert it to an H.264 MP4 with ffmpeg. Look at every file before it leaves your machine, each recording as ffmpeg frame strips that cover all of it, since an image viewer shows only a video's first frame. No key, token, cookie, connection string or personal data may show in it, nor in the text: crop it, re-record it, or leave it out and say why.
+
+Upload the files with `--attach` on `gh pr create` or `gh pr edit`, run with the classic `repo`-scope token AGENTS.md names, so GitHub shows images inline and plays video. Write each file in the description as `![<state>](./<file>)`, a recording alone in its paragraph: `gh` replaces only those, so check with `gh pr view --json body` that no local path is left.
+
+Without such a token, push the files in a commit no branch holds to `refs/evidence/<branch>`, on top of it when it exists, embed images by their `blob/<commit>/<file>?raw=true` URL, and for a recording embed a GIF of it and link the MP4.
 
 When a later push changes what the description says, update it.
 
@@ -42,4 +48,4 @@ A PR is fully ready once every CI check on its head commit is green or skipped, 
 - Keep the bot loop short. Handle the bots' comments with the `review-findings` skill in one push, and answer each one you don't act on, on the PR, with a reason. Don't wait for the bots to review again or resolve their comments. When a later bot round names a real bug or a design problem, fix it; answer anything else and merge.
 - Human comments always get fixed or answered.
 
-Merge it once it is fully ready. Then check the deploy with the project's live-check skill if it has one; that skill says how to tell the change is live, since a check before the rollout sees the old version, and how to tell the service is healthy. Check first that the service is healthy since the deploy, then that the change works the way its users use it. Once the check passes, set the issue Done. Report as `.agents/handoff.md` says.
+Merge it once it is fully ready. Then check the deploy with the project's live-check skill if it has one; that skill says how to tell the change is live, since a check before the rollout sees the old version, and how to tell the service is healthy. Check first that the service is healthy since the deploy, then that the change works the way its users use it. Set the issue Done once the PR merges, or, when the project has a live-check skill, once that check passes. Report as `.agents/handoff.md` says.
