@@ -5,9 +5,9 @@ catalog:
   "@effect/tsgo": 0.76.0
   "@effect/vitest": 4.2.0
   effect: 4.2.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
-  vitest: 5.1.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
+  vitest: 5.1.2
   ultracite: 8.3.1
 overrides:
   vite@*: "catalog:"
