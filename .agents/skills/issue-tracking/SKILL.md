@@ -1,0 +1,22 @@
+---
+name: issue-tracking
+description: "How the project's own issues are filed and kept in the tracker: where they go, what an issue holds, sub-issues and follow-ups, links, and the states a ticket moves through. Load it before filing, updating, linking or moving an issue."
+---
+
+# Issue tracking
+
+The project's own issues are in the Linear project "effect-actions" in the gg team, key `GG`. File new ones there, and write issue keys in branches, pull requests, commits, documents and threads: a branch is `gg-<n>-<slug>` and a commit message starts with `GG-<n>:`.
+
+## Filing
+
+- File an issue only for work that itself changes something, such as code, docs or settings. A review, research, investigation or plan gets no issue of its own; each change it leads to gets one. A small fix, such as one sentence in AGENTS.md, needs a PR but no issue.
+- Write the scope, what it depends on and "Done when", and no history.
+- A ticket planned as several smaller ones gets them as sub-issues of one ordinary parent issue, not a project of its own. The parent stays open until they are done.
+- Follow-up work found during or after a ticket is never a sub-issue. File it as its own issue, related to the ticket it came from, so an issue marked Done never has open sub-issues.
+- When you file or update an issue, add or update its links: blocked by and blocking for work that has to land first, and related for an issue whose code or scope this one changes or is changed by. The links record the order, and "Depends on" says why. The coordinator starts tickets by these links.
+
+## States
+
+Assign each issue you file, and your ticket when you start work on it, to the person driving the change: the one your brief names, by the tracker account it gives, or else the person who asked you for the change.
+
+Set your ticket to In Progress when you start, In Review when its PR is open, and Done once the PR has merged and "Done when" is met. When you set it Done, add a comment that links the PR and says how the change was checked.

@@ -5,6 +5,7 @@ export default {
   ...ultracite,
   ignorePatterns: [
     ...(ultracite.ignorePatterns ?? []),
+    ".agents/",
     "skills/effect-actions/**",
     "tools/oxlint/tests/probe-*/**",
     "AGENTS.md",

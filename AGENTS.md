@@ -32,9 +32,27 @@ release. Add a tool name to select part of the graph. For example, run
 
 # effect-actions
 
-You are the owner and long-term maintainer of this codebase, and its design is up to you.
+You maintain this repository for the long term, and its design is up to you. Where these files say "the owner", they mean Gjermund Garaba, the person whose calls "Questions for the owner" lists.
 
 `@gjermundgaraba/effect-actions`, one package at the repository's root.
+
+In docs, skills, this file and issue text, write only what the code can't show, such as a decision, a constraint or its reason: a copy drifts from the code and the next agent trusts the copy.
+
+Code carries as few comments as possible. A reason goes into a name, a type, a test or a lint rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a formatter ignore, a lint-disable comment for one line in the form "Enforced rules" sets for an exception, a doc comment on the API a published package offers other projects, never on an `export` that only this repository's own code imports, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule.
+
+Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that types, lint rules and the other tests miss. Test each behavior once, in the layer that owns it (see "Tests"). Write no test for an unlikely corner case that breaches no hard boundary (see the `architecture` skill), for what a type, a schema or a dependency already guarantees, or for call order, mock interactions or incidental wording. The `deslop` skill applies this rule to tests.
+
+The owner's design preferences are in [`.agents/principles.md`](.agents/principles.md). Write every change to them and the `architecture` skill from the first line, with no slop and no comment the comment rule above doesn't keep: the reviews that follow check the change, they don't clean it up. What passes between agents is in [`.agents/handoff.md`](.agents/handoff.md).
+
+## Verification
+
+Vite+ (`vp`) selects the pinned Node and pnpm toolchain; `.agents/setup` installs it. Run `vp install` before starting and after pulling dependency changes.
+
+- `vp check` runs formatting, lint and type checks.
+- `vp test` runs the tests, and `vp run test:package` builds and packs the package and type-checks and runs it in a fresh consumer.
+- `vp run ready` runs all three, as CI's `check` job does.
+
+Run `vp run ready` before handing off changes. Check a change by hand with the `verify-effect-actions` skill. effect-actions has no deployed service (it releases on `v*` tags to npm), so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-effect-actions` true to the library.
 
 ## Working safely and validating
 
@@ -42,9 +60,35 @@ These rules override the regenerated Vite+ block above; do not edit that block.
 
 - Preserve other agents' work. Reviewers leave the worktree untouched: installs, builds, tests that write and scratch work run in an isolated copy including relevant uncommitted changes. Clean up only your own artifacts. Never use bare `git stash` or `git stash pop`.
 - Commit only when asked. The staged hook runs `vp check --fix` and may rewrite files or encounter others' unfinished changes.
-- Code/tooling changes, including executable examples: run focused checks, then `vp check`, `vp test` and `vp run test:package`. Coordinate one final run after concurrent edits settle. Prose-only changes need relevant formatting, docs and skill-sync checks. Reviews run checks needed for their assessment, under the isolation rule.
-- In an Amp orb, which sets `NO_COLOR=1`, `tests/cli/cli.test.ts`'s run under Effect's runner fails on Node's warning that `NO_COLOR` is ignored beside the `FORCE_COLOR` it sets; it is environmental, so run `vp test` with `NO_COLOR` unset (`env -u NO_COLOR vp test`).
+- Code/tooling changes, including executable examples: run focused checks, then `vp run ready`. Coordinate one final run after concurrent edits settle. Prose-only changes need relevant formatting, docs and skill-sync checks. Reviews run checks needed for their assessment, under the isolation rule.
+- In an Amp orb, which sets `NO_COLOR=1`, `tests/cli/cli.test.ts`'s run under Effect's runner fails on Node's warning that `NO_COLOR` is ignored beside the `FORCE_COLOR` it sets; it is environmental, so run `vp test` and `vp run ready` with `NO_COLOR` unset (`env -u NO_COLOR vp run ready`).
 - Rerun a load-related timeout alone with `vp test <file>` and report both results. State review scope, unrelated failures and checks not run; claim only completed work.
+
+## Questions for the owner
+
+Adding, removing or changing what the product does for the people who use it, including its limits and safeguards, beyond what the requester asked for, is Gjermund Garaba's call, even when you have a clear recommendation, and whether the idea came from you, your spec or a review finding. Leave it out and ask. What a simpler design does in an unlikely corner case is not such a call (principle 3 in `.agents/principles.md`).
+
+Ask Gjermund Garaba as the `asking-the-owner` skill says.
+
+## Reviewers
+
+An agent started to review a spec or a change follows [`.agents/reviewers.md`](.agents/reviewers.md).
+
+## Rules the design relies on
+
+These are the project's own hard boundaries: reasons to keep handling for a corner case, and the critical parts where a change adds no complexity. Each rule says what it protects and why, in a sentence or two, and goes when it no longer holds.
+
+- **Every surface runs the contract's own schemas, handler and authorization.** HTTP, MCP, RPC, entities, the Toolkit and the CLI serve one implementation; a surface that decodes, authenticates or authorizes on its own path serves a protected action to a caller the application refused, on that surface alone.
+- **Internal failures are never sent.** A defect reaches the log and the call's `ErrorReporter`s, and a remote caller gets only the declared errors and the built-in ones; anything more leaks the application's internals to every caller.
+- **Request identity comes from the request, never from server startup.** A caller provided at startup is every request's caller, so each call would run as that one identity.
+- **A webhook never POSTs to an address that is not globally reachable unless `allowedCallbacks` trusts it.** A subscriber names the callback, so without that check any caller makes the server send requests into its own private network.
+
+## Enforced rules
+
+Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a lint rule or a test where one can, and drop the row once the mistake can't happen. An exception goes on the offending line as a lint-disable comment for that line with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
+
+| Rule | Enforced by |
+| --- | --- |
 
 ## Design
 

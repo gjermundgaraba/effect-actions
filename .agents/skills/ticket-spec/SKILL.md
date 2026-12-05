@@ -1,0 +1,17 @@
+---
+name: ticket-spec
+description: "How a ticket starts: whether it needs a spec, and how to write one and get it reviewed against the owner's principles. Load it when starting a ticket, to decide whether it needs a spec, and before writing or revising one. Not for building the ticket, reviewing its code or reviewing a spec, which is the `spec-review` skill."
+---
+
+# Ticket spec
+
+A ticket gets a reviewed spec before any code, unless it is small: the change is obvious, adds no part, state or setting, and stays out of the critical parts (principle 6 in `.agents/principles.md`), such as a one-line fix or a wording change. A small ticket goes straight to the build. Say in your report why it had no spec.
+
+## Writing a spec
+
+1. Load the `architecture` skill so the design stays clean, layered, and modular.
+2. For a feature, first look for an existing path it is a variant of, such as the same kind of setting for another owner, and design the feature as an extension of the one you find. For a bug, find the root cause as the `architecture` skill says, then spec the change.
+3. Choose the design by the principles in `.agents/principles.md`. For principle 2, check the design against the open issues in the tracker and say which ones each choice was checked against.
+4. Write the spec as a document attached to the ticket's issue in the tracker, not as a comment, and add a comment on the issue that links it.
+5. Start a subagent that loads the `spec-review` skill and reviews the spec. Brief it as `.agents/handoff.md`'s "A spec review brief" says: the issue, the spec and the requester's words.
+6. Handle its findings with the `review-findings` skill, update the spec, and report it and its decisions to whatever started you. Then get a person's review of it as the `asking-the-owner` skill's "Reviews by a person" says, and build with their changes.
