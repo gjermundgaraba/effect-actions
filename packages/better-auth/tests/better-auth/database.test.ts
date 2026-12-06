@@ -163,7 +163,7 @@ const signUp = (email: string) =>
     )
   );
 
-describe("a before hook on BetterAuth.database", () => {
+describe("hooks on BetterAuth.database", () => {
   const audited = SqlClient.SqlClient.use((sql) =>
     Effect.map(
       sql<{ readonly email: string }>`SELECT email FROM audit ORDER BY email`,
@@ -205,7 +205,7 @@ describe("a before hook on BetterAuth.database", () => {
             Effect.andThen(
               api.signUpEmail({
                 body: {
-                  email: "ada@example.com",
+                  email: "mae@example.com",
                   password: "a-long-password",
                   name: "Ada",
                 },
@@ -218,40 +218,56 @@ describe("a before hook on BetterAuth.database", () => {
         expect(Exit.isFailure(exit)).toBe(true);
         expect(yield* audited).toStrictEqual([]);
         expect(yield* sql`SELECT id FROM user`).toStrictEqual([]);
+        expect(welcomed).not.toContain("mae@example.com");
       }).pipe(Effect.provide(served))
   );
 
   it.effect(
-    "runs an after hook of a call through api once the caller's transaction commits, and never when it rolls back",
+    "runs an after hook of a call through api once the caller's transaction commits",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const { api } = yield* Audited;
 
-        const signUpAs = (email: string) =>
-          api.signUpEmail({
-            body: { email, password: "a-long-password", name: "Ada" },
-          });
-
         const during = yield* sql.withTransaction(
           Effect.andThen(
-            signUpAs("lin@example.com"),
+            api.signUpEmail({
+              body: {
+                email: "lin@example.com",
+                password: "a-long-password",
+                name: "Lin",
+              },
+            }),
             Effect.sync(() => [...welcomed])
           )
         );
 
-        yield* sql
-          .withTransaction(
-            Effect.andThen(
-              signUpAs("mae@example.com"),
-              Effect.fail("the caller rolls back")
-            )
-          )
-          .pipe(Effect.exit);
-
         expect(during).not.toContain("lin@example.com");
         expect(welcomed).toContain("lin@example.com");
-        expect(welcomed).not.toContain("mae@example.com");
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "rolls back a call through api a hook refuses, inside a caller's transaction that commits",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { api } = yield* Audited;
+
+        yield* sql.withTransaction(
+          Effect.flip(
+            api.signUpEmail({
+              body: {
+                email: "refused@example.com",
+                password: "a-long-password",
+                name: "Ada",
+              },
+            })
+          )
+        );
+
+        expect(yield* audited).toStrictEqual([]);
+        expect(yield* sql`SELECT id FROM user`).toStrictEqual([]);
       }).pipe(Effect.provide(served))
   );
 });

@@ -1,3 +1,5 @@
+import { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
+import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import type { BetterAuthOptions, JWTPayload } from "better-auth";
@@ -176,27 +178,47 @@ type Endpoint = (context?: unknown) => Promise<unknown>;
 
 const make = <A extends Instance>(instance: A) =>
   Effect.map(
-    attempt(async () => await instance.$context),
-    ({ adapter }): Auth<A> => ({
+    attempt(
+      async () =>
+        [
+          await instance.$context,
+          await getCurrentDBAdapterAsyncLocalStorage(),
+        ] as const
+    ),
+    ([{ adapter }, storage]): Auth<A> => ({
       instance,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       api: Object.fromEntries(
         Object.entries(instance.api).map(([name, endpoint]) => [
           name,
-          (context?: unknown) =>
-            Effect.flatMap(Effect.context(), (caller) =>
-              attempt(
-                async () =>
-                  await joining(
-                    instance.options.database,
-                    adapter,
-                    caller,
-                    async () =>
-                      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                      await (endpoint as Endpoint)(context)
-                  )
+          (context?: unknown) => {
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            const call = async () => await (endpoint as Endpoint)(context);
+
+            return joining(instance.options.database, (pendingHooks) =>
+              attempt(async () =>
+                pendingHooks === undefined
+                  ? await call()
+                  : await storage.run(
+                      {
+                        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                        adapter: adapter as DBTransactionAdapter,
+                        pendingHooks,
+                        isTransactionActive: true,
+                      },
+                      call
+                    )
               )
-            ),
+            ).pipe(
+              Effect.catchTag(
+                "SqlError",
+                (cause) =>
+                  new BetterAuthError({
+                    reason: { _tag: "Unavailable", cause },
+                  })
+              )
+            );
+          },
         ])
       ) as Api<A>,
       cookie: sessionCookie(instance),

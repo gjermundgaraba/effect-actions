@@ -1,12 +1,9 @@
-import { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
-import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
+import type { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
 import {
-  Cause,
   Context,
   Data,
   Deferred,
   Effect,
-  Exit,
   Fiber,
   Option,
   Predicate,
@@ -197,6 +194,7 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
  * - A call on `instance.api` directly, rather than `Service`'s `api`, runs its queries on the context `database` was built in, outside the caller's transaction: on SQLite, one called inside `sql.withTransaction` waits forever for the connection that transaction holds.
  * - It carries the caller through Better Auth's `AsyncLocalStorage`: on a runtime without one, every query runs on the context `database` was built in, outside the caller's transaction.
  * - The `SqlClient`'s name transforms do not apply: Better Auth names its own columns.
+ * - An `after` hook that fails once the caller's transaction commits is logged, and fails no call: Better Auth's own transaction would fail the call with it, but this call has already answered, and the next hook still runs.
  */
 export const database = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -237,96 +235,52 @@ export const database = Effect.gen(function* () {
     createIntrospector: (db) => new Introspector(db),
   };
 
-  clients.set(dialect, sql);
+  const config = { dialect, type, transaction: true } as const;
 
-  return { dialect, type, transaction: true } as const;
+  clients.set(config, sql);
+
+  return config;
 });
 
-class Thrown extends Data.TaggedError("Thrown")<{ readonly cause: unknown }> {}
+type PendingHooks = Parameters<
+  Awaited<ReturnType<typeof getCurrentDBAdapterAsyncLocalStorage>>["run"]
+>[0]["pendingHooks"];
 
-export const joining = async <A>(
-  options: unknown,
-  adapter: unknown,
-  caller: Context.Context<never>,
-  call: () => Promise<A>
-): Promise<A> => {
-  const sql =
-    Predicate.hasProperty(options, "dialect") &&
-    Predicate.isObject(options.dialect)
-      ? clients.get(options.dialect)
-      : undefined;
+export const joining = <A, E, R>(
+  config: unknown,
+  call: (pendingHooks: PendingHooks | undefined) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E | SqlError.SqlError, R> => {
+  const sql = Predicate.isObject(config) ? clients.get(config) : undefined;
 
-  if (
-    sql === undefined ||
-    Option.isNone(Context.getOption(caller, sql.transactionService))
-  ) {
-    return await call();
+  if (sql === undefined) {
+    return call(undefined);
   }
 
-  const storage = await getCurrentDBAdapterAsyncLocalStorage();
+  return Effect.flatMap(
+    Effect.serviceOption(sql.transactionService),
+    Option.match({
+      onNone: () => call(undefined),
+      onSome: () =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const pendingHooks: PendingHooks = [];
+            const result = yield* call(pendingHooks);
 
-  const exit = await Effect.runPromiseExitWith(caller)(
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const joined = yield* Effect.context();
-
-        const pendingHooks: Parameters<typeof storage.run>[0]["pendingHooks"] =
-          [];
-
-        const result = yield* Effect.tryPromise({
-          try: async () =>
-            await withCaller(
-              joined,
-              async () =>
-                await storage.run(
-                  {
-                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                    adapter: adapter as DBTransactionAdapter,
-                    pendingHooks,
-                    isTransactionActive: true,
-                  },
-                  call
-                )
-            ),
-          catch: (cause) => new Thrown({ cause }),
-        });
-
-        yield* sql.afterCommit(
-          Effect.flatMap(Effect.context(), (committed) =>
-            Effect.promise(async () => {
-              await withCaller(committed, async () => {
-                const failures: unknown[] = [];
-
-                for (const hook of pendingHooks) {
-                  if (failures.length === 0 || hook.handled === true) {
-                    await (
-                      Predicate.isFunction(hook) ? hook() : hook.run()
-                    ).catch((error: unknown) => {
-                      failures.push(error);
+            for (const hook of pendingHooks) {
+              yield* sql.afterCommit(
+                Effect.contextWith((committed: Context.Context<never>) =>
+                  Effect.promise(async () => {
+                    await withCaller(committed, async () => {
+                      await (Predicate.isFunction(hook) ? hook() : hook.run());
                     });
-                  }
-                }
+                  })
+                )
+              );
+            }
 
-                if (failures.length > 0) {
-                  throw failures[0];
-                }
-              });
-            })
-          )
-        );
-
-        return result;
-      })
-    )
+            return result;
+          })
+        ),
+    })
   );
-
-  if (Exit.isSuccess(exit)) {
-    return exit.value;
-  }
-
-  const failure = Cause.findErrorOption(exit.cause);
-
-  throw Option.isSome(failure) && failure.value._tag === "Thrown"
-    ? failure.value.cause
-    : Cause.squash(exit.cause);
 };
