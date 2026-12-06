@@ -522,10 +522,16 @@ export type { Any, Descriptor, Provider } from "./provider.js";
  * A descriptor's verifier: the credential its scheme decodes, as Effect's own decoder gives
  * it, to the identity, or a refusal, or an error the descriptor declares, `E`. Its services
  * belong to the request; one it needs at startup, such as a user directory, is yielded by an
- * Effect that builds the verifier, given to `layer` in its place.
+ * Effect that builds the verifier, given to `layer` in its place. It sets a header on the
+ * response, whether the call then succeeds or is refused, with
+ * `HttpEffect.appendPreResponseHandler`, and the renewed cookies in the web `Headers` an auth
+ * library returns with
+ * `HttpServerResponse.mergeCookies(response, Cookies.fromSetCookie(headers.getSetCookie()))`.
  *
  * **Gotchas**
  *
+ * - `HttpServerResponse.setHeader(response, "set-cookie", …)` keeps one cookie: a response holds one value per header name and its cookies apart, so merge them.
+ * - Over `ActionRpc` append none: a socket's upgrade was answered before any message, so each message's handler is never sent and is held for the socket's life, and a batch over HTTP sends only what its first answer saw; a session it renews reaches the client through `ActionHttp`, `ActionMcp` and `protect`.
  * - The library reads no token: its signature, expiry and audience are the verifier's to check, with your authorization server's library; fail a token issued for another resource with `Unauthenticated`.
  * - Only a missing or empty credential is refused before it runs; Basic's reaches it when its username or its password is non-empty, so it may receive an empty username.
  */

@@ -17,7 +17,9 @@ import {
 } from "effect";
 import {
   HttpClient,
+  Cookies,
   HttpClientRequest,
+  HttpEffect,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
@@ -133,6 +135,19 @@ const verify = (token: Redacted.Redacted) =>
     : Effect.succeed({ id: Redacted.value(token) });
 
 const authenticate = Authentication.layer(Login, verify);
+
+const renewing = (token: Redacted.Redacted) =>
+  Effect.andThen(
+    HttpEffect.appendPreResponseHandler((_request, response) =>
+      Effect.succeed(
+        HttpServerResponse.mergeCookies(
+          response,
+          Cookies.fromSetCookie(`session=${Redacted.value(token)}-renewed`)
+        )
+      )
+    ),
+    verify(token)
+  );
 
 describe("Authentication.make", () => {
   it("refuses a name that is no OpenAPI component key, which the name becomes", () => {
@@ -290,6 +305,73 @@ describe("Authentication.layer", () => {
 
     await expect(asBob.json()).resolves.toBe("bob");
     expect(calls).toBe(2);
+  });
+
+  it("sends the cookies its verifier appends with the answer, on the action route, the MCP endpoint and a protect route, whether the call succeeds, its handler refuses it or the verifier does", async () => {
+    const refusingFor = Effect.flatMap(Identity, ({ id }) =>
+      id === "refused"
+        ? Effect.fail(new Action.Forbidden({ message: "Refused by handler" }))
+        : Effect.succeed(id)
+    );
+
+    const apps = [
+      Action.implement(Identify, () => refusingFor, {
+        authorize: Action.allowAll,
+      }),
+    ];
+
+    const web = serve(
+      Layer.mergeAll(
+        ActionHttp.layer(IdentifyHttp, apps),
+        ActionMcp.layerHttp(apps, {
+          name: "test",
+          version: "0",
+          authentication: Login,
+        }),
+        HttpRouter.add(
+          "GET",
+          "/own",
+          Effect.map(refusingFor, (id) => HttpServerResponse.text(id))
+        ).pipe(Layer.provide(Authentication.protect(Login).layer))
+      ).pipe(Layer.provide(Authentication.layer(Login, renewing)))
+    );
+
+    const answers = async (token: string) => {
+      const headers = { authorization: `Bearer ${token}` };
+
+      const responses = await Promise.all([
+        web.handler(withBearer(request(), token)),
+        web.handler(
+          mcpRequest({
+            method: "tools/call",
+            params: { name: "identify", arguments: {} },
+            headers,
+          })
+        ),
+        web.handler(new Request("http://localhost/own", { headers })),
+      ]);
+
+      return responses.map((response) => [
+        response.status,
+        response.headers.getSetCookie(),
+      ]);
+    };
+
+    await expect(answers("alice")).resolves.toStrictEqual([
+      [200, ["session=alice-renewed"]],
+      [200, ["session=alice-renewed"]],
+      [200, ["session=alice-renewed"]],
+    ]);
+    await expect(answers("refused")).resolves.toStrictEqual([
+      [403, ["session=refused-renewed"]],
+      [200, ["session=refused-renewed"]],
+      [403, ["session=refused-renewed"]],
+    ]);
+    await expect(answers("denied")).resolves.toStrictEqual([
+      [403, ["session=denied-renewed"]],
+      [403, ["session=denied-renewed"]],
+      [403, ["session=denied-renewed"]],
+    ]);
   });
 
   it("challenges every 401 it covers that has no challenge of its own", async () => {
