@@ -6,7 +6,7 @@ import type { Redacted } from "effect";
 import { publicUrl } from "../config.js";
 import { WorkspaceRegistry } from "../workspaces/registry.js";
 import { Directory } from "./directory.js";
-import { Login, scopes, Session } from "./Identity.js";
+import { Login, scopes } from "./Identity.js";
 import type { Member } from "./Identity.js";
 import { WorkspaceHeader } from "./workspace-header.js";
 
@@ -43,40 +43,35 @@ const protectedResource = Effect.map(
     }) satisfies Authentication.ProtectedResource
 );
 
-export const authenticateBearer = Authentication.layer(
+export const authenticate = Authentication.layer(
   Login,
   Effect.gen(function* () {
     const directory = yield* Directory;
     const admit = yield* inService;
 
-    return (token: Redacted.Redacted) =>
-      Effect.gen(function* () {
-        const memberships = yield* directory.ofToken(token);
+    const ofToken = Effect.fn("ofToken")(function* (token: Redacted.Redacted) {
+      const memberships = yield* directory.ofToken(token);
 
-        const member = Option.flatMap(yield* WorkspaceHeader, (slug) =>
-          Array.findFirst(memberships, ({ workspace }) => workspace === slug)
-        );
+      const member = Option.flatMap(yield* WorkspaceHeader, (slug) =>
+        Array.findFirst(memberships, ({ workspace }) => workspace === slug)
+      );
 
-        if (Option.isNone(member)) {
-          return yield* new Action.Forbidden({
-            message:
-              "Name a workspace you belong to in the X-Workspace header.",
-          });
-        }
+      if (Option.isNone(member)) {
+        return yield* new Action.Forbidden({
+          message: "Name a workspace you belong to in the X-Workspace header.",
+        });
+      }
 
-        return yield* admit(member.value);
-      });
+      return member.value;
+    });
+
+    return ({ scheme, credential }) =>
+      Effect.flatMap(
+        scheme === "token"
+          ? ofToken(credential)
+          : directory.ofSession(credential),
+        admit
+      );
   }),
   { protectedResource }
-);
-
-export const authenticateSession = Authentication.layer(
-  Session,
-  Effect.gen(function* () {
-    const directory = yield* Directory;
-    const admit = yield* inService;
-
-    return (session: Redacted.Redacted) =>
-      Effect.flatMap(directory.ofSession(session), admit);
-  })
 );

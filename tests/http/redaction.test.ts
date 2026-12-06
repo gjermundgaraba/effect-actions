@@ -58,6 +58,14 @@ const Bearer = Authentication.make("test.Bearer", Identity, {
   principal: (identity) => identity.id,
 });
 
+const Keys = Authentication.make("test.Keys", Identity, {
+  principal: (identity) => identity.id,
+  security: {
+    token: HttpApiSecurity.bearer,
+    key: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),
+  },
+});
+
 const verifier = (seen: string[]) => (credential: Redacted.Redacted) => {
   seen.push(Redacted.value(credential));
 
@@ -132,29 +140,53 @@ describe("an API key in the query", () => {
 });
 
 describe("a credential in a header", () => {
-  it.each<{
-    name: string;
-    value: string;
-    authentication: Authentication.Descriptor<
-      Identity,
-      Identity["Service"],
-      HttpApiSecurity.ApiKey | HttpApiSecurity.Http
-    >;
-  }>([
-    { name: "x-tenant-key", value: key, authentication: HeaderKey },
-    { name: "cookie", value: `session=${key}`, authentication: CookieKey },
-    { name: "authorization", value: `Bearer ${key}`, authentication: Bearer },
-  ])(
-    "is redacted from a server span recording $name",
-    async ({ name, value, authentication }) => {
-      const web = serveWithContext(
-        ActionHttp.layer(
-          ActionHttp.make([Identify], { authentication }),
-          app
-        ).pipe(
-          Layer.provide(Authentication.layer(authentication, verifier([])))
+  it.each([
+    {
+      name: "x-tenant-key",
+      value: key,
+      scheme: "test.HeaderKey",
+      served: ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: HeaderKey }),
+        app
+      ).pipe(Layer.provide(Authentication.layer(HeaderKey, verifier([])))),
+    },
+    {
+      name: "cookie",
+      value: `session=${key}`,
+      scheme: "test.CookieKey",
+      served: ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: CookieKey }),
+        app
+      ).pipe(Layer.provide(Authentication.layer(CookieKey, verifier([])))),
+    },
+    {
+      name: "authorization",
+      value: `Bearer ${key}`,
+      scheme: "test.Bearer",
+      served: ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: Bearer }),
+        app
+      ).pipe(Layer.provide(Authentication.layer(Bearer, verifier([])))),
+    },
+    {
+      name: "x-tenant-key",
+      value: key,
+      scheme: "test.Keys, a record's second scheme",
+      served: ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: Keys }),
+        app
+      ).pipe(
+        Layer.provide(
+          Authentication.layer(Keys, ({ credential }) =>
+            verifier([])(credential)
+          )
         )
-      );
+      ),
+    },
+  ])(
+    "is redacted from a server span recording $name under $scheme",
+    async ({ name, value, served }) => {
+      const web = serveWithContext(served);
 
       const { spans, tracer } = recordSpans();
       const request = post("/api/identify");

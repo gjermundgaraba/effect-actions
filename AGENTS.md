@@ -150,6 +150,7 @@ Recheck these on an upgrade of the dependency named.
   - A body with no `Content-Type` is read as JSON, which a page on another site sends without a CORS preflight, so `ActionHttp` refuses one.
   - `HttpApi` query parameters take only fields that encode to strings, so every route is a POST.
   - `HttpApiSecurity` types an `Http` scheme's name as `string`, so `assertPublishableResource` tells Bearer apart at runtime.
+  - Native security middleware runs a record's entries in order, each with its own credential, and stops at the first success, keeping the last failure; `Authentication.layer` gives every entry the provider's one decode and answers a refusal as a successful response, so the first entry ends the request and no other scheme's verifier runs after a refusal, as `tests/authentication/authentication.test.ts` "a record of schemes" fails if one does.
   - `OpenApi.fromApi` merges equal security schemes of one key silently, so an authentication name that is no OpenAPI component key throws.
   - A raw client fails a status with `StatusCodeError`, a native `HttpApiClient` an undeclared one with `DecodeError`; `status.ts` lists the statuses of `HttpClient.isTransientResponse`, which takes a response where `mcp/watch.ts` and `idempotency.ts` hold a number.
   - The native SSE decoder and `Sse.decode` stop at a `retry:` field, so `mcp/reply.ts` feeds the parser by hand. Since 4.1.5 `Sse.decode`, and so `ActionHttp.client`'s streams, emits the events parsed before an event-size `SseError`, then fails.

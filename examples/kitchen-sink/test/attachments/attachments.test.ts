@@ -172,18 +172,15 @@ describe("attachments, over HTTP and MCP", () => {
 
         const signedOut = yield* HttpClient.execute(download);
 
-        const withToken = yield* HttpClient.execute(
-          signedIn("ada", "acme")(download)
-        );
-
         const withoutScope = yield* HttpClient.execute(withCookie(download));
 
         expect([
           signedOut.status,
           signedOut.headers["cache-control"],
         ]).toStrictEqual([401, "no-store"]);
-        expect(signedOut.headers["www-authenticate"]).toBeUndefined();
-        expect(withToken.status).toBe(401);
+        expect(signedOut.headers["www-authenticate"]).toBe(
+          'Bearer scope="issues:read", resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp"'
+        );
         expect(withoutScope.status).toBe(403);
         expect(yield* withoutScope.json).toMatchObject({
           message: "Requires issues:read.",

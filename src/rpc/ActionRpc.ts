@@ -20,6 +20,7 @@ import {
 import type { RpcClientError, RpcSchema } from "effect/rpc";
 import { Socket } from "effect/socket";
 
+import { schemesOf } from "../authentication/provider.js";
 import type {
   Any as Authentication,
   Descriptor,
@@ -30,7 +31,7 @@ import type {
   PublicOnly,
   RemoteRequest,
   Required as RequiredAuthentication,
-  Security,
+  Schemes,
   ServerBuildServices,
   ServedProvider,
   VerifierError,
@@ -158,7 +159,7 @@ interface Authenticated<I, E extends Action.Errors = Action.Errors> {
 }
 
 type AuthenticatedOf<D> =
-  D extends Descriptor<infer I, unknown, Security, string, infer E>
+  D extends Descriptor<infer I, unknown, Schemes, string, infer E>
     ? RpcMiddleware.ServiceClass<
         Authenticated<I, E>,
         typeof authenticatedKey,
@@ -340,12 +341,15 @@ export function make(
 ): Any {
   const { actions, events } = listed(contracts);
   const bound = bindingOf("ActionRpc binding", actions, events, options);
-  const security = bound.authentication?.security;
 
-  if (Predicate.isTagged(security, "ApiKey") && security.in === "query") {
-    throw new Error(
-      `ActionRpc binding: its authentication reads its API key ${security.key} from the query, which no rpc carries (read it from a header: HttpApiSecurity.apiKey({ in: "header", key }))`
-    );
+  for (const { security } of bound.authentication === undefined
+    ? []
+    : schemesOf(bound.authentication)) {
+    if (Predicate.isTagged(security, "ApiKey") && security.in === "query") {
+      throw new Error(
+        `ActionRpc binding: its authentication reads its API key ${security.key} from the query, which no rpc carries (read it from a header: HttpApiSecurity.apiKey({ in: "header", key }))`
+      );
+    }
   }
 
   const rpcOf = (action: Action.Any) => {

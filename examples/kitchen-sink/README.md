@@ -38,22 +38,22 @@ vp test examples/kitchen-sink
 | `Authorization: Bearer ada` | ada, in acme or globex | read and write in acme, read in globex |
 | `Authorization: Bearer linus` | linus, in acme | read |
 | `Authorization: Bearer grace` | grace, in globex | read and write |
-| `Cookie: tracker_session=ada-at-acme` | ada in acme, on `/rpc` | read and write |
-| `Cookie: tracker_session=grace-at-globex` | grace in globex, on `/rpc` | read and write |
+| `Cookie: tracker_session=ada-at-acme` | ada in acme | read and write |
+| `Cookie: tracker_session=grace-at-globex` | grace in globex | read and write |
 | `X-Operator-Key: ops-key` | operator `ops` | list, suspend and resume workspaces |
 | `X-Operator-Key: support-key` | operator `support` | list workspaces |
 
-A bearer request names its workspace in `X-Workspace: acme`. `kay` (token `kay`, session `kay-at-acme`) is a member of acme granted no scope yet. The session cookie also opens `GET /attachments/<id>`, the image for a page of the web app; a token holder calls `getAttachment`.
+Every surface takes either credential, the token first when a request sends both. A bearer request names its workspace in `X-Workspace: acme`; a session names its own. `kay` (token `kay`, session `kay-at-acme`) is a member of acme granted no scope yet. Either also opens `GET /attachments/<id>`, the image for a page of the web app.
 
 ## Layout
 
 ```text
 src/
 ├── identity/              who is calling
-│   ├── Identity.ts        contract: CurrentMember, scopes, the Login and Session descriptors, whoAmI
+│   ├── Identity.ts        contract: CurrentMember, scopes, the Login descriptor of a token or a session, whoAmI
 │   ├── members.ts         DEMO ONLY: the people of the demo
 │   ├── directory.ts       Directory: who a token or a session names
-│   ├── authenticate.ts    Authentication.layer for both descriptors, OAuth discovery
+│   ├── authenticate.ts    Authentication.layer for Login's token and session, OAuth discovery
 │   ├── authorize.ts       the members' rule: readOnly to a scope
 │   ├── quota.ts           the request quota, as HTTP and as RPC middleware
 │   ├── workspace-header.ts  WorkspaceHeader, the X-Workspace header the bearer verifier reads, and its router middleware
@@ -170,14 +170,14 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | Export or option | File |
 | --- | --- |
 | `make`, Bearer, with a declared `error` (503) | `src/identity/Identity.ts` (`Login`, `IssuerUnavailable`) |
-| `make`: `security`, a cookie, for the same identity | `src/identity/Identity.ts` (`Session`) |
+| `make`: `security`, a record of a token and a cookie | `src/identity/Identity.ts` (`Login`) |
 | `make`: `security`, an API key in a header | `src/admin/Admin.ts` (`OperatorKey`) |
 | `layer`, a verifier built from startup services | `src/identity/authenticate.ts` |
 | `layer`, a plain verifier | `src/admin/authenticate.ts` |
 | `layer`: `protectedResource`, an Effect over `Config` | `src/identity/authenticate.ts` (`protectedResource`) |
 | `ProtectedResource` | `src/identity/authenticate.ts` |
 | A request service the verifier reads, and its order | `src/identity/workspace-header.ts`, `src/routes.ts` (`publicRoutes`) |
-| `protect`, a route of the host's own, by the cookie descriptor | `src/attachments/download.ts` |
+| `protect`, a route of the host's own | `src/attachments/download.ts` |
 | A trusted identity no verifier returns | `src/admin/Admin.ts`, `src/admin/authenticate.ts`, `src/ops.ts` |
 | A verifier's declared error over MCP | `test/identity/identity.test.ts` |
 | A test replacing a verifier's service | `test/identity/identity.test.ts` (`issuerDown`) |

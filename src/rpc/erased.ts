@@ -13,7 +13,6 @@ import {
 import type { Duration } from "effect";
 import { HttpClientRequest, HttpServerRequest } from "effect/http";
 import type { Headers } from "effect/http";
-import { HttpApiBuilder } from "effect/http-api";
 import { Rpc, RpcGroup } from "effect/rpc";
 import type { RpcMiddleware } from "effect/rpc";
 
@@ -107,22 +106,19 @@ const throughSteps = <A, R>(
 };
 
 const authenticatingOf = (authentication: Authentication) =>
-  Effect.map(providerOf(authentication), (provider) => {
-    const verify = Effect.flatMap(
-      HttpApiBuilder.securityDecode(authentication.security),
-      provider.authenticate
-    );
-
-    return (
-      verifying: (verify: Verification, options: CallOptions) => Verification
-    ) =>
+  Effect.map(
+    providerOf(authentication),
+    (provider) =>
+      (
+        verifying: (verify: Verification, options: CallOptions) => Verification
+      ) =>
       <A, E, R>(effect: Effect.Effect<A, E, R>, options: CallOptions) =>
         Effect.provideServiceEffect(
           effect,
           authentication.identity,
-          verifying(verify, options)
-        );
-  });
+          verifying(provider.authenticate, options)
+        )
+  );
 
 type Verification = Effect.Effect<unknown, unknown, unknown>;
 
