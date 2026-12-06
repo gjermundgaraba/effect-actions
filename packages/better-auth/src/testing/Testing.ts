@@ -1,7 +1,6 @@
 import type { TestCookie, TestHelpers } from "better-auth/plugins";
 import { Effect } from "effect";
 
-import { BetterAuthError } from "../better-auth/BetterAuth.js";
 import type { Instance, ServiceClass } from "../better-auth/BetterAuth.js";
 
 type TestedInstance = Instance & {
@@ -39,20 +38,16 @@ export const signedIn = <
 >(
   service: ServiceClass<Self, Id, A, E, R>,
   fields: { readonly email: string } & Parameters<TestHelpers["createUser"]>[0]
-): Effect.Effect<SignedIn, BetterAuthError, Self> =>
+): Effect.Effect<SignedIn, never, Self> =>
   service.use(({ instance }) =>
-    Effect.tryPromise({
-      try: async () => {
-        const { test } = await instance.$context;
-        const user = await test.saveUser(test.createUser(fields));
+    Effect.promise(async () => {
+      const { test } = await instance.$context;
+      const user = await test.saveUser(test.createUser(fields));
 
-        const { headers, cookies, token } = await test.login({
-          userId: user.id,
-        });
+      const { headers, cookies, token } = await test.login({
+        userId: user.id,
+      });
 
-        return { user, headers, cookies, token };
-      },
-      catch: (cause) =>
-        new BetterAuthError({ reason: { _tag: "Unavailable", cause } }),
+      return { user, headers, cookies, token };
     })
   );

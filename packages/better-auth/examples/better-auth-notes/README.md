@@ -25,6 +25,7 @@ src/
 ├── routes.ts          the actions over JSON and MCP, and Better Auth's routes
 └── server.ts          entrypoint
 test/routes.test.ts    a signed-in user over HTTP and MCP
+test/server.test.ts    sign-up through Better Auth's route, on a listening port
 ```
 
 `demoAuth` is a demo: its secret is written in the file, its database is in memory, and it runs `testUtils()`, which `Testing.signedIn` needs: the plugin serves no route, but gives server code a way to mint any user's session. A deployment reads the secret from configuration and gives Better Auth a real database.

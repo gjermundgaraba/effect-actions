@@ -290,7 +290,10 @@ const lint: ReturnType<typeof config> = config({
       },
     },
     {
-      files: ["packages/*/src/**"],
+      files: [
+        "packages/*/src/**",
+        "tools/oxlint/tests/probe-*/*/packages/*/src/**",
+      ],
       rules: {
         "no-restricted-imports": [
           "error",
