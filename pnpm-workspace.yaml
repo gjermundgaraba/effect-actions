@@ -12,6 +12,7 @@ catalog:
   vite-plus: 1.9.0
   vitest: 5.1.2
   ultracite: 8.3.2
+  "@effect/sql-pglite": 4.2.0
 overrides:
   vite@*: "catalog:"
   vitest@*: "catalog:"

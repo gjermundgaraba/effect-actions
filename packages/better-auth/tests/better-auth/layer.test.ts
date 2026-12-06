@@ -1,4 +1,3 @@
-import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
@@ -6,6 +5,7 @@ import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { Cause, Effect, Exit, Layer } from "effect";
+import type { Scope } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import {
@@ -13,9 +13,10 @@ import {
   memoryApp,
   pluggedApp,
   pluggedInstance,
+  postgresApp,
   sqliteApp,
 } from "../support/app.js";
-import type { Tested, app } from "../support/app.js";
+import type { Tested } from "../support/app.js";
 
 const sent = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.flatMap(HttpClient.execute(request), (response) =>
@@ -31,11 +32,15 @@ const whoAmI = HttpClientRequest.post("/api/whoAmI").pipe(
   HttpClientRequest.bodyJsonUnsafe({})
 );
 
-const everyInstance = <A extends Tested>({
+const everyInstance = <Self, A extends Tested, S, E>({
   Auth,
   served,
   breaking,
-}: ReturnType<typeof app<A>>) => {
+}: {
+  readonly Auth: BetterAuth.ServiceClass<Self, string, A, unknown, unknown>;
+  readonly served: Layer.Layer<Self | HttpClient.HttpClient | S, E>;
+  readonly breaking: Effect.Effect<void, never, Scope.Scope | S>;
+}) => {
   it.effect(
     "resolves the session cookie to the identity and answers with the renewed cookie",
     () =>
@@ -148,6 +153,10 @@ describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
   everyInstance(sqliteApp);
 });
 
+describe("BetterAuth.layer over BetterAuth.database on Postgres", () => {
+  everyInstance(postgresApp);
+});
+
 describe("BetterAuth.layer's cookie name", () => {
   it.effect(
     "refuses to build for a descriptor whose cookie Better Auth never sets, which would refuse every browser",
@@ -164,10 +173,7 @@ describe("BetterAuth.layer's cookie name", () => {
         const exit = yield* Layer.build(
           BetterAuth.layer(Login, Auth, ({ user }) =>
             Effect.succeed({ id: user.id, email: user.email })
-          ).pipe(
-            Layer.provide(Auth.layer),
-            Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
-          )
+          ).pipe(Layer.provide(Auth.layer))
         ).pipe(Effect.scoped, Effect.exit);
 
         expect(

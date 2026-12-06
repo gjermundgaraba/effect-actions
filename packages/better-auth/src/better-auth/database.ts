@@ -1,11 +1,8 @@
-import { kyselyAdapter } from "@better-auth/kysely-adapter";
-import type { KyselyDatabaseType } from "@better-auth/kysely-adapter";
-import { Data, Deferred, Effect, Fiber, Predicate, Schema } from "effect";
+import { Data, Deferred, Effect, Fiber, Schema } from "effect";
 import type { Context } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 import {
-  Kysely,
   MysqlAdapter,
   MysqlIntrospector,
   MysqlQueryCompiler,
@@ -25,12 +22,6 @@ import type {
 } from "kysely";
 
 import { callerOf } from "./caller.js";
-
-const dialects = {
-  sqlite: [SqliteAdapter, SqliteQueryCompiler, SqliteIntrospector],
-  postgres: [PostgresAdapter, PostgresQueryCompiler, PostgresIntrospector],
-  mysql: [MysqlAdapter, MysqlQueryCompiler, MysqlIntrospector],
-} as const;
 
 const Count = Schema.Union([Schema.Finite, Schema.BigInt]);
 
@@ -172,32 +163,6 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
   };
 };
 
-const kyselyOf = (
-  type: keyof typeof dialects,
-  build: Context.Context<SqlClient.SqlClient>
-) => {
-  const [Adapter, Compiler, Introspector] = dialects[type];
-
-  const dialect: Dialect = {
-    createAdapter: () => new Adapter(),
-    createDriver: () => driver(build),
-    createQueryCompiler: () => new Compiler(),
-    createIntrospector: (db) => new Introspector(db),
-  };
-
-  return new Kysely<unknown>({ dialect });
-};
-
-const migrating = new WeakMap<
-  WeakKey,
-  { readonly db: Kysely<unknown>; readonly type: KyselyDatabaseType }
->();
-
-export const migratingOf = (adapter: unknown) =>
-  Predicate.isObject(adapter) || Predicate.isFunction(adapter)
-    ? migrating.get(adapter)
-    : undefined;
-
 /**
  * A Better Auth adapter on the application's own `SqlClient`, SQLite, Postgres or MySQL, the one
  * `Stored` and the application's tables use: `betterAuth({ database: yield* BetterAuth.database, … })`.
@@ -207,6 +172,8 @@ export const migratingOf = (adapter: unknown) =>
  * **Gotchas**
  *
  * - A call on `instance.api` directly, Better Auth's own routes and its callbacks run their queries outside the caller's transaction, on the context `database` was built in: on SQLite, `instance.api` called inside `sql.withTransaction` waits forever for the connection that transaction holds.
+ * - Better Auth's hooks that wait for its transaction to commit, such as `databaseHooks.*.after` and the verification email at sign-up, run when the call returns, before the caller's transaction commits: one that then rolls back has run them all the same.
+ * - MySQL runs through the same Kysely dialect Better Auth's own adapter uses, but this package's tests run SQLite and Postgres alone.
  * - It carries the caller through Better Auth's `AsyncLocalStorage`: on a runtime without one, every query runs on the context `database` was built in, outside the caller's transaction.
  * - The `SqlClient`'s name transforms do not apply: Better Auth names its own columns.
  */
@@ -214,14 +181,32 @@ export const database = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const build = yield* Effect.context<SqlClient.SqlClient>();
 
-  const type = sql.onDialectOrElse({
-    sqlite: () => "sqlite" as const,
-    pg: () => "postgres" as const,
-    mysql: () => "mysql" as const,
+  const found = sql.onDialectOrElse({
+    sqlite: () =>
+      [
+        "sqlite",
+        new SqliteAdapter(),
+        new SqliteQueryCompiler(),
+        SqliteIntrospector,
+      ] as const,
+    pg: () =>
+      [
+        "postgres",
+        new PostgresAdapter(),
+        new PostgresQueryCompiler(),
+        PostgresIntrospector,
+      ] as const,
+    mysql: () =>
+      [
+        "mysql",
+        new MysqlAdapter(),
+        new MysqlQueryCompiler(),
+        MysqlIntrospector,
+      ] as const,
     orElse: () => undefined,
   });
 
-  if (type === undefined) {
+  if (found === undefined) {
     return yield* Effect.die(
       new Error(
         `BetterAuth.database runs on SQLite, Postgres or MySQL, not on the SqlClient of driver "${sql.driver}"`
@@ -229,10 +214,14 @@ export const database = Effect.gen(function* () {
     );
   }
 
-  const db = kyselyOf(type, build);
-  const adapter = kyselyAdapter(db, { type, transaction: true });
+  const [type, adapter, compiler, Introspector] = found;
 
-  migrating.set(adapter, { db, type });
+  const dialect: Dialect = {
+    createAdapter: () => adapter,
+    createDriver: () => driver(build),
+    createQueryCompiler: () => compiler,
+    createIntrospector: (db) => new Introspector(db),
+  };
 
-  return adapter;
+  return { dialect, type, transaction: true } as const;
 });

@@ -1,4 +1,5 @@
 import { apiKey } from "@better-auth/api-key";
+import { PgliteClient } from "@effect/sql-pglite";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
@@ -80,22 +81,20 @@ export type Tested = BetterAuth.Instance & {
   readonly $context: Promise<{ readonly test: TestHelpers }>;
 };
 
-type Breaking = Effect.Effect<void, never, Scope.Scope | SqlClient.SqlClient>;
-
-const memoryBreaking: Breaking = Effect.acquireRelease(
-  Effect.sync(() => {
-    failing.database = true;
-  }),
-  () =>
+const memoryBreaking: Effect.Effect<void, never, Scope.Scope> =
+  Effect.acquireRelease(
     Effect.sync(() => {
-      failing.database = false;
-    })
-);
+      failing.database = true;
+    }),
+    () =>
+      Effect.sync(() => {
+        failing.database = false;
+      })
+  );
 
-export const app = <A extends Tested>(
+export const app = <A extends Tested, R = never>(
   name: string,
-  instance: A | Effect.Effect<A, never, SqlClient.SqlClient>,
-  sqlBreaking?: Breaking
+  instance: A | Effect.Effect<A, never, R>
 ) => {
   class Auth extends BetterAuth.Service<Auth>()(`test/${name}`, instance) {}
 
@@ -125,28 +124,54 @@ export const app = <A extends Tested>(
     Layer.provideMerge(Auth.layer)
   );
 
-  const served = CoreTesting.layer(routes).pipe(
-    Layer.provideMerge(
-      sqlBreaking === undefined
-        ? Auth.layer
-        : Layer.effectDiscard(Auth.migrate).pipe(Layer.provideMerge(Auth.layer))
-    ),
-    Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
-  );
-
-  return { Auth, Http, served, breaking: sqlBreaking ?? memoryBreaking };
+  return { Auth, Http, routes };
 };
 
-export const memoryApp = app("Memory", memory());
+const memoryServed = <A extends Tested>(name: string, instance: A) => {
+  const { Auth, Http, routes } = app(name, instance);
+
+  return {
+    Auth,
+    Http,
+    served: CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer)),
+    breaking: memoryBreaking,
+  };
+};
+
+export const memoryApp = memoryServed("Memory", memory());
 
 export const pluggedInstance = plugged();
 
-export const pluggedApp = app("Plugged", pluggedInstance);
+export const pluggedApp = memoryServed("Plugged", pluggedInstance);
 
-export const sqliteApp = app(
+const onSql = <E>(
+  name: string,
+  client: Layer.Layer<SqlClient.SqlClient, E>
+) => {
+  const { Auth, Http, routes } = app(
+    name,
+    Effect.map(BetterAuth.database, (database) =>
+      betterAuth({ ...shared, database, plugins: [testUtils()] })
+    )
+  );
+
+  return {
+    Auth,
+    Http,
+    served: CoreTesting.layer(routes).pipe(
+      Layer.provideMerge(Layer.effectDiscard(Auth.migrate)),
+      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(client)
+    ),
+    breaking: SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(
+      Effect.orDie
+    ),
+  };
+};
+
+export const sqliteApp = onSql(
   "Sqlite",
-  Effect.map(BetterAuth.database, (database) =>
-    betterAuth({ ...shared, database, plugins: [testUtils()] })
-  ),
-  SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(Effect.orDie)
+  SqliteClient.layer({ filename: ":memory:" })
 );
+
+export const postgresApp = onSql("Postgres", PgliteClient.layer());

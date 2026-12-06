@@ -17,7 +17,6 @@ import {
 
 import { Unavailable } from "../contract/Contract.js";
 import { calling } from "./caller.js";
-import { migratingOf } from "./database.js";
 
 export { database } from "./database.js";
 
@@ -59,8 +58,9 @@ export class BetterAuthError extends Data.TaggedError("BetterAuthError")<{
 }
 
 /**
- * `migrate` found tables Better Auth cannot write: `problems` holds Better Auth's own sentence for
- * each, such as a required column it never writes, and nothing was migrated.
+ * `migrate` found tables it cannot bring to Better Auth's schema: `problems` holds Better Auth's
+ * own sentence for each, such as a required column missing from a table that holds rows, or one
+ * Better Auth never writes, and nothing was migrated.
  */
 export class SchemaDrift extends Data.TaggedError("SchemaDrift")<{
   readonly problems: readonly string[];
@@ -183,9 +183,10 @@ const make = <A extends Instance>(instance: A) =>
   );
 
 const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
-  const ours = migratingOf(options.database);
-
-  if (ours === undefined && Predicate.isFunction(options.database)) {
+  if (
+    options.database === undefined ||
+    Predicate.isFunction(options.database)
+  ) {
     return yield* Effect.die(
       new Error(
         "migrate runs Better Auth's migrations over BetterAuth.database or a database Better Auth reads through Kysely, not over an adapter: run that adapter's own migrations"
@@ -194,14 +195,13 @@ const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
   }
 
   const migrations = yield* attempt(
-    async () =>
-      await getMigrations(
-        ours === undefined ? options : { ...options, database: ours }
-      )
+    async () => await getMigrations(options, { throwOnUnsafe: false })
   );
 
-  if (migrations.schemaProblems.length > 0) {
-    return yield* new SchemaDrift({ problems: migrations.schemaProblems });
+  const problems = [...migrations.schemaProblems, ...migrations.unsafeChanges];
+
+  if (problems.length > 0) {
+    return yield* new SchemaDrift({ problems });
   }
 
   yield* attempt(async () => {
@@ -229,7 +229,7 @@ export type ServiceClass<
   /**
    * Runs Better Auth's migrations, creating the tables and columns its options and plugins
    * write, as `Layer.effectDiscard(Auth.migrate)` at startup. It fails with `SchemaDrift`, and
-   * migrates nothing, when a table holds a column Better Auth cannot write.
+   * migrates nothing, when a table cannot be brought to Better Auth's schema, such as one holding rows that lacks a required column.
    *
    * **Gotchas**
    *

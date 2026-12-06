@@ -3,17 +3,20 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { sqliteApp } from "../support/app.js";
+import { postgresApp, sqliteApp } from "../support/app.js";
 
-const { Auth, served } = sqliteApp;
+const { Auth } = sqliteApp;
 
-describe("BetterAuth.database on SQLite", () => {
+describe.each([
+  ["SQLite", sqliteApp],
+  ["Postgres", postgresApp],
+])("BetterAuth.database on %s", (_name, { Auth: Served, served }) => {
   it.effect(
     "rolls a sign-up back with the application's insert in the caller's transaction",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const { api } = yield* Auth;
+        const { api } = yield* Served;
 
         yield* sql`CREATE TABLE note (id TEXT PRIMARY KEY)`;
 
@@ -35,7 +38,7 @@ describe("BetterAuth.database on SQLite", () => {
           .pipe(Effect.exit);
 
         expect(Exit.isFailure(exit)).toBe(true);
-        expect(yield* sql`SELECT id FROM user`).toStrictEqual([]);
+        expect(yield* sql`SELECT id FROM ${sql("user")}`).toStrictEqual([]);
         expect(yield* sql`SELECT id FROM note`).toStrictEqual([]);
       }).pipe(Effect.provide(served))
   );
@@ -63,12 +66,13 @@ describe("Service.migrate", () => {
   );
 
   it.effect(
-    "fails with SchemaDrift naming a required column Better Auth never writes, and migrates nothing",
+    "fails with SchemaDrift naming a column a table holding rows lacks, and one Better Auth never writes, and migrates nothing",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         yield* sql`CREATE TABLE user (id TEXT PRIMARY KEY, nickname TEXT NOT NULL)`;
+        yield* sql`INSERT INTO user (id, nickname) VALUES ('u1', 'ada')`;
 
         const drift = yield* Auth.migrate.pipe(
           Effect.provide(Auth.layer),
@@ -78,6 +82,9 @@ describe("Service.migrate", () => {
         expect(drift._tag).toBe("SchemaDrift");
         expect(drift.message).toContain(
           'Column "nickname" on table "user" is required'
+        );
+        expect(drift.message).toContain(
+          'Cannot add required column "name" to populated table "user"'
         );
         expect((yield* tables).map(({ name }) => name)).toStrictEqual(["user"]);
       }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
