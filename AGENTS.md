@@ -213,6 +213,9 @@ Recheck these on an upgrade of the dependency named.
   - A `Clock` keeps its methods on a class or in a closure, so a spread drops them.
   - The CLI's `withSubcommands` replaces earlier subcommands, and a schema's description is read from its last check.
   - The AI toolkit finds a handler by the tool's `id`, and its default on a failed approval policy runs the call.
+- Better Auth (1.7.29):
+  - An endpoint joins the request state it is called in (`hasRequestState() ? run() : runWithRequestState(new WeakMap(), run)` in `api/to-auth-endpoints.mjs`), and `@better-auth/core`'s copies share that state through a global, so `BetterAuth.ts` runs each call the package makes inside one holding the caller's Effect context, which `callback` reads; `tests/better-auth/callback.test.ts` fails if a hook stops seeing the request.
+  - `@better-auth/oauth-provider`'s resource client derives the issuer from `jwt()`'s options or `baseURL`, and reads the JWKS in process, so `accessToken` passes only the audience and `typ`; a client is linked only to the resources it registered with or `clientRegistrationDefaultResources` names, which better-auth-notes sets.
 - MCP and SEP-3415:
   - SEP-3415's error codes are provisional, pinned to its PR head `2ec39b9c49c583411b73cb460dea5f52b5c541a6`; it names the category `reason`, which `Event.CallbackFailed` calls `category`.
   - SEP-3415 keys a webhook subscription by its subscriber's principal, has a 410 abandon one delivery alone, an absent cursor be `null`, and a stream silent for twice its 30-second heartbeat be dead.

@@ -13,6 +13,8 @@ export const demoUrl = "http://localhost:3000";
 
 export const mcpResource = `${demoUrl}/mcp`;
 
+export const issuer = `${demoUrl}/api/auth`;
+
 export const demoOptions = {
   baseURL: demoUrl,
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
