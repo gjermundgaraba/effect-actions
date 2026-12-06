@@ -289,6 +289,28 @@ const lint: ReturnType<typeof config> = config({
         ],
       },
     },
+    {
+      files: ["packages/*/src/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                caseSensitive: true,
+                group: [
+                  ...anyRelativeImport,
+                  "!./*.js",
+                  "!../[a-z]*/[A-Z]*.js",
+                ],
+                message:
+                  "A relative import is ./<file>.js or another domain's public ../<domain>/<Module>.js; the core is imported by its package name.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
 });
 

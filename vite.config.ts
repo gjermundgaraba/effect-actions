@@ -25,6 +25,7 @@ export default defineConfig({
           name: "effect-actions",
         },
       },
+      "packages/*",
     ],
   },
 });

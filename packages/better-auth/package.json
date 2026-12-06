@@ -1,0 +1,63 @@
+{
+  "name": "@gjermundgaraba/effect-actions-better-auth",
+  "version": "0.42.0",
+  "private": true,
+  "description": "Protect effect-actions' surfaces with any Better Auth instance.",
+  "keywords": [
+    "authentication",
+    "better-auth",
+    "effect",
+    "effect-ts",
+    "mcp"
+  ],
+  "homepage": "https://github.com/gjermundgaraba/effect-actions/tree/main/packages/better-auth#readme",
+  "bugs": {
+    "url": "https://github.com/gjermundgaraba/effect-actions/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gjermundgaraba/effect-actions.git",
+    "directory": "packages/better-auth"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "examples"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./BetterAuth": "./src/better-auth/BetterAuth.ts",
+    "./Contract": "./src/contract/Contract.ts",
+    "./Testing": "./src/testing/Testing.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      "./BetterAuth": "./dist/BetterAuth.mjs",
+      "./Contract": "./dist/Contract.mjs",
+      "./Testing": "./dist/Testing.mjs",
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "prepublishOnly": "vp run build"
+  },
+  "devDependencies": {
+    "@better-auth/api-key": "1.7.29",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@gjermundgaraba/effect-actions": "workspace:*",
+    "better-auth": "1.7.29",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@gjermundgaraba/effect-actions": "workspace:^",
+    "better-auth": "^1.7.29",
+    "effect": "~4.2.0"
+  }
+}

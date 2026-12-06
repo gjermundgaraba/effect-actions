@@ -26,11 +26,25 @@ const examples = directoriesIn(examplesDirectory);
 
 const docsPages = markdownIn(docsDirectory);
 
+const betterAuth = "packages/better-auth";
+
+const betterAuthPages = [
+  `${betterAuth}/README.md`,
+  ...markdownIn(path.join(root, betterAuth, "docs")),
+  ...directoriesIn(path.join(root, betterAuth, "examples")).map(
+    (example) => `${betterAuth}/examples/${example}/README.md`
+  ),
+];
+
+const packageOf = (page: string) =>
+  page.startsWith(`${betterAuth}/`) ? `${betterAuth}/` : "";
+
 const pages = [
   "README.md",
   "examples/README.md",
   ...docsPages,
   ...examples.map((example) => `examples/${example}/README.md`),
+  ...betterAuthPages,
 ];
 
 const byName = (a: string, b: string) => a.localeCompare(b);
@@ -78,7 +92,7 @@ const snippets = pages.flatMap((page) =>
     (match) =>
       [
         page,
-        `examples/${captured(match, "file")}`,
+        `${packageOf(page)}examples/${captured(match, "file")}`,
         captured(match, "code"),
       ] as const
   )
@@ -312,16 +326,18 @@ describe("the documented symbols", () => {
       "gu"
     );
 
-    const unresolved = pages.flatMap((page) =>
-      [...read(page).matchAll(pointer)].flatMap((match) => {
-        const module = captured(match, "module");
-        const symbol = captured(match, "symbol");
+    const unresolved = pages
+      .filter((page) => packageOf(page) === "")
+      .flatMap((page) =>
+        [...read(page).matchAll(pointer)].flatMap((match) => {
+          const module = captured(match, "module");
+          const symbol = captured(match, "symbol");
 
-        return exported.get(module)?.has(symbol) === true
-          ? []
-          : [`${page}: ${module}.${symbol}`];
-      })
-    );
+          return exported.get(module)?.has(symbol) === true
+            ? []
+            : [`${page}: ${module}.${symbol}`];
+        })
+      );
 
     expect(unresolved).toStrictEqual([]);
   });
