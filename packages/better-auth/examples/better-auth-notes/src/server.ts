@@ -11,7 +11,8 @@ import { routes } from "./routes.js";
 const demoListen = { host: "127.0.0.1", port: 3000 };
 
 HttpRouter.serve(routes).pipe(
-  Layer.provide([Auth.layer, NoteStore.layerMemory]),
+  Layer.provide(Auth.layer),
+  Layer.provide(NoteStore.layerMemory),
   Layer.provide(NodeHttpServer.layer(createServer, demoListen)),
   Layer.launch,
   NodeRuntime.runMain()

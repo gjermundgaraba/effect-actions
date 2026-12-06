@@ -8,7 +8,7 @@
 
 ### Features
 
-- **`@gjermundgaraba/effect-actions-better-auth`**, a workspace package in `packages/better-auth`, protects every surface with any Better Auth instance: `Contract.credentials()` declares the cookie, Bearer token and API key Better Auth accepts as one descriptor's schemes, `BetterAuth.Service` serves the instance and its own routes, `BetterAuth.layer` turns its session into the application's identity, renewing the session cookie on each answer, and `Testing.signedIn` signs a test's user in through `testUtils()`. It is private until its first release.
+- **`@gjermundgaraba/effect-actions-better-auth`**, a workspace package in `packages/better-auth`, protects every surface with any Better Auth instance: `Contract.credentials()` declares the cookie, Bearer token and API key Better Auth accepts as one descriptor's schemes, `BetterAuth.Service` serves the instance and its own routes, `BetterAuth.layer` turns its session into the application's identity, renewing the session cookie on each answer, `BetterAuth.callback` writes Better Auth's hooks and callbacks as Effects that run with the request's services, a `HookRefusal` answering 403, `BetterAuth.accessToken({ resource })` signs an MCP client in with an OAuth access token the instance issued for the endpoint, and `Testing.signedIn` signs a test's user in through `testUtils()`. It is private until its first release.
 
 ### Fixes
 

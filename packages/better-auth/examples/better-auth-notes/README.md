@@ -1,6 +1,6 @@
 # better-auth-notes
 
-Notes each user keeps, signed in with Better Auth: a session cookie, a `bearer()` token or an API key, over JSON and MCP, with Better Auth's own sign-up and sign-in routes beside the actions.
+Notes each user keeps, signed in with Better Auth: a session cookie, a `bearer()` token or an API key over JSON, an OAuth access token over MCP, with Better Auth's own sign-up and sign-in routes beside the actions. A new user's first note is written by a Better Auth hook, as an Effect.
 
 ## Run it
 
@@ -17,15 +17,17 @@ vp test packages/better-auth/examples/better-auth-notes
 src/
 ├── identity/
 │   ├── Identity.ts    the contract: the user, the descriptor clients declare, whoAmI
-│   ├── auth.ts        the Better Auth instance, as a service
+│   ├── auth.ts        the Better Auth instance, as a service, and its hook
 │   ├── verifier.ts    the served descriptor and its provider
+│   ├── mcp.ts         the MCP endpoint's provider, from OAuth access tokens, and its discovery
 │   └── handlers.ts    whoAmI
 ├── notes/             the notes: contract, store, handlers
 ├── Api.ts             the HTTP binding of a descriptor
 ├── routes.ts          the actions over JSON and MCP, and Better Auth's routes
 └── server.ts          entrypoint
-test/routes.test.ts    a signed-in user over HTTP and MCP
+test/routes.test.ts    a signed-in user's cookie and token over HTTP
+test/mcp.test.ts       a signed-in user's access token over MCP, and discovery
 test/server.test.ts    sign-up through Better Auth's route, on a listening port
 ```
 
-`demoAuth` is a demo: its secret is written in the file, its database is in memory, and it runs `testUtils()`, which `Testing.signedIn` needs: the plugin serves no route, but gives server code a way to mint any user's session. A deployment reads the secret from configuration and gives Better Auth a real database.
+`demoAuth` is a demo: its secret is written in the file, its database is in memory, and it runs `testUtils()`, which `Testing.signedIn` needs: the plugin serves no route, but gives server code a way to mint any user's session. A deployment reads the secret from configuration and gives Better Auth a real database. The example serves no `loginPage` or `consentPage`, which an MCP client's sign-in sends its user to, and registers no client itself: a deployment serves both pages and enables oauth-provider's client registration for the MCP clients it accepts.

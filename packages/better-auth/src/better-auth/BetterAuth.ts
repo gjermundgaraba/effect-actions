@@ -1,9 +1,24 @@
+import {
+  defineRequestState,
+  hasRequestState,
+  runWithRequestState,
+} from "@better-auth/core/context";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
-import type { BetterAuthOptions } from "better-auth";
-import { isAPIError } from "better-auth/api";
+import type { BetterAuthOptions, JWTPayload } from "better-auth";
+import { APIError, isAPIError } from "better-auth/api";
 import { getCookies } from "better-auth/cookies";
-import { Context, Data, Effect, Layer } from "effect";
+import {
+  Cause,
+  Context,
+  Data,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+} from "effect";
 import type { Scope } from "effect";
 import type { HttpServerError } from "effect/http";
 import {
@@ -23,7 +38,7 @@ export interface Instance {
     readonly [endpoint: string]: (context: never) => Promise<unknown>;
   };
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<object>;
+  readonly $context: Promise<{ readonly baseURL: string }>;
   readonly $Infer: { readonly Session: unknown };
 }
 
@@ -66,11 +81,24 @@ const reasonOf = (cause: unknown): Reason => {
   return { _tag: "Unavailable", cause };
 };
 
+const callerContext = defineRequestState(() => Context.empty());
+
+const withCaller = async <A>(
+  context: Context.Context<never>,
+  call: () => Promise<A>
+) =>
+  await runWithRequestState(new WeakMap([[callerContext.ref, context]]), call);
+
+const called = <A, E>(call: () => Promise<A>, failure: (cause: unknown) => E) =>
+  Effect.contextWith((context: Context.Context<never>) =>
+    Effect.tryPromise({
+      try: async () => await withCaller(context, call),
+      catch: failure,
+    })
+  );
+
 const attempt = <A>(call: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: call,
-    catch: (cause) => new BetterAuthError({ reason: reasonOf(cause) }),
-  });
+  called(call, (cause) => new BetterAuthError({ reason: reasonOf(cause) }));
 
 type Called<F> = F extends (...args: infer P) => Promise<infer R>
   ? {
@@ -218,7 +246,16 @@ export const Service =
               ""
             );
 
-            const handle = HttpEffect.fromWebHandler(auth.handler);
+            const handle = Effect.contextWith(
+              (context: Context.Context<never>) =>
+                HttpEffect.fromWebHandler(
+                  async (request) =>
+                    await withCaller(
+                      context,
+                      async () => await auth.handler(request)
+                    )
+                )
+            );
 
             return HttpRouter.use((router) =>
               Effect.forEach(
@@ -232,6 +269,82 @@ export const Service =
     });
   };
 
+/**
+ * A callback's refusal, which Better Auth answers 403 with this `code` and `message`, such as a
+ * `databaseHooks.user.create.before` refusing a sign-up, which then saves no user.
+ */
+export class HookRefusal extends Data.TaggedError("HookRefusal")<{
+  readonly code: string;
+  readonly message: string;
+}> {}
+
+/** What `callback` yields: turns a function returning an Effect into the one returning a Promise that Better Auth calls. */
+export type Run<R> = <Args extends readonly unknown[], A>(
+  callback: (...args: Args) => Effect.Effect<A, HookRefusal, R>
+) => (...args: Args) => Promise<A>;
+
+/**
+ * Yields `run`, which writes a Better Auth callback, such as a database hook, an email sender or a
+ * plugin's callback, as an Effect needing `R`: yield it in the Effect `Service` builds the instance
+ * with. The Effect runs with the services the instance was built with, overlaid with the caller's
+ * own when Better Auth calls it during a call `Service`'s `api`, `routes` or `layer` makes, such as
+ * the request's.
+ *
+ * **Gotchas**
+ *
+ * - It fails only with `HookRefusal`, a 403 to the caller: an Effect that dies is logged and reported to the `ErrorReporter`s it runs with, and Better Auth fails the call as it fails it for any thrown error, such as sign-up's 422 `FAILED_TO_CREATE_USER`.
+ * - It runs in the layer's scope, not the request's: one Better Auth does not await, under `advanced.backgroundTasks`, outlives the request and is interrupted when the layer ends.
+ * - A call to `instance.api` itself, rather than `Service`'s `api`, carries no caller: its callbacks get the build's services alone.
+ */
+export const callback = <R = never>(): Effect.Effect<
+  Run<R>,
+  never,
+  R | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const built = yield* Effect.context<R>();
+    const scope = yield* Effect.scope;
+
+    return <Args extends readonly unknown[], A>(
+      run: (...args: Args) => Effect.Effect<A, HookRefusal, R>
+    ) =>
+      async (...args: Args) => {
+        const caller = (await hasRequestState())
+          ? await callerContext.get()
+          : Context.empty();
+
+        const exit = await Effect.runPromiseExitWith(
+          Context.merge(built, caller)
+        )(
+          run(...args).pipe(
+            Effect.tapCause((cause) =>
+              Cause.hasDies(cause)
+                ? Effect.andThen(
+                    Effect.logError(cause),
+                    ErrorReporter.report(cause)
+                  )
+                : Effect.void
+            ),
+            Effect.forkIn(scope),
+            Effect.flatMap(Fiber.join)
+          )
+        );
+
+        if (Exit.isSuccess(exit)) {
+          return exit.value;
+        }
+
+        const refusal = Cause.findErrorOption(exit.cause);
+
+        throw Option.isSome(refusal)
+          ? new APIError("FORBIDDEN", {
+              code: refusal.value.code,
+              message: refusal.value.message,
+            })
+          : Cause.squash(exit.cause);
+      };
+  });
+
 /** What `lookup` resolves: the session, or `null`, and the headers to answer with, such as a renewed cookie. */
 export interface Lookup<L> {
   readonly headers?: Headers | undefined;
@@ -241,12 +354,45 @@ export interface Lookup<L> {
 /** What `layer` takes besides the descriptor, the service and the identity rule. */
 export interface LayerOptions<A extends Instance, L> {
   /**
-   * How a request's headers become a session, replacing `getSession({ headers, returnHeaders: true })`:
-   * a `null` response, or an `APIError` below 500, refuses the caller; any other failure is
-   * `Contract.Unavailable`.
+   * How a request becomes what `identity` takes, replacing `getSession({ headers, returnHeaders: true })`,
+   * such as `accessToken`: a `null` response, or an `APIError` below 500, refuses the caller; any
+   * other failure is `Contract.Unavailable`.
    */
-  readonly lookup?: (auth: A, headers: Headers) => Promise<Lookup<L>>;
+  readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
 }
+
+/** What `accessToken` takes. */
+export interface AccessTokenOptions {
+  /** The resource the token must be issued for, its `aud`: the endpoint's public URL, the one `protectedResource` publishes. */
+  readonly resource: string;
+}
+
+/**
+ * A `lookup` for OAuth access tokens the instance issued for `resource`, through `jwt()` with
+ * `@better-auth/oauth-provider` or `@better-auth/mcp`, in place of a session: `identity` takes the
+ * token's claims, `sub` its user. Better Auth's resource client verifies the token, with the
+ * issuer and keys it reads from the instance, its type `at+jwt` and its audience `resource`; a
+ * DPoP-bound token needs its proof.
+ *
+ * **Gotchas**
+ *
+ * - It needs `@better-auth/oauth-provider` installed, which `@better-auth/mcp` depends on: without it, every call is `Contract.Unavailable`.
+ * - A session cookie, a session token or an API key is refused: serve the endpoint signing in with OAuth, such as an MCP endpoint, with a descriptor of its own.
+ */
+export const accessToken =
+  ({ resource }: AccessTokenOptions) =>
+  async (auth: Instance, request: Request): Promise<Lookup<JWTPayload>> => {
+    const { oauthProviderResourceClient } =
+      await import("@better-auth/oauth-provider/resource-client");
+
+    return {
+      response: await oauthProviderResourceClient(auth)
+        .getActions()
+        .verifyAccessTokenRequest(request, {
+          verifyOptions: { audience: resource, typ: "at+jwt" },
+        }),
+    };
+  };
 
 type Published<
   Name extends string,
@@ -272,11 +418,11 @@ type GetSession = (context: {
   readonly returnHeaders: true;
 }) => Promise<Lookup<never>>;
 
-const defaultLookup = async (auth: Instance, headers: Headers) => {
+const defaultLookup = async (auth: Instance, request: Request) => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const getSession = auth.api["getSession"] as GetSession;
 
-  return await getSession({ headers, returnHeaders: true });
+  return await getSession({ headers: request.headers, returnHeaders: true });
 };
 
 const forward = (headers: Headers | undefined) => {
@@ -359,14 +505,17 @@ export const layer = <
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
-          const found = yield* Effect.tryPromise({
-            try: async () =>
-              await lookup(instance, new Headers(request.headers)),
-            catch: (cause) =>
+          const web = yield* HttpServerRequest.toWeb(request).pipe(
+            Effect.mapError(() => new Action.Unauthenticated())
+          );
+
+          const found = yield* called(
+            async () => await lookup(instance, web),
+            (cause) =>
               isAPIError(cause) && cause.statusCode < 500
                 ? new Action.Unauthenticated()
-                : new Unavailable(),
-          });
+                : new Unavailable()
+          );
 
           yield* forward(found.headers);
 

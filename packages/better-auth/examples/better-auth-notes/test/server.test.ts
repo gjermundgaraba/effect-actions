@@ -16,7 +16,8 @@ const listening = HttpRouter.serve(routes, {
   Layer.provideMerge(
     NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })
   ),
-  Layer.provide([Auth.layer, NoteStore.layerMemory])
+  Layer.provide(Auth.layer),
+  Layer.provide(NoteStore.layerMemory)
 );
 
 describe("the notes, on a listening port", () => {

@@ -21,6 +21,16 @@ export const loginFor = (cookie?: string) =>
 
 export const Login = loginFor();
 
+export const McpLogin = Authentication.make(
+  "better-auth-notes.McpLogin",
+  CurrentUser,
+  {
+    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    error: Contract.Unavailable,
+    principal: (user) => user.id,
+  }
+);
+
 export const WhoAmI = Action.make("whoAmI", {
   description: "Show who the session belongs to.",
   success: { id: Schema.String, email: Schema.String },

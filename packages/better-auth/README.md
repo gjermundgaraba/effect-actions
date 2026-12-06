@@ -1,6 +1,6 @@
 # effect-actions-better-auth
 
-`@gjermundgaraba/effect-actions-better-auth` protects [effect-actions](https://github.com/gjermundgaraba/effect-actions)' surfaces, `ActionHttp`, `ActionMcp`, `ActionRpc` and `protect`, with any Better Auth instance: the application writes one rule, how a Better Auth session becomes its identity, and Better Auth's plugins decide which credential, a session cookie, a `bearer()` token or an API key, signs the caller in. It is not yet published: its first release follows its database adapter and its callbacks.
+`@gjermundgaraba/effect-actions-better-auth` protects [effect-actions](https://github.com/gjermundgaraba/effect-actions)' surfaces, `ActionHttp`, `ActionMcp`, `ActionRpc` and `protect`, with any Better Auth instance: the application writes one rule, how a Better Auth session becomes its identity, and Better Auth's plugins decide which credential, a session cookie, a `bearer()` token or an API key, signs the caller in. It is not yet published: its first release follows its database adapter.
 
 ```sh
 pnpm add @gjermundgaraba/effect-actions @gjermundgaraba/effect-actions-better-auth better-auth effect@~4.2.0
