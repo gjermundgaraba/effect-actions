@@ -10,7 +10,7 @@ The project's own issues are in the Linear project "effect-actions" in the gg te
 ## Filing
 
 - File an issue only for work that itself changes something, such as code, docs or settings. A review, research, investigation or plan gets no issue of its own; each change it leads to gets one. A small fix, such as one sentence in AGENTS.md, needs a PR but no issue.
-- Write the scope, what it depends on and "Done when", and no history.
+- Write the problem it solves, briefly, the scope, what it depends on and "Done when", and no history.
 - A ticket planned as several smaller ones gets them as sub-issues of one ordinary parent issue, not a project of its own. The parent stays open until they are done.
 - Follow-up work found during or after a ticket is never a sub-issue. File it as its own issue, related to the ticket it came from, so an issue marked Done never has open sub-issues.
 - When you file or update an issue, add or update its links: blocked by and blocking for work that has to land first, and related for an issue whose code or scope this one changes or is changed by. The links record the order, and "Depends on" says why. The coordinator starts tickets by these links.

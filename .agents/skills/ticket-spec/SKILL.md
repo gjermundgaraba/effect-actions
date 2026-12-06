@@ -13,7 +13,15 @@ When users will see the change, take a screenshot of each state it changes befor
 
 1. Load the `architecture` skill so the design stays clean, layered, and modular.
 2. For a feature, first look for an existing path it is a variant of, such as the same kind of setting for another owner, and design the feature as an extension of the one you find. For a bug, find the root cause as the `architecture` skill says, then spec the change.
-3. Choose the design by the principles in `.agents/principles.md`. For principle 2, check the design against the open issues in the tracker and say which ones each choice was checked against.
-4. Write the spec as a document attached to the ticket's issue in the tracker, not as a comment, and add a comment on the issue that links it.
+3. Choose the design by the principles in `.agents/principles.md`. For principle 2, check the design against the open issues in the tracker.
+4. Write the spec as "What a spec holds" says, as a document attached to the ticket's issue in the tracker, not as a comment, and add a comment on the issue that links it.
 5. Start a subagent that loads the `spec-review` skill and reviews the spec. Brief it as `.agents/handoff.md`'s "A spec review brief" says: the issue, the spec and the requester's words.
 6. Handle its findings with the `review-findings` skill, update the spec, and report it and its decisions to whatever started you. Then get a person's review of it as the `asking-the-owner` skill's "Reviews by a person" says, and build with their changes.
+
+## What a spec holds
+
+A spec is for a person who hasn't seen the code, in this order. Like the pull request in `landing-a-change`, it opens with Why and How.
+
+- **Why:** the problem it solves, in a few lines, with a link to the issue, which holds it too. For a bug, the root cause.
+- **How:** the design in its own terms, in short sections a person can read one at a time. Show a change to the architecture, such as a new part, a flow between parts or a new state, in a diagram written as text the tracker renders, such as a Mermaid block, so a person can edit it. Add an example where it says more than prose, such as a message, or an input before and after.
+- **Choices:** each choice the design makes, the alternative it ruled out, and the open issues it was checked against.
