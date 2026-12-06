@@ -23,10 +23,6 @@ export type Schemes = Security | { readonly [scheme: string]: Security };
 
 export type Credential = HttpApiSecurity.HttpApiSecurity.Type<Security>;
 
-/**
- * What a descriptor's verifier receives: the credential its one scheme decodes, or, for a record
- * of schemes, the chosen one's name and credential.
- */
 export type Presented<S extends Schemes> = [S] extends [Security]
   ? HttpApiSecurity.HttpApiSecurity.Type<S>
   : {
