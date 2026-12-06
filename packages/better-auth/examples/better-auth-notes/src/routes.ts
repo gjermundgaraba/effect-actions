@@ -5,6 +5,8 @@ import { Layer } from "effect";
 import { httpOf } from "./Api.js";
 import { Auth } from "./identity/auth.js";
 import { identity } from "./identity/handlers.js";
+import { McpLogin } from "./identity/Identity.js";
+import { authenticateMcp, authorizationServer } from "./identity/mcp.js";
 import { authenticate, ServedLogin } from "./identity/verifier.js";
 import { notes } from "./notes/handlers.js";
 
@@ -15,7 +17,8 @@ export const routes = Layer.mergeAll(
   ActionMcp.layerHttp(implementations, {
     name: "better-auth-notes",
     version: "1.0.0",
-    authentication: ServedLogin,
+    authentication: McpLogin,
   }),
-  Auth.routes()
-).pipe(Layer.provide(authenticate));
+  Auth.routes(),
+  authorizationServer
+).pipe(Layer.provide([authenticate, authenticateMcp]));

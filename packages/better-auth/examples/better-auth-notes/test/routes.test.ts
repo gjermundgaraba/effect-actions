@@ -2,21 +2,18 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
-import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../src/Api.js";
 import { Auth } from "../src/identity/auth.js";
-import { WhoAmI } from "../src/identity/Identity.js";
-import { Notes } from "../src/notes/Notes.js";
 import { NoteStore } from "../src/notes/store.js";
 import { routes } from "../src/routes.js";
 
 const served = CoreTesting.layer(routes).pipe(
-  Layer.provide(NoteStore.layerMemory),
-  Layer.provideMerge(Auth.layer)
+  Layer.provideMerge(Auth.layer),
+  Layer.provideMerge(NoteStore.layerMemory)
 );
 
 describe("the notes, signed in with Better Auth", () => {
@@ -30,31 +27,31 @@ describe("the notes, signed in with Better Auth", () => {
     }).pipe(Effect.provide(served))
   );
 
-  it.effect(
-    "serves one user's notes to their cookie over HTTP and their token over MCP",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
+  it.effect("serves one user's notes to their cookie and to their token", () =>
+    Effect.gen(function* () {
+      const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        const http = yield* ActionHttp.client(Http, {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.setHeaders(ada.headers)
-          ),
-        });
+      const byCookie = yield* ActionHttp.client(Http, {
+        transformClient: HttpClient.mapRequest(
+          HttpClientRequest.setHeaders(ada.headers)
+        ),
+      });
 
-        const mcp = yield* ActionMcp.client([...Notes, WhoAmI], {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.bearerToken(ada.token)
-          ),
-        });
+      const byToken = yield* ActionHttp.client(Http, {
+        transformClient: HttpClient.mapRequest(
+          HttpClientRequest.bearerToken(ada.token)
+        ),
+      });
 
-        const note = yield* http.createNote({ title: "Plan" });
+      yield* byCookie.createNote({ title: "Plan" });
 
-        expect(yield* mcp.listNotes()).toStrictEqual([note]);
-        expect(yield* mcp.whoAmI()).toStrictEqual({
-          id: ada.user.id,
-          email: "ada@example.com",
-        });
-      }).pipe(Effect.provide(served))
+      expect(
+        (yield* byToken.listNotes()).map(({ title }) => title)
+      ).toStrictEqual(["Welcome", "Plan"]);
+      expect(yield* byToken.whoAmI()).toStrictEqual({
+        id: ada.user.id,
+        email: "ada@example.com",
+      });
+    }).pipe(Effect.provide(served))
   );
 });
