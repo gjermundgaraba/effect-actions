@@ -34,7 +34,7 @@ release. Add a tool name to select part of the graph. For example, run
 
 You maintain this repository for the long term, and its design is up to you. Where these files say "the owner", they mean Gjermund Garaba, the person whose calls "Questions for the owner" lists.
 
-`@gjermundgaraba/effect-actions`, one package at the repository's root.
+`@gjermundgaraba/effect-actions` at the root, and `@gjermundgaraba/effect-actions-better-auth` in `packages/better-auth`, a pnpm workspace package under the same rules: it imports the core by its package name, its tests run as the root `vp test`'s second project, and its pages and example are its own, in `packages/better-auth/docs/` and `packages/better-auth/examples/`.
 
 In docs, skills, this file and issue text, write only what the code can't show, such as a decision, a constraint or its reason: a copy drifts from the code and the next agent trusts the copy.
 
@@ -133,7 +133,7 @@ The readers are coding agents, and they read two ways. Each fact has one home, c
 
 - To release: bump the version in `package.json`, commit, tag `v<version>` and push the tag. `.github/workflows/npm.yml` publishes it, skipping a version npm already has. Dispatching it skips the tag check and the publish, and builds and runs `vp pm publish --dry-run` instead.
 - `@gjermundgaraba/effect-actions-cloudflare` left this repository after 0.38.0; its code, tests and the Cloudflare and workerd facts it relied on are at tag `v0.38.0` (`packages/cloudflare`, and this file's "Cloudflare and workerd" and "Vitest and `@cloudflare/vitest-plugin`" sections). durable-clanker's `apps/agent/src/runtime` carries its socket host on, and is what uses `Stored.ChangeListener`, `Stored.changeSignal` and `ActionRpc`'s poll exports.
-- After adding, renaming or removing public modules, run `vp run build` and include the generated `package.json` exports in the change. The build keeps each module its own file (`unbundle`): bundled declarations emit a dangling `__exportAll` export.
+- After adding, renaming or removing public modules, run `vp run -r build` and include each package's generated `package.json` exports in the change. The build keeps each module its own file (`unbundle`): bundled declarations emit a dangling `__exportAll` export.
 - `package.json`'s `engines` is the floor stated to consumers. CI builds and tests on `.node-version`, inside that range; raising the floor is a breaking change.
 - Upgrade Effect development packages together, in the catalog of `pnpm-workspace.yaml`, and rerun full validation. `pnpm-workspace.yaml` exempts the Effect, Vite+ toolchain and our own scopes' package families from the package manager's release-age check so their releases land the day they publish; respect the check for every other package. Raise the `~` peer's floor only when the library needs a later patch's API or fix, and record that raise as breaking.
 

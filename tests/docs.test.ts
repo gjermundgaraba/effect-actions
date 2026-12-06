@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "@effect/vitest";
 
 import manifest from "../package.json" with { type: "json" };
+import betterAuthManifest from "../packages/better-auth/package.json" with { type: "json" };
 import { docsDirectory, examplesDirectory } from "../scripts/skill.ts";
 import { captured } from "./support/captured.js";
 
@@ -26,11 +27,25 @@ const examples = directoriesIn(examplesDirectory);
 
 const docsPages = markdownIn(docsDirectory);
 
+const betterAuth = "packages/better-auth";
+
+const betterAuthPages = [
+  `${betterAuth}/README.md`,
+  ...markdownIn(path.join(root, betterAuth, "docs")),
+  ...directoriesIn(path.join(root, betterAuth, "examples")).map(
+    (example) => `${betterAuth}/examples/${example}/README.md`
+  ),
+];
+
+const packageOf = (page: string) =>
+  page.startsWith(`${betterAuth}/`) ? `${betterAuth}/` : "";
+
 const pages = [
   "README.md",
   "examples/README.md",
   ...docsPages,
   ...examples.map((example) => `examples/${example}/README.md`),
+  ...betterAuthPages,
 ];
 
 const byName = (a: string, b: string) => a.localeCompare(b);
@@ -78,7 +93,7 @@ const snippets = pages.flatMap((page) =>
     (match) =>
       [
         page,
-        `examples/${captured(match, "file")}`,
+        `${packageOf(page)}examples/${captured(match, "file")}`,
         captured(match, "code"),
       ] as const
   )
@@ -254,8 +269,8 @@ describe("the documentation", () => {
   });
 });
 
-const exportsOf = (paths: readonly string[]) => {
-  const sources = readdirSync(path.join(root, "src"), {
+const exportsOf = (pkg: string, paths: readonly string[]) => {
+  const sources = readdirSync(path.join(root, pkg, "src"), {
     recursive: true,
     encoding: "utf-8",
   });
@@ -272,7 +287,7 @@ const exportsOf = (paths: readonly string[]) => {
       throw new Error(`No public module file for ${module}`);
     }
 
-    const source = read(`src/${file}`);
+    const source = read(`${pkg}src/${file}`);
 
     const declared = Array.from(
       source.matchAll(
@@ -305,23 +320,38 @@ const exportsOf = (paths: readonly string[]) => {
 
 describe("the documented symbols", () => {
   it("names, in the pages and READMEs, only symbols the public modules export", () => {
-    const exported = new Map(exportsOf(Object.keys(manifest.exports)));
+    const core = exportsOf("", Object.keys(manifest.exports));
 
-    const pointer = new RegExp(
-      `\\x60(?<module>${[...exported.keys()].join("|")})\\.(?<symbol>\\w+)`,
-      "gu"
-    );
+    const exportedFor = (page: string) =>
+      new Map(
+        packageOf(page) === ""
+          ? core
+          : [
+              ...core,
+              ...exportsOf(
+                `${betterAuth}/`,
+                Object.keys(betterAuthManifest.exports)
+              ),
+            ]
+      );
 
-    const unresolved = pages.flatMap((page) =>
-      [...read(page).matchAll(pointer)].flatMap((match) => {
+    const unresolved = pages.flatMap((page) => {
+      const exported = exportedFor(page);
+
+      const pointer = new RegExp(
+        `\\x60(?<module>${[...exported.keys()].join("|")})\\.(?<symbol>\\w+)`,
+        "gu"
+      );
+
+      return [...read(page).matchAll(pointer)].flatMap((match) => {
         const module = captured(match, "module");
         const symbol = captured(match, "symbol");
 
         return exported.get(module)?.has(symbol) === true
           ? []
           : [`${page}: ${module}.${symbol}`];
-      })
-    );
+      });
+    });
 
     expect(unresolved).toStrictEqual([]);
   });

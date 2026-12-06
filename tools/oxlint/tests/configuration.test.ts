@@ -98,6 +98,20 @@ const cases = [
       "src/http/spelled.ts: eslint(no-restricted-imports)",
     ],
   },
+  {
+    name: "reports a workspace package's relative import into the core's source",
+    files: {
+      "src/contract/Action.ts":
+        "/** A contract. */\nexport const contract = 1;\n",
+      "packages/auth/src/contract/Contract.ts":
+        "/** A contract. */\nexport const contract = 1;\n",
+      "packages/auth/src/auth/allowed.ts":
+        'export { contract } from "../contract/Contract.js";\n',
+      "packages/auth/src/auth/core.ts":
+        'export { contract } from "../../../../src/contract/Action.js";\n',
+    },
+    findings: ["packages/auth/src/auth/core.ts: eslint(no-restricted-imports)"],
+  },
 ] as const;
 
 let reported: ReadonlyArray<{
