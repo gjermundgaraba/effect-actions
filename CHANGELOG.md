@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Breaking changes
+
+**One descriptor takes several schemes.** `Authentication.Options.security` also takes a non-empty record of named native schemes, such as `{ session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }), token: HttpApiSecurity.bearer }`, and the verifier of such a descriptor receives `{ scheme, credential }`, the chosen scheme's name and credential; a descriptor of one scheme keeps receiving its plain credential. The first scheme in declaration order whose credential a request presents is the one verified, on every surface alike, and its refusal is final: no other scheme is tried. None presented is refused as before, with Bearer's challenge where Bearer is among the schemes, which names `invalid_token` only when Bearer was the scheme chosen. OpenAPI documents the schemes as alternatives keyed `<name>.<scheme>`, every scheme's API key is redacted from spans, and `ActionRpc.make` refuses a record holding an API key in the query. This reverses the recorded constraint "one scheme per descriptor, with no fallback", under which a host accepting two credentials for one identity declared two descriptors and served them on two bindings or endpoints; `Authentication.make` no longer throws on a record. Migrate: merge the descriptors of one identity into one whose `security` names each scheme, give it one `Authentication.layer` whose verifier switches on `scheme`, and name it in every binding, endpoint and `protect` that named either; a route that took one credential now also takes the others, and challenges as the record does.
+
 ### Fixes
 
 - An event implementation typed `Event.AnyImplementation` counts as serving whatever event types are listed, as one typed `Action.AnyImplementation` serves every listed action, since the erased type cannot say which it holds. `Action.client` given one beside an `actions` list naming an event type now has `watch`, where it had none, and a surface given one owes `unknown`.

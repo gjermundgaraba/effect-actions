@@ -32,11 +32,10 @@ const principal = (member: Member) =>
 export const Login = Authentication.make("tracker.Login", CurrentMember, {
   error: IssuerUnavailable,
   principal,
-});
-
-export const Session = Authentication.make("tracker.Session", CurrentMember, {
-  principal,
-  security: HttpApiSecurity.apiKey({ in: "cookie", key: "tracker_session" }),
+  security: {
+    token: HttpApiSecurity.bearer,
+    session: HttpApiSecurity.apiKey({ in: "cookie", key: "tracker_session" }),
+  },
 });
 
 export class QuotaExceeded extends Schema.TaggedError<

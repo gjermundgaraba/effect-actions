@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import type { Context } from "effect";
 import type { HttpRouter, HttpServerResponse } from "effect/http";
 import type { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
@@ -19,7 +19,49 @@ import type {
 
 export type Security = HttpApiSecurity.HttpApiSecurity;
 
+export type Schemes = Security | { readonly [scheme: string]: Security };
+
 export type Credential = HttpApiSecurity.HttpApiSecurity.Type<Security>;
+
+/**
+ * What a descriptor's verifier receives: the credential its one scheme decodes, or, for a record
+ * of schemes, the chosen one's name and credential.
+ */
+export type Presented<S extends Schemes> = [S] extends [Security]
+  ? HttpApiSecurity.HttpApiSecurity.Type<S>
+  : {
+      readonly [K in keyof S & string]: {
+        readonly scheme: K;
+        readonly credential: HttpApiSecurity.HttpApiSecurity.Type<
+          S[K] & Security
+        >;
+      };
+    }[keyof S & string];
+
+export interface Scheme {
+  readonly key: string;
+  readonly name: string | undefined;
+  readonly security: Security;
+}
+
+export const isScheme = (security: Schemes): security is Security =>
+  Predicate.isTagged(security, "Http") ||
+  Predicate.isTagged(security, "ApiKey") ||
+  Predicate.isTagged(security, "Basic");
+
+export const schemesOf = (
+  authentication: Pick<Any, "name" | "security">
+): readonly Scheme[] => {
+  const { name, security } = authentication;
+
+  return isScheme(security)
+    ? [{ key: name, name: undefined, security }]
+    : Object.entries(security).map(([scheme, entry]) => ({
+        key: `${name}.${scheme}`,
+        name: scheme,
+        security: entry,
+      }));
+};
 
 /** The provider of a descriptor's verifier: a type of its own, apart from the actor. */
 export interface Provider<I, Name extends string = string> {
@@ -46,18 +88,8 @@ type Response = Effect.Effect<
 
 export interface Runtime {
   readonly descriptor: unknown;
-  readonly authenticate: (
-    credential: Credential
-  ) => Effect.Effect<unknown, unknown, unknown>;
-  readonly middleware: Readonly<
-    Record<
-      string,
-      (
-        route: Response,
-        options: { readonly credential: Credential }
-      ) => Response
-    >
-  >;
+  readonly authenticate: Effect.Effect<unknown, unknown, unknown>;
+  readonly middleware: Readonly<Record<string, (route: Response) => Response>>;
   readonly stepUp: HttpApiMiddleware.HttpApiMiddleware<never, never, never>;
   readonly http: <E, R>(
     route: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
@@ -86,7 +118,7 @@ export type VerifierFailure = Action.Errors[number]["Type"];
 export interface Descriptor<
   I,
   A,
-  S extends Security,
+  S extends Schemes,
   Name extends string = string,
   E extends Action.Errors = readonly [],
 > {
@@ -108,7 +140,7 @@ export interface Descriptor<
  * Any descriptor `make` returns, named so a package emitting declarations can export one, and a
  * binding name one.
  */
-export type Any = Descriptor<unknown, unknown, Security, string, Action.Errors>;
+export type Any = Descriptor<unknown, unknown, Schemes, string, Action.Errors>;
 
 export type Identity<A extends Pick<Action.Any, "caller">> = [A] extends [never]
   ? never
@@ -129,14 +161,14 @@ export type Required<A extends Pick<Action.Any, "caller">> = [
       readonly authentication: Descriptor<
         Covered<Protected<A>>,
         unknown,
-        Security,
+        Schemes,
         string,
         Action.Errors
       >;
     };
 
 export type ProviderOf<D> =
-  D extends Descriptor<infer I, unknown, Security, infer Name, Action.Errors>
+  D extends Descriptor<infer I, unknown, Schemes, infer Name, Action.Errors>
     ? Provider<I, Name>
     : never;
 
@@ -165,7 +197,7 @@ export type Matching<A extends Pick<Action.Any, "caller">, D> =
             D extends Descriptor<
               infer I,
               unknown,
-              Security,
+              Schemes,
               string,
               Action.Errors
             >
@@ -231,7 +263,7 @@ export type ServedProvider<
   : ProviderOf<D>;
 
 export const providerOf = <I, Name extends string>(
-  auth: Descriptor<I, unknown, Security, Name, Action.Errors>
+  auth: Descriptor<I, unknown, Schemes, Name, Action.Errors>
 ): Effect.Effect<Runtime, never, Provider<I, Name>> =>
   Effect.filterOrElse(
     Effect.service(auth["~provider"]),

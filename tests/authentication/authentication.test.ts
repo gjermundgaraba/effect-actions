@@ -181,8 +181,13 @@ describe("Authentication.make", () => {
     ).toThrow(/has no principal/u);
   });
 
-  it("refuses a security that is no native scheme, such as the record of schemes it once took", () => {
-    for (const security of [{}, { bearer: HttpApiSecurity.bearer }, "Bearer"]) {
+  it("refuses a security that is no native scheme, nor a non-empty record of them", () => {
+    for (const security of [
+      {},
+      { bearer: "Bearer" },
+      { bearer: HttpApiSecurity.bearer, other: {} },
+      "Bearer",
+    ]) {
       expect(() =>
         Authentication.make("test.Refused", Identity, {
           principal: (identity) => identity.id,
@@ -190,9 +195,20 @@ describe("Authentication.make", () => {
           security,
         })
       ).toThrow(
-        "Authentication takes one native HttpApiSecurity scheme as `security`: omit it for Bearer, or give one scheme, such as `HttpApiSecurity.basic`, never a record of them"
+        "Authentication takes a native HttpApiSecurity scheme as `security`, or a non-empty record of them: omit it for Bearer, or give schemes such as `HttpApiSecurity.basic`"
       );
     }
+  });
+
+  it("refuses a scheme name that makes no OpenAPI component key", () => {
+    expect(() =>
+      Authentication.make("test.Keys", Identity, {
+        principal: (identity) => identity.id,
+        security: { "api key": HttpApiSecurity.bearer },
+      })
+    ).toThrow(
+      'Invalid scheme name: "test.Keys.api key", not an OpenAPI key: use only letters, digits, "_", "." and "-"'
+    );
   });
 });
 
@@ -1468,6 +1484,160 @@ describe("a scheme other than Bearer", () => {
     ).toThrow(
       "A protected resource is published only for a Bearer scheme: drop `protectedResource`, or authenticate with a Bearer descriptor"
     );
+  });
+});
+
+describe("a record of schemes", () => {
+  const Either = Authentication.make("test.Either", Identity, {
+    principal: (identity) => identity.id,
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      token: HttpApiSecurity.bearer,
+    },
+  });
+
+  const deployment = (verified: string[]) =>
+    serve(
+      Layer.mergeAll(
+        ActionHttp.layer(
+          ActionHttp.make([Identify], { authentication: Either }),
+          identify
+        ),
+        ActionMcp.layerHttp(identify, {
+          name: "test",
+          version: "0",
+          authentication: Either,
+        }),
+        HttpRouter.add(
+          "POST",
+          "/own",
+          Effect.map(Identity, ({ id }) => HttpServerResponse.jsonUnsafe(id))
+        ).pipe(Layer.provide(Authentication.protect(Either).layer))
+      ).pipe(
+        Layer.provide(
+          Authentication.layer(Either, ({ scheme, credential }) => {
+            verified.push(`${scheme}:${Redacted.value(credential)}`);
+
+            return Redacted.value(credential) === "denied"
+              ? Effect.fail(new Action.Unauthenticated())
+              : Effect.succeed({
+                  id: `${scheme}:${Redacted.value(credential)}`,
+                });
+          })
+        )
+      )
+    );
+
+  it.each([
+    [
+      "an action route",
+      () => post("/api/identify"),
+      async (response: Response) => await response.json(),
+    ],
+    [
+      "an MCP tool",
+      () => rawToolCall("identify"),
+      async (response: Response) =>
+        Schema.decodeUnknownSync(
+          Schema.Struct({
+            result: Schema.Struct({
+              content: Schema.Tuple([Schema.Struct({ text: Schema.String })]),
+            }),
+          })
+        )(await response.json()).result.content[0].text,
+    ],
+    [
+      "a protect route",
+      () => post("/own"),
+      async (response: Response) => await response.json(),
+    ],
+  ] as const)(
+    "verifies the first scheme presented on %s, never another after its refusal, and challenges with Bearer",
+    async (_surface, requestOn, identityOf) => {
+      const verified: string[] = [];
+      const web = deployment(verified);
+
+      const sent = async (credentials: {
+        readonly session?: string;
+        readonly token?: string;
+      }) => {
+        const sending = requestOn();
+
+        if (credentials.session !== undefined) {
+          withSession(sending, credentials.session);
+        }
+
+        if (credentials.token !== undefined) {
+          withBearer(sending, credentials.token);
+        }
+
+        verified.length = 0;
+        const response = await web.handler(sending);
+
+        return {
+          status: response.status,
+          challenge: response.headers.get("www-authenticate"),
+          identity: response.status === 200 ? await identityOf(response) : "",
+          verified: [...verified],
+        };
+      };
+
+      await expect(sent({ session: "s1" })).resolves.toStrictEqual({
+        status: 200,
+        challenge: null,
+        identity: "session:s1",
+        verified: ["session:s1"],
+      });
+      await expect(sent({ token: "t1" })).resolves.toStrictEqual({
+        status: 200,
+        challenge: null,
+        identity: "token:t1",
+        verified: ["token:t1"],
+      });
+      await expect(sent({ session: "s1", token: "t1" })).resolves.toStrictEqual(
+        {
+          status: 200,
+          challenge: null,
+          identity: "session:s1",
+          verified: ["session:s1"],
+        }
+      );
+      await expect(
+        sent({ session: "denied", token: "t1" })
+      ).resolves.toStrictEqual({
+        status: 401,
+        challenge: "Bearer",
+        identity: "",
+        verified: ["session:denied"],
+      });
+      await expect(sent({ token: "denied" })).resolves.toStrictEqual({
+        status: 401,
+        challenge: 'Bearer error="invalid_token"',
+        identity: "",
+        verified: ["token:denied"],
+      });
+      await expect(sent({})).resolves.toStrictEqual({
+        status: 401,
+        challenge: "Bearer",
+        identity: "",
+        verified: [],
+      });
+    }
+  );
+
+  it("documents its schemes as alternatives, each its own component", () => {
+    const document = OpenApi.fromApi(
+      ActionHttp.make([Identify], { authentication: Either }).api
+    );
+
+    expect(document.paths["/api/identify"]?.post?.security).toStrictEqual([
+      { "test.Either.session": [] },
+      { "test.Either.token": [] },
+    ]);
+    expect(document.components.securitySchemes).toStrictEqual({
+      "test.Either.session": { type: "apiKey", name: "session", in: "cookie" },
+      "test.Either.token": { type: "http", scheme: "Bearer" },
+    });
   });
 });
 

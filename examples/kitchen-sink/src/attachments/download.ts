@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
 import { authorize } from "../identity/authorize.js";
-import { CurrentMember, Session } from "../identity/Identity.js";
+import { CurrentMember, Login } from "../identity/Identity.js";
 import { GetAttachment } from "./Attachments.js";
 import { AttachmentStore } from "./store.js";
 
@@ -32,6 +32,6 @@ export const download = Layer.unwrap(
           Effect.succeed(HttpServerResponse.empty({ status: 404 }))
         )
       )
-    ).pipe(Layer.provide(Authentication.protect(Session).layer))
+    ).pipe(Layer.provide(Authentication.protect(Login).layer))
   )
 );

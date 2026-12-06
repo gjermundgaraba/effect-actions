@@ -89,10 +89,51 @@ export const declarationTypes = () => {
     principal: (stranger) => stranger,
   });
 
-  Authentication.make("auth-types.Two", Stranger, {
+  const Either = Authentication.make("auth-types.Either", Stranger, {
     principal: (stranger) => stranger,
-    // @ts-expect-error -- A record of schemes.
-    security: { first: HttpApiSecurity.bearer, second: HttpApiSecurity.bearer },
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      basic: HttpApiSecurity.basic,
+      token: HttpApiSecurity.bearer,
+    },
+  });
+
+  Authentication.layer(
+    Either,
+    (presented) => {
+      expectTypeOf(presented).toEqualTypeOf<
+        | { readonly scheme: "session"; readonly credential: Redacted.Redacted }
+        | {
+            readonly scheme: "basic";
+            readonly credential: HttpApiSecurity.Credentials;
+          }
+        | { readonly scheme: "token"; readonly credential: Redacted.Redacted }
+      >();
+
+      return Effect.succeed("s");
+    },
+    {
+      protectedResource: {
+        resource: "https://a.example",
+        authorizationServers: ["https://as"],
+      },
+    }
+  );
+
+  const Keys = Authentication.make("auth-types.Keys", Stranger, {
+    principal: (stranger) => stranger,
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+    },
+  });
+
+  Authentication.layer(Keys, () => Effect.succeed("s"), {
+    // @ts-expect-error -- Only a record holding Bearer publishes a resource.
+    protectedResource: {
+      resource: "https://a.example",
+      authorizationServers: ["https://as"],
+    },
   });
   Authentication.make("auth-types.None", Stranger, {
     principal: (stranger) => stranger,

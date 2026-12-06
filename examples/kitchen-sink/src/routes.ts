@@ -15,10 +15,7 @@ import { assistant } from "./assistant/handlers.js";
 import { download } from "./attachments/download.js";
 import { attachments } from "./attachments/handlers.js";
 import { allowedOrigins } from "./config.js";
-import {
-  authenticateBearer,
-  authenticateSession,
-} from "./identity/authenticate.js";
+import { authenticate } from "./identity/authenticate.js";
 import { identity } from "./identity/handlers.js";
 import { Login } from "./identity/Identity.js";
 import { HttpQuota, quota, RpcQuota } from "./identity/quota.js";
@@ -68,7 +65,10 @@ const mcp = Layer.unwrap(
 
 export const rpc = ActionRpc.layer(Rpc, implementations, {
   middleware: [RpcQuota],
-}).pipe(Layer.provide([authenticateSession, quota, assistantTools]));
+}).pipe(
+  Layer.provide([authenticate, quota, assistantTools]),
+  Layer.provide(readWorkspaceHeader.layer)
+);
 
 const documentation = Layer.mergeAll(
   HttpRouter.add(
@@ -90,7 +90,7 @@ export const publicRoutes = Layer.mergeAll(
 ).pipe(
   Layer.provide(Webhook.layer()),
   Layer.provide(assistantTools),
-  Layer.provide([authenticateBearer, authenticateSession, quota]),
+  Layer.provide([authenticate, quota]),
   Layer.provide(readWorkspaceHeader.layer),
   Layer.provide(cors),
   Layer.provide(requestPolicy)

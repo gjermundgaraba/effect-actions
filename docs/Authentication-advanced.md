@@ -30,11 +30,11 @@ export const readWorkspaceHeader = HttpRouter.middleware<{
 );
 ```
 
-The verifier reading it is `authenticateBearer` in [kitchen-sink/src/identity/authenticate.ts](../examples/kitchen-sink/src/identity/authenticate.ts), and `publicRoutes` in [kitchen-sink/src/routes.ts](../examples/kitchen-sink/src/routes.ts) provides the middleware.
+The verifier reading it is `authenticate` in [kitchen-sink/src/identity/authenticate.ts](../examples/kitchen-sink/src/identity/authenticate.ts), and `publicRoutes` in [kitchen-sink/src/routes.ts](../examples/kitchen-sink/src/routes.ts) provides the middleware.
 
 ## Use a scheme other than Bearer
 
-Name the scheme in `Authentication.Options.security`, whose JSDoc says what each scheme gives up. See `Session` in [kitchen-sink/src/identity/Identity.ts](../examples/kitchen-sink/src/identity/Identity.ts) and `authenticateSession` in [kitchen-sink/src/identity/authenticate.ts](../examples/kitchen-sink/src/identity/authenticate.ts) for a session cookie beside Bearer, and [kitchen-sink/src/admin/Admin.ts](../examples/kitchen-sink/src/admin/Admin.ts) and [kitchen-sink/src/admin/authenticate.ts](../examples/kitchen-sink/src/admin/authenticate.ts) for an API key in a header.
+Name the scheme in `Authentication.Options.security`, whose JSDoc says what each scheme gives up, or a record of named schemes for a host accepting several credentials, whose verifier receives the chosen scheme's name beside its credential. See `Login` in [kitchen-sink/src/identity/Identity.ts](../examples/kitchen-sink/src/identity/Identity.ts) and `authenticate` in [kitchen-sink/src/identity/authenticate.ts](../examples/kitchen-sink/src/identity/authenticate.ts) for a session cookie beside Bearer, and [kitchen-sink/src/admin/Admin.ts](../examples/kitchen-sink/src/admin/Admin.ts) and [kitchen-sink/src/admin/authenticate.ts](../examples/kitchen-sink/src/admin/authenticate.ts) for an API key in a header.
 
 For a cookie covering rpcs over a WebSocket, see [ActionRpc.md](ActionRpc.md#send-request-context-with-a-call). A scheme the deployment decides, such as a cookie name a framework prefixes over HTTPS, is still one declaration, as `Authentication.layer` says.
 
@@ -48,7 +48,7 @@ import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
 import { authorize } from "../identity/authorize.js";
-import { CurrentMember, Session } from "../identity/Identity.js";
+import { CurrentMember, Login } from "../identity/Identity.js";
 import { GetAttachment } from "./Attachments.js";
 import { AttachmentStore } from "./store.js";
 
@@ -77,7 +77,7 @@ export const download = Layer.unwrap(
           Effect.succeed(HttpServerResponse.empty({ status: 404 }))
         )
       )
-    ).pipe(Layer.provide(Authentication.protect(Session).layer))
+    ).pipe(Layer.provide(Authentication.protect(Login).layer))
   )
 );
 ```

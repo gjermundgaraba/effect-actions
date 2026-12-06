@@ -28,13 +28,16 @@ import type { ErrorsOf } from "../contract/declared.js";
 import { builtIns, scopeToken, Unauthenticated } from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
 import type { Known } from "../contract/implementation.js";
-import { providerOf } from "./provider.js";
+import { isScheme, providerOf, schemesOf } from "./provider.js";
 import type {
   Any,
   Credential,
   Descriptor,
+  Presented,
   Provider,
   Runtime,
+  Scheme,
+  Schemes,
   Security,
   SecurityMiddleware,
   VerifierFailure,
@@ -226,8 +229,9 @@ type Answering = <E, R>(
 ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>;
 
 interface Refusing {
+  readonly schemes: readonly Scheme[];
   readonly missing: Unauthenticated;
-  readonly challenge: (presented: boolean) => string | undefined;
+  readonly challenge: (chosen: Scheme | undefined) => string | undefined;
   readonly response: (
     error: unknown
   ) => HttpServerResponse.HttpServerResponse | undefined;
@@ -239,44 +243,46 @@ const refusingOf = (
   authentication: Pick<Any, "error" | "name" | "security"> | undefined,
   resource: ProtectedResource | undefined
 ): Refusing => {
-  const oauth =
-    authentication === undefined || isBearer(authentication.security);
+  const name = authentication?.name ?? "";
+  const declared = authentication?.error ?? [];
+
+  const schemes = schemesOf({
+    name,
+    security: authentication?.security ?? HttpApiSecurity.bearer,
+  });
+
+  const oauth = schemes.some((scheme) => isBearer(scheme.security));
 
   assertPublishableResource(oauth, resource);
 
   const { scope, metadataUrl } = namedOf(resource);
 
-  const bearerChallenge = (presented: boolean) =>
-    bearer([
-      ["error", presented ? "invalid_token" : undefined],
-      ["scope", scope],
-      ["resource_metadata", metadataUrl],
-    ]);
-
-  const invalid = bearerChallenge(true);
-  const anonymous = bearerChallenge(false);
-
-  const other =
-    authentication === undefined || oauth
-      ? undefined
-      : nonBearerChallengeOf(authentication.security, authentication.name);
+  const challengeOf = (scheme: Scheme, chosen: Scheme | undefined) =>
+    isBearer(scheme.security)
+      ? bearer([
+          ["error", scheme === chosen ? "invalid_token" : undefined],
+          ["scope", scope],
+          ["resource_metadata", metadataUrl],
+        ])
+      : nonBearerChallengeOf(scheme.security, name);
 
   return {
+    schemes,
     missing: new Unauthenticated({
       message: oauth
         ? "A bearer token is required."
         : "A credential is required.",
     }),
-    challenge: (presented) => {
-      if (!oauth) {
-        return other;
-      }
+    challenge: (chosen) => {
+      const challenges = schemes.flatMap(
+        (scheme) => challengeOf(scheme, chosen) ?? []
+      );
 
-      return presented ? invalid : anonymous;
+      return challenges.length === 0 ? undefined : challenges.join(", ");
     },
     response: (error) => {
       if (!isRefusal(error)) {
-        return declaredResponse(authentication?.error ?? [], error);
+        return declaredResponse(declared, error);
       }
 
       return oauth ? answer(error, metadataUrl) : plain(error);
@@ -323,7 +329,11 @@ export const refusalResponse = <D extends Any = never>(
 
   return withNoStoreAndChallenge(
     response,
-    refusing.challenge(Option.isSome(bearerTokenOf(options?.authorization)))
+    refusing.challenge(
+      Option.isSome(bearerTokenOf(options?.authorization))
+        ? refusing.schemes.find((scheme) => isBearer(scheme.security))
+        : undefined
+    )
   );
 };
 
@@ -388,17 +398,19 @@ const discoveryMiddleware = (options: ProtectedResource) => {
 /** What `make` takes besides the name and the identity `A`. */
 export interface Options<A = unknown> {
   /**
-   * The one native scheme a caller proves the identity by, Bearer when left out: an API key in a
+   * The native scheme a caller proves the identity by, Bearer when left out: an API key in a
    * cookie, a header or the query, such as `HttpApiSecurity.apiKey({ in: "cookie", key: "session" })`,
-   * or `HttpApiSecurity.basic`. Only Bearer speaks OAuth: discovery, challenges naming scopes, and
-   * step-up.
+   * or `HttpApiSecurity.basic`; or, for a host accepting any of several credentials, a non-empty
+   * record of named schemes, such as `{ session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }), token: HttpApiSecurity.bearer }`,
+   * whose verifier receives the chosen one's name beside its credential. Only Bearer speaks
+   * OAuth: discovery, challenges naming scopes, and step-up, kept by a record holding it.
    *
    * **Gotchas**
    *
-   * - One scheme per descriptor, with no fallback: a host accepting two credentials for one identity declares two descriptors and serves them on two bindings or endpoints.
+   * - A record verifies the first scheme, in declaration order, whose credential the request presents, and its refusal is final: a request sending a cookie and a token is answered by the first declared alone, never retried with the other.
    * - An API key in the query, or in a header the host's `HttpMiddleware.TracerHeaderFilter` records, is redacted from the spans of `ActionHttp` endpoints and `ActionHttp.client` calls alone: any other route, `ActionMcp` and `protect`ed routes included, records it as sent in its span's URL or headers.
    */
-  readonly security?: Security;
+  readonly security?: Schemes;
   /**
    * What the verifier may fail with besides a refusal, such as its provider being unreachable:
    * one schema, or a list. Every protected endpoint declares it, so clients decode it.
@@ -438,17 +450,26 @@ type SchemaOf<O, A> = O extends { readonly schema: infer S extends Schema.Top }
     : { readonly schema: "a schema whose Type is the identity's" }
   : unknown;
 
-type SecurityOf<O> = O extends { readonly security: infer S extends Security }
+type SecurityOf<O> = O extends { readonly security: infer S extends Schemes }
   ? S
   : "security" extends keyof O
     ? NonNullable<O["security" & keyof O]> | HttpApiSecurity.Http
     : HttpApiSecurity.Http;
 
+type NonEmptyOf<O> = O extends { readonly security: infer S }
+  ? [S] extends [Security]
+    ? unknown
+    : [keyof S] extends [never]
+      ? { readonly security: "a scheme, or a non-empty record of them" }
+      : unknown
+  : unknown;
+
 /**
  * Browser-safe declaration shared by clients and remote surfaces: the `identity` it
  * authenticates, and the scheme a caller proves it by, `Options.security`. The literal name
- * identifies the provider, like a native Context.Key name, and the scheme's OpenAPI key; reuse
- * one name only for one declaration, whose values a server and a client may hold as `layer` says.
+ * identifies the provider, like a native Context.Key name, and the scheme's OpenAPI key, or, for
+ * a record, `<name>.<scheme>` each; reuse one name only for one declaration, whose values a
+ * server and a client may hold as `layer` says.
  * Guide: `docs/Authentication.md` in this package; in an application: `examples/notes-service/src/identity/`.
  */
 export const make = <
@@ -459,7 +480,11 @@ export const make = <
 >(
   name: Name,
   identity: Context.Key<I, A>,
-  options: O & NoInfer<Known<O, Options>> & PrincipalOf<A> & SchemaOf<O, A>
+  options: O &
+    NoInfer<Known<O, Options>> &
+    PrincipalOf<A> &
+    SchemaOf<O, A> &
+    NonEmptyOf<O>
 ): Descriptor<I, A, SecurityOf<O>, Name, ErrorsOf<O>> => {
   if (
     !Predicate.hasProperty(options, "principal") ||
@@ -470,7 +495,7 @@ export const make = <
     );
   }
 
-  const security: Security = options.security ?? HttpApiSecurity.bearer;
+  const security: Schemes = options.security ?? HttpApiSecurity.bearer;
   const error = errorList(options.error);
   const { principal, schema } = options;
 
@@ -483,13 +508,24 @@ export const make = <
   assertDistinctTags(`Authentication "${name}"`, [...builtIns, ...error]);
 
   if (
-    !Predicate.isTagged(security, "Http") &&
-    !Predicate.isTagged(security, "ApiKey") &&
-    !Predicate.isTagged(security, "Basic")
+    !isScheme(security) &&
+    (!Predicate.isObject(security) ||
+      Object.keys(security).length === 0 ||
+      !Object.values(security).every(isScheme))
   ) {
     throw new Error(
-      "Authentication takes one native HttpApiSecurity scheme as `security`: omit it for Bearer, or give one scheme, such as `HttpApiSecurity.basic`, never a record of them"
+      "Authentication takes a native HttpApiSecurity scheme as `security`, or a non-empty record of them: omit it for Bearer, or give schemes such as `HttpApiSecurity.basic`"
     );
+  }
+
+  const schemes = schemesOf({ name, security });
+
+  for (const { key } of schemes) {
+    if (!openApiComponentKey.test(key)) {
+      throw new Error(
+        `Invalid scheme name: ${JSON.stringify(key)}, not an OpenAPI key: use only letters, digits, "_", "." and "-"`
+      );
+    }
   }
 
   return {
@@ -508,7 +544,9 @@ export const make = <
       SecurityMiddleware<I, Name>,
       { provides: I }
     >()(`effect-actions/Authentication/Security/${name}`, {
-      security: { [name]: security },
+      security: Object.fromEntries(
+        schemes.map(({ key, security: scheme }) => [key, scheme])
+      ),
     }),
     "~verified": Context.Service<never, unknown>(
       `effect-actions/Authentication/Verified/${name}`
@@ -520,7 +558,8 @@ export type { Any, Descriptor, Provider } from "./provider.js";
 
 /**
  * A descriptor's verifier: the credential its scheme decodes, as Effect's own decoder gives
- * it, to the identity, or a refusal, or an error the descriptor declares, `E`. Its services
+ * it, or for a record of schemes `{ scheme, credential }`, the chosen scheme's name and its
+ * credential, to the identity, or a refusal, or an error the descriptor declares, `E`. Its services
  * belong to the request; one it needs at startup, such as a user directory, is yielded by an
  * Effect that builds the verifier, given to `layer` in its place. It sets a header on the
  * response, whether the call then succeeds or is refused, with
@@ -535,8 +574,8 @@ export type { Any, Descriptor, Provider } from "./provider.js";
  * - The library reads no token: its signature, expiry and audience are the verifier's to check, with your authorization server's library; fail a token issued for another resource with `Unauthenticated`.
  * - Only a missing or empty credential is refused before it runs; Basic's reaches it when its username or its password is non-empty, so it may receive an empty username.
  */
-export type Verify<A, S extends Security, R, E = never> = (
-  credential: HttpApiSecurity.HttpApiSecurity.Type<S>
+export type Verify<A, S extends Schemes, R, E = never> = (
+  credential: Presented<S>
 ) => Effect.Effect<A, Refusal | E, R>;
 
 /** What `layer` takes besides the descriptor and the verifier. */
@@ -558,14 +597,25 @@ export interface LayerOptions<EP = never, RP = never> {
     | Effect.Effect<ProtectedResource | undefined, EP, RP>;
 }
 
-type ResourceOf<S> = [S] extends [HttpApiSecurity.Http]
-  ? unknown
-  : { readonly protectedResource?: undefined };
+type ResourceOf<S> = [S] extends [Security]
+  ? [S] extends [HttpApiSecurity.Http]
+    ? unknown
+    : { readonly protectedResource?: undefined }
+  : [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
+    ? { readonly protectedResource?: undefined }
+    : unknown;
+
+interface Chosen {
+  readonly scheme: Scheme;
+  readonly credential: Credential;
+}
 
 const presented = (credential: Credential): boolean =>
   Redacted.isRedacted(credential)
     ? Redacted.value(credential) !== ""
     : credential.username !== "" || Redacted.value(credential.password) !== "";
+
+type Erased = (presented: unknown) => Effect.Effect<unknown, unknown, unknown>;
 
 type Resource =
   | ProtectedResource
@@ -588,7 +638,7 @@ export function layer<
   const Name extends string,
   I,
   A,
-  const S extends Security,
+  const S extends Schemes,
   E extends Errors,
   R,
   EX = never,
@@ -616,16 +666,9 @@ export function layer<
 >;
 export function layer(
   authentication: Any,
-  verify:
-    | Verify<unknown, Security, unknown, unknown>
-    | Effect.Effect<
-        Verify<unknown, Security, unknown, unknown>,
-        unknown,
-        unknown
-      >,
+  verify: Erased | Effect.Effect<Erased, unknown, unknown>,
   options: LayerOptions<unknown, unknown> = {}
 ): Layer.Layer<Provider<unknown>, unknown, unknown> {
-  const { security } = authentication;
   const { protectedResource } = options;
 
   const published = (built: ProtectedResource | undefined) => ({
@@ -657,10 +700,33 @@ export function layer(
         );
       }
 
-      const authenticate = (credential: Credential) =>
-        presented(credential)
-          ? verifier(credential)
-          : Effect.fail(refusing.missing);
+      const decode = Effect.gen(function* () {
+        for (const scheme of refusing.schemes) {
+          const credential = yield* HttpApiBuilder.securityDecode(
+            scheme.security
+          );
+
+          if (presented(credential)) {
+            return { scheme, credential };
+          }
+        }
+
+        return undefined;
+      });
+
+      const authenticate = (chosen: Chosen | undefined) => {
+        if (chosen === undefined) {
+          return Effect.fail(refusing.missing);
+        }
+
+        const { scheme, credential } = chosen;
+
+        return verifier(
+          scheme.name === undefined
+            ? credential
+            : { scheme: scheme.name, credential }
+        );
+      };
 
       const noStoreOnFailure = HttpEffect.appendPreResponseHandler(
         (_request, response) =>
@@ -679,7 +745,7 @@ export function layer(
         });
 
       const verified = (
-        credential: Credential,
+        chosen: Chosen | undefined,
         route: Effect.Effect<
           HttpServerResponse.HttpServerResponse,
           unknown,
@@ -687,9 +753,9 @@ export function layer(
         >,
         slot: Context.Key<unknown, unknown>
       ) => {
-        const wwwAuthenticate = refusing.challenge(presented(credential));
+        const wwwAuthenticate = refusing.challenge(chosen?.scheme);
 
-        return Effect.matchEffect(authenticate(credential), {
+        return Effect.matchEffect(authenticate(chosen), {
           onFailure: refuse,
           onSuccess: (actor) => Effect.provideService(route, slot, actor),
         }).pipe(
@@ -700,32 +766,34 @@ export function layer(
         );
       };
 
+      const verifiedRoute = (
+        route: Effect.Effect<
+          HttpServerResponse.HttpServerResponse,
+          unknown,
+          unknown
+        >
+      ) =>
+        Effect.flatMap(decode, (chosen) =>
+          verified(chosen, route, authentication.identity)
+        );
+
       return {
         descriptor: authentication,
-        authenticate,
-        middleware: {
-          [authentication.name]: (
-            route: Effect.Effect<
-              HttpServerResponse.HttpServerResponse,
-              unknown,
-              unknown
-            >,
-            { credential }: { readonly credential: Credential }
-          ) => verified(credential, route, authentication.identity),
-        },
+        authenticate: Effect.flatMap(decode, authenticate),
+        middleware: Object.fromEntries(
+          refusing.schemes.map(({ key }) => [key, verifiedRoute])
+        ),
         stepUp: refusing.stepUp,
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         http: ((route, optional) =>
-          Effect.flatMap(
-            HttpApiBuilder.securityDecode(security),
-            (credential) =>
-              optional && !presented(credential)
-                ? route
-                : verified(
-                    credential,
-                    refusing.answeringStepUp(route),
-                    authentication["~verified"]
-                  )
+          Effect.flatMap(decode, (chosen) =>
+            optional && chosen === undefined
+              ? route
+              : verified(
+                  chosen,
+                  refusing.answeringStepUp(route),
+                  authentication["~verified"]
+                )
           )) as Runtime["http"],
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         route: ((
@@ -735,14 +803,8 @@ export function layer(
             unknown
           >
         ) =>
-          Effect.flatMap(
-            HttpApiBuilder.securityDecode(security),
-            (credential) =>
-              verified(
-                credential,
-                Effect.catchIf(route, isRefusal, refuse),
-                authentication.identity
-              )
+          verifiedRoute(
+            Effect.catchIf(route, isRefusal, refuse)
           )) as Runtime["route"],
       };
     })
@@ -783,7 +845,7 @@ export type Protection<I, Name extends string> = HttpRouter.Middleware<{
 export const protect = <
   I,
   A,
-  S extends Security,
+  S extends Schemes,
   Name extends string,
   E extends Errors,
 >(

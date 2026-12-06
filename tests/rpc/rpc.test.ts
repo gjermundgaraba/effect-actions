@@ -272,16 +272,28 @@ const keyedIn = (place: "query" | "header") =>
     security: HttpApiSecurity.apiKey({ in: place, key: "api_key" }),
   });
 
-const boundKeyedIn = (place: "query" | "header") => () =>
-  ActionRpc.make([WhoAmI], { authentication: keyedIn(place) });
+const keyedInRecord = (place: "query" | "header") =>
+  Authentication.make("rpc.Keys", CurrentActor, {
+    principal: (actor) => actor.id,
+    security: {
+      token: HttpApiSecurity.bearer,
+      key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }),
+    },
+  });
 
 describe("ActionRpc.make's authentication", () => {
-  it("refuses an API key read from the query, naming the key and the fix, and takes one read from a header", () => {
-    expect(boundKeyedIn("query")).toThrow(
-      'ActionRpc binding: its authentication reads its API key api_key from the query, which no rpc carries (read it from a header: HttpApiSecurity.apiKey({ in: "header", key }))'
-    );
-    expect(boundKeyedIn("header")).not.toThrow();
-  });
+  it.each([keyedIn, keyedInRecord])(
+    "refuses an API key read from the query, naming the key and the fix, and takes one read from a header: %#",
+    (keyed) => {
+      const bound = (place: "query" | "header") => () =>
+        ActionRpc.make([WhoAmI], { authentication: keyed(place) });
+
+      expect(bound("query")).toThrow(
+        'ActionRpc binding: its authentication reads its API key api_key from the query, which no rpc carries (read it from a header: HttpApiSecurity.apiKey({ in: "header", key }))'
+      );
+      expect(bound("header")).not.toThrow();
+    }
+  );
 });
 
 describe("ActionRpc serializations", () => {
