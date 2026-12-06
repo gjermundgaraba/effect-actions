@@ -7,7 +7,6 @@ import type { Context } from "effect";
 
 const callers = new WeakMap<object, Context.Context<never>>();
 
-/** Runs `evaluate` with `context` on a copy of `adapter` in Better Auth's store, where `callerOf` finds it. */
 export const calling = async <A>(
   adapter: unknown,
   context: Context.Context<never>,
@@ -21,7 +20,6 @@ export const calling = async <A>(
   return await runWithAdapter(called, evaluate);
 };
 
-/** The context of the package's call Better Auth is serving, if any. */
 export const callerOf = async <R>(): Promise<
   Context.Context<R> | undefined
 > => {

@@ -193,7 +193,6 @@ const migrating = new WeakMap<
   { readonly db: Kysely<unknown>; readonly type: KyselyDatabaseType }
 >();
 
-/** The Kysely Better Auth's migrations read for the adapter `database` built, if it built `adapter`. */
 export const migratingOf = (adapter: unknown) =>
   Predicate.isObject(adapter) || Predicate.isFunction(adapter)
     ? migrating.get(adapter)
