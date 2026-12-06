@@ -89,6 +89,15 @@ export const inProcess = () => {
 
   // @ts-expect-error -- An event type none of the implementations holds.
   Action.client([ping, clock], { actions: [Changed] });
+
+  type ErasedWatching = ReturnType<
+    typeof Action.client<
+      Event.AnyImplementation,
+      { readonly actions: readonly [typeof Ticked] }
+    >
+  >;
+
+  expectTypeOf<Effect.Success<ErasedWatching>>().toHaveProperty("watch");
 };
 
 export const overHttp = () => {
@@ -106,6 +115,19 @@ export const overHttp = () => {
   });
 
   expectTypeOf<Feed>().not.toExtend<Layer.Services<typeof actionsAlone>>();
+
+  const widened: Event.Event<
+    typeof Ticked.name,
+    typeof Ticked.input,
+    typeof Ticked.payload
+  > = Ticked;
+
+  const wider = Event.implement(widened, Effect.as(Feed, { check }), {
+    authorize: Event.allowAll,
+  });
+
+  const widerRoutes = ActionHttp.layer(Http, wider, { actions: [Ticked] });
+  expectTypeOf<Feed>().toExtend<Layer.Services<typeof widerRoutes>>();
 };
 
 export const overRpc = () => {

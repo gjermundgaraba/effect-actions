@@ -27,6 +27,7 @@ import type {
   Memoized,
   Protected,
   Served,
+  ServingOf,
 } from "./implementation.js";
 import { makeLeases } from "./lease.js";
 import type { Leases } from "./lease.js";
@@ -736,15 +737,7 @@ export type EventRequestOf<App, E extends Event.Any> = App extends {
   : never;
 
 export type ServingEvents<App, Listed extends Event.Any> =
-  EventOf<App> extends infer E extends Event.Any
-    ? E extends unknown
-      ? [E] extends [Listed]
-        ? E
-        : [Extract<Listed, E>] extends [never]
-          ? never
-          : E
-      : never
-    : never;
+  EventOf<App> extends infer E extends Event.Any ? ServingOf<E, Listed> : never;
 
 export type HoldingEvents<App, Listed extends Event.Any> = App extends unknown
   ? [ServingEvents<App, Listed>] extends [never]

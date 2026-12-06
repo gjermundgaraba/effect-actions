@@ -484,30 +484,22 @@ export type ActionOf<App> = App extends {
   ? A
   : never;
 
-type Matches<
-  A extends Action.Any,
-  Listed extends Action.Any,
-> = Listed extends Action.Any
-  ? [A] extends [Listed]
-    ? true
-    : [Listed] extends [A]
-      ? true
-      : never
+export type ServingOf<
+  Held extends Action.Any | Event.Any,
+  Listed extends Action.Any | Event.Any,
+> = Held extends unknown
+  ? [Held] extends [Listed]
+    ? Held
+    : string extends Held["name"]
+      ? Held
+      : [Extract<Listed, Held>] extends [never]
+        ? never
+        : Held
   : never;
 
 export type Serving<App, Listed extends Action.Any> =
   ActionOf<App> extends infer A extends Action.Any
-    ? A extends unknown
-      ? [A] extends [Listed]
-        ? A
-        : string extends A["name"]
-          ? A
-          : [Extract<A["name"], Listed["name"]>] extends [never]
-            ? never
-            : [Matches<A, Listed>] extends [never]
-              ? never
-              : A
-      : never
+    ? ServingOf<A, Listed>
     : never;
 
 export type ServedRequest<App, Listed extends Action.Any> = App extends unknown

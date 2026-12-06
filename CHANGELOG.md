@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- An event implementation typed `Event.AnyImplementation` counts as serving whatever event types are listed, as one typed `Action.AnyImplementation` serves every listed action, since the erased type cannot say which it holds. `Action.client` given one beside an `actions` list naming an event type now has `watch`, where it had none, and a surface given one owes `unknown`.
+
 ## 0.42.0
 
 ### Breaking changes
