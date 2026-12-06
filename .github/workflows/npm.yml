@@ -22,7 +22,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "$(jq -r .version package.json)" = "${GITHUB_REF_NAME#v}"
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: vp pm publish --no-git-checks
+        run: vp pm publish -r --no-git-checks
       - name: Pack without publishing (dispatch dry run)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: vp pm publish --dry-run --no-git-checks
+        run: vp pm publish -r --dry-run --no-git-checks

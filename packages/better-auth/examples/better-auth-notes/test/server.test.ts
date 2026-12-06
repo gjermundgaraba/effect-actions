@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
+import * as Stored from "@gjermundgaraba/effect-actions/Stored";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 
@@ -19,7 +20,7 @@ const listening = HttpRouter.serve(routes, {
   ),
   Layer.provide(Layer.effectDiscard(Auth.migrate)),
   Layer.provideMerge(Auth.layer),
-  Layer.provide(layerNoteStore),
+  Layer.provide([layerNoteStore, Stored.layerIdempotency]),
   Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 

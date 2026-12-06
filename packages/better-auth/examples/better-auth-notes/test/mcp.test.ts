@@ -2,6 +2,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
+import * as Stored from "@gjermundgaraba/effect-actions/Stored";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -15,7 +16,7 @@ import { routes } from "../src/routes.js";
 const served = CoreTesting.layer(routes).pipe(
   Layer.provide(Layer.effectDiscard(Auth.migrate)),
   Layer.provideMerge(Auth.layer),
-  Layer.provideMerge(layerNoteStore),
+  Layer.provideMerge([layerNoteStore, Stored.layerIdempotency]),
   Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 

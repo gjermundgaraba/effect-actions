@@ -28,6 +28,7 @@ import {
 
 import { Unavailable } from "../contract/Contract.js";
 import { callerOf, withCaller } from "./caller.js";
+import { joining } from "./database.js";
 
 export { database } from "./database.js";
 
@@ -38,7 +39,10 @@ export interface Instance {
     readonly [endpoint: string]: (context: never) => Promise<unknown>;
   };
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<{ readonly baseURL: string }>;
+  readonly $context: Promise<{
+    readonly baseURL: string;
+    readonly adapter: unknown;
+  }>;
   readonly $Infer: { readonly Session: unknown };
 }
 
@@ -173,15 +177,26 @@ type Endpoint = (context?: unknown) => Promise<unknown>;
 const make = <A extends Instance>(instance: A) =>
   Effect.map(
     attempt(async () => await instance.$context),
-    (): Auth<A> => ({
+    ({ adapter }): Auth<A> => ({
       instance,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       api: Object.fromEntries(
         Object.entries(instance.api).map(([name, endpoint]) => [
           name,
           (context?: unknown) =>
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            attempt(async () => await (endpoint as Endpoint)(context)),
+            Effect.flatMap(Effect.context(), (caller) =>
+              attempt(
+                async () =>
+                  await joining(
+                    instance.options.database,
+                    adapter,
+                    caller,
+                    async () =>
+                      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                      await (endpoint as Endpoint)(context)
+                  )
+              )
+            ),
         ])
       ) as Api<A>,
       cookie: sessionCookie(instance),

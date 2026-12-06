@@ -1,10 +1,20 @@
-import { Context, Data, Deferred, Effect, Fiber, Schema } from "effect";
+import { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
+import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
+import {
+  Cause,
+  Context,
+  Data,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 import {
-  MysqlAdapter,
-  MysqlIntrospector,
-  MysqlQueryCompiler,
   PostgresAdapter,
   PostgresIntrospector,
   PostgresQueryCompiler,
@@ -20,7 +30,7 @@ import type {
   QueryResult,
 } from "kysely";
 
-import { callerOf, setCaller } from "./caller.js";
+import { callerOf, setCaller, withCaller } from "./caller.js";
 
 const Count = Schema.Union([Schema.Finite, Schema.BigInt]);
 
@@ -52,6 +62,8 @@ const resultOf = (raw: typeof Raw.Type): QueryResult<unknown> => {
 
   return { rows: [...raw] };
 };
+
+const clients = new WeakMap<object, SqlClient.SqlClient>();
 
 class RolledBack extends Data.TaggedError("RolledBack") {}
 
@@ -171,17 +183,18 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
 };
 
 /**
- * A Better Auth adapter on the application's own `SqlClient`, SQLite, Postgres or MySQL, the one
+ * A Better Auth adapter on the application's own `SqlClient`, SQLite or Postgres, the one
  * `Stored` and the application's tables use: `betterAuth({ database: yield* BetterAuth.database, … })`.
  * A call through `Service`'s `api` or `routes` runs its queries on the caller's context, so inside
  * `sql.withTransaction` they join that transaction and roll back with it, and a `callback` Better
  * Auth runs inside its own transaction, such as `databaseHooks.user.create.before`, joins that one.
+ * A call through `api` inside the caller's transaction runs in a savepoint of it, and the hooks
+ * Better Auth runs once its writes commit, such as `databaseHooks.*.after` and the verification
+ * email at sign-up, run once the caller's transaction commits, and never when it rolls back.
  *
  * **Gotchas**
  *
  * - A call on `instance.api` directly, rather than `Service`'s `api`, runs its queries on the context `database` was built in, outside the caller's transaction: on SQLite, one called inside `sql.withTransaction` waits forever for the connection that transaction holds.
- * - Better Auth's hooks that wait for its transaction to commit, such as `databaseHooks.*.after` and the verification email at sign-up, run when the call returns, before the caller's transaction commits: one that then rolls back has run them all the same.
- * - MySQL runs through the same Kysely dialect Better Auth's own adapter uses, but this package's tests run SQLite and Postgres alone.
  * - It carries the caller through Better Auth's `AsyncLocalStorage`: on a runtime without one, every query runs on the context `database` was built in, outside the caller's transaction.
  * - The `SqlClient`'s name transforms do not apply: Better Auth names its own columns.
  */
@@ -204,20 +217,13 @@ export const database = Effect.gen(function* () {
         new PostgresQueryCompiler(),
         PostgresIntrospector,
       ] as const,
-    mysql: () =>
-      [
-        "mysql",
-        new MysqlAdapter(),
-        new MysqlQueryCompiler(),
-        MysqlIntrospector,
-      ] as const,
     orElse: () => undefined,
   });
 
   if (found === undefined) {
     return yield* Effect.die(
       new Error(
-        `BetterAuth.database runs on SQLite, Postgres or MySQL, not on the SqlClient of driver "${sql.driver}"`
+        `BetterAuth.database runs on SQLite or Postgres, not on the SqlClient of driver "${sql.driver}"`
       )
     );
   }
@@ -231,5 +237,96 @@ export const database = Effect.gen(function* () {
     createIntrospector: (db) => new Introspector(db),
   };
 
+  clients.set(dialect, sql);
+
   return { dialect, type, transaction: true } as const;
 });
+
+class Thrown extends Data.TaggedError("Thrown")<{ readonly cause: unknown }> {}
+
+export const joining = async <A>(
+  options: unknown,
+  adapter: unknown,
+  caller: Context.Context<never>,
+  call: () => Promise<A>
+): Promise<A> => {
+  const sql =
+    Predicate.hasProperty(options, "dialect") &&
+    Predicate.isObject(options.dialect)
+      ? clients.get(options.dialect)
+      : undefined;
+
+  if (
+    sql === undefined ||
+    Option.isNone(Context.getOption(caller, sql.transactionService))
+  ) {
+    return await call();
+  }
+
+  const storage = await getCurrentDBAdapterAsyncLocalStorage();
+
+  const exit = await Effect.runPromiseExitWith(caller)(
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const joined = yield* Effect.context();
+
+        const pendingHooks: Parameters<typeof storage.run>[0]["pendingHooks"] =
+          [];
+
+        const result = yield* Effect.tryPromise({
+          try: async () =>
+            await withCaller(
+              joined,
+              async () =>
+                await storage.run(
+                  {
+                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                    adapter: adapter as DBTransactionAdapter,
+                    pendingHooks,
+                    isTransactionActive: true,
+                  },
+                  call
+                )
+            ),
+          catch: (cause) => new Thrown({ cause }),
+        });
+
+        yield* sql.afterCommit(
+          Effect.flatMap(Effect.context(), (committed) =>
+            Effect.promise(async () => {
+              await withCaller(committed, async () => {
+                const failures: unknown[] = [];
+
+                for (const hook of pendingHooks) {
+                  if (failures.length === 0 || hook.handled === true) {
+                    await (
+                      Predicate.isFunction(hook) ? hook() : hook.run()
+                    ).catch((error: unknown) => {
+                      failures.push(error);
+                    });
+                  }
+                }
+
+                if (failures.length > 0) {
+                  throw failures[0];
+                }
+              });
+            })
+          )
+        );
+
+        return result;
+      })
+    )
+  );
+
+  if (Exit.isSuccess(exit)) {
+    return exit.value;
+  }
+
+  const failure = Cause.findErrorOption(exit.cause);
+
+  throw Option.isSome(failure) && failure.value._tag === "Thrown"
+    ? failure.value.cause
+    : Cause.squash(exit.cause);
+};

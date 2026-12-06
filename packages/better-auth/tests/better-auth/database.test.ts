@@ -95,6 +95,8 @@ describe("Service.migrate", () => {
   );
 });
 
+const welcomed: string[] = [];
+
 class Audited extends BetterAuth.Service<Audited>()(
   "test/Audited",
   Effect.gen(function* () {
@@ -115,6 +117,9 @@ class Audited extends BetterAuth.Service<Audited>()(
                 (sql) => sql`INSERT INTO audit (email) VALUES (${user.email})`
               ).pipe(Effect.orDie, Effect.as(true))
             ),
+            after: async (user: { readonly email: string }) => {
+              welcomed.push(user.email);
+            },
           },
         },
         account: {
@@ -213,6 +218,40 @@ describe("a before hook on BetterAuth.database", () => {
         expect(Exit.isFailure(exit)).toBe(true);
         expect(yield* audited).toStrictEqual([]);
         expect(yield* sql`SELECT id FROM user`).toStrictEqual([]);
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "runs an after hook of a call through api once the caller's transaction commits, and never when it rolls back",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { api } = yield* Audited;
+
+        const signUpAs = (email: string) =>
+          api.signUpEmail({
+            body: { email, password: "a-long-password", name: "Ada" },
+          });
+
+        const during = yield* sql.withTransaction(
+          Effect.andThen(
+            signUpAs("lin@example.com"),
+            Effect.sync(() => [...welcomed])
+          )
+        );
+
+        yield* sql
+          .withTransaction(
+            Effect.andThen(
+              signUpAs("mae@example.com"),
+              Effect.fail("the caller rolls back")
+            )
+          )
+          .pipe(Effect.exit);
+
+        expect(during).not.toContain("lin@example.com");
+        expect(welcomed).toContain("lin@example.com");
+        expect(welcomed).not.toContain("mae@example.com");
       }).pipe(Effect.provide(served))
   );
 });

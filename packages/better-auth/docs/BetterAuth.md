@@ -140,13 +140,14 @@ Bind the actions with the served descriptor and provide the provider, as [better
 
 ## One database
 
-`BetterAuth.database` is a Better Auth adapter on the application's `SqlClient`, SQLite, Postgres or MySQL, so Better Auth's tables live beside the application's, in one database. A call through the service's `api` or `routes` runs on the caller's context: inside `sql.withTransaction`, a sign-up and the application's own writes commit or roll back together, and a `callback` Better Auth runs inside its own transaction, such as a `before` hook, writes in that transaction. `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema.
+`BetterAuth.database` is a Better Auth adapter on the application's `SqlClient`, SQLite or Postgres, so Better Auth's tables live beside the application's, in one database. A call through the service's `api` or `routes` runs on the caller's context: inside `sql.withTransaction`, a sign-up and the application's own writes commit or roll back together, and a `callback` Better Auth runs inside its own transaction, such as a `before` hook, writes in that transaction, while an `after` hook waits for the caller's transaction to commit, and never runs when it rolls back, as it waits for Better Auth's own. `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema.
 
 ```ts example=better-auth-notes/src/server.ts
 import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
+import * as Stored from "@gjermundgaraba/effect-actions/Stored";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 
@@ -161,7 +162,7 @@ const demoDatabase = SqliteClient.layer({ filename: "better-auth-notes.db" });
 HttpRouter.serve(routes).pipe(
   Layer.provide(Layer.effectDiscard(Auth.migrate)),
   Layer.provideMerge(Auth.layer),
-  Layer.provide(layerNoteStore),
+  Layer.provide([layerNoteStore, Stored.layerIdempotency]),
   Layer.provide(demoDatabase),
   Layer.provide(NodeHttpServer.layer(createServer, demoListen)),
   Layer.launch,
@@ -169,7 +170,7 @@ HttpRouter.serve(routes).pipe(
 );
 ```
 
-The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-auth-notes/src/platform/notes.ts), runs on the same `SqlClient`. Call Better Auth through `api`, not `instance.api`, wherever a transaction may be open: `BetterAuth.database`'s gotchas say what runs outside it.
+The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-auth-notes/src/platform/notes.ts), runs on the same `SqlClient`, and so does `Stored.layerIdempotency`, which keeps the answers of `createNote`, an action with an `idempotencyKey`. Call Better Auth through `api`, not `instance.api`, wherever a transaction may be open: `BetterAuth.database`'s gotchas say what runs outside it.
 
 ## Which credential wins
 
@@ -234,6 +235,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
+import * as Stored from "@gjermundgaraba/effect-actions/Stored";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -246,7 +248,7 @@ import { routes } from "../src/routes.js";
 const served = CoreTesting.layer(routes).pipe(
   Layer.provide(Layer.effectDiscard(Auth.migrate)),
   Layer.provideMerge(Auth.layer),
-  Layer.provideMerge(layerNoteStore),
+  Layer.provideMerge([layerNoteStore, Stored.layerIdempotency]),
   Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 
@@ -277,7 +279,14 @@ describe("the notes, signed in with Better Auth", () => {
         ),
       });
 
-      yield* byCookie.createNote({ title: "Plan" });
+      const plan = yield* byCookie.createNote({
+        title: "Plan",
+        requestId: "plan-1",
+      });
+
+      expect(
+        yield* byCookie.createNote({ title: "Plan", requestId: "plan-1" })
+      ).toStrictEqual(plan);
 
       expect(
         (yield* byToken.listNotes()).map(({ title }) => title)
