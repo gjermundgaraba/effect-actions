@@ -177,7 +177,7 @@ export type ServiceClass<
    * (`/api/auth` when left out), or only the `paths` under it given.
    */
   readonly routes: (options?: {
-    readonly paths?: readonly HttpRouter.PathInput[] | undefined;
+    readonly paths?: ReadonlyArray<`/${string}`> | undefined;
   }) => Layer.Layer<
     never,
     never,
@@ -209,17 +209,21 @@ export const Service =
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
       routes: (options?: {
-        readonly paths?: readonly HttpRouter.PathInput[] | undefined;
+        readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
         Layer.unwrap(
           Tag.useSync(({ instance: auth }) => {
-            const basePath = auth.options.basePath ?? "/api/auth";
+            const base = (auth.options.basePath ?? "/api/auth").replace(
+              /^\/+/u,
+              ""
+            );
+
             const handle = HttpEffect.fromWebHandler(auth.handler);
 
             return HttpRouter.use((router) =>
               Effect.forEach(
                 options?.paths ?? ["/*" as const],
-                (path) => router.prefixed(basePath).add("*", path, handle),
+                (path) => router.add("*", `/${base}${path}`, handle),
                 { discard: true }
               )
             );

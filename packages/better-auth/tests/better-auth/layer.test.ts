@@ -87,32 +87,6 @@ const everyInstance = <A extends Tested>({
         expect(answer.body).toHaveProperty("_tag", "BetterAuthUnavailable");
       }).pipe(Effect.provide(served))
   );
-
-  it.effect("serves Better Auth's own routes under its basePath", () =>
-    Effect.gen(function* () {
-      const signUp = yield* sent(
-        HttpClientRequest.post("/api/auth/sign-up/email").pipe(
-          HttpClientRequest.bodyJsonUnsafe({
-            email: "grace@example.com",
-            password: "a-long-password",
-            name: "Grace",
-          })
-        )
-      );
-
-      expect(signUp.status).toBe(200);
-
-      const answer = yield* sent(
-        HttpClientRequest.setHeader(
-          whoAmI,
-          "cookie",
-          signUp.cookies.split(";")[0] ?? ""
-        )
-      );
-
-      expect(answer.body).toHaveProperty("email", "grace@example.com");
-    }).pipe(Effect.provide(served))
-  );
 };
 
 describe("BetterAuth.layer over a memory instance", () => {

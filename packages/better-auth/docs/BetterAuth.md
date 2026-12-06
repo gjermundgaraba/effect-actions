@@ -54,7 +54,13 @@ import { bearer, testUtils } from "better-auth/plugins";
 export const demoAuth = betterAuth({
   baseURL: "http://localhost:3000",
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
-  database: memoryAdapter({}),
+  database: memoryAdapter({
+    user: [],
+    session: [],
+    account: [],
+    verification: [],
+    apikey: [],
+  }),
   emailAndPassword: { enabled: true },
   plugins: [bearer(), apiKey({ enableSessionForAPIKeys: true }), testUtils()],
 });
