@@ -177,7 +177,7 @@ export type ServiceClass<
    * (`/api/auth` when left out), or only the `paths` under it given.
    */
   readonly routes: (options?: {
-    readonly paths?: readonly string[] | undefined;
+    readonly paths?: readonly HttpRouter.PathInput[] | undefined;
   }) => Layer.Layer<
     never,
     never,
@@ -208,7 +208,9 @@ export const Service =
 
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
-      routes: (options?: { readonly paths?: readonly string[] | undefined }) =>
+      routes: (options?: {
+        readonly paths?: readonly HttpRouter.PathInput[] | undefined;
+      }) =>
         Layer.unwrap(
           Tag.useSync(({ instance: auth }) => {
             const basePath = auth.options.basePath ?? "/api/auth";
@@ -216,10 +218,8 @@ export const Service =
 
             return HttpRouter.use((router) =>
               Effect.forEach(
-                options?.paths ?? ["/*"],
-                (path) =>
-                  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                  router.add("*", `${basePath}${path}` as `/${string}`, handle),
+                options?.paths ?? ["/*" as const],
+                (path) => router.prefixed(basePath).add("*", path, handle),
                 { discard: true }
               )
             );
@@ -235,19 +235,27 @@ export interface Lookup<L> {
 }
 
 /** What `layer` takes besides the descriptor, the service and the identity rule. */
-export interface LayerOptions<A extends Instance, L, EP = never, RP = never> {
+export interface LayerOptions<A extends Instance, L> {
   /**
    * How a request's headers become a session, replacing `getSession({ headers, returnHeaders: true })`:
    * a `null` response, or an `APIError` below 500, refuses the caller; any other failure is
    * `Contract.Unavailable`.
    */
   readonly lookup?: (auth: A, headers: Headers) => Promise<Lookup<L>>;
-  /** The OAuth protected resource to publish, as `Authentication.LayerOptions.protectedResource`. */
-  readonly protectedResource?: Authentication.LayerOptions<
-    EP,
-    RP
-  >["protectedResource"];
 }
+
+type Published<
+  Name extends string,
+  I,
+  Id,
+  S extends Authentication.Any["security"],
+  E extends Action.Errors,
+  P extends Authentication.LayerOptions<unknown, unknown>["protectedResource"],
+> = NonNullable<
+  Parameters<
+    typeof Authentication.layer<Name, I, Id, S, E, never, never, never, P>
+  >[2]
+>;
 
 type Declaring<E extends Action.Errors> = [Unavailable] extends [
   E[number]["Type"],
@@ -314,15 +322,15 @@ export const layer = <
   SR,
   R,
   L = SessionOf<A>,
-  EP = never,
-  RP = never,
+  P extends Authentication.LayerOptions<unknown, unknown>["protectedResource"] =
+    undefined,
 >(
   descriptor: Authentication.Descriptor<I, Id, S, Name, E> & Declaring<E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
   identity: (
     session: NoInfer<L>
   ) => Effect.Effect<NoInfer<Id>, Action.Refusal | E[number]["Type"], R>,
-  options?: LayerOptions<A, L, EP, RP>
+  options?: LayerOptions<A, L> & Published<Name, I, Id, S, E, P>
 ) => {
   const lookup = options?.lookup ?? defaultLookup;
 
@@ -365,9 +373,6 @@ export const layer = <
           return yield* identity(found.response);
         });
     }),
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    (options?.protectedResource === undefined
-      ? {}
-      : { protectedResource: options.protectedResource }) as never
+    options
   );
 };

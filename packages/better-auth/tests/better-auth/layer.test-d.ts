@@ -4,7 +4,9 @@ import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
+import type { Layer } from "effect";
 import { Effect } from "effect";
+import type { HttpRouter } from "effect/http";
 
 import { CurrentUser } from "../support/app.js";
 
@@ -41,4 +43,28 @@ export const layerTypes = () => {
     Auth,
     ({ user }) => Effect.succeed({ id: user.id, email: user.email })
   );
+};
+
+export const publishedTypes = () => {
+  const Bearer = Authentication.make("test.Bearer", CurrentUser, {
+    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    error: Contract.Unavailable,
+    principal,
+  });
+
+  const published = BetterAuth.layer(
+    Bearer,
+    Auth,
+    ({ user }) => Effect.succeed({ id: user.id, email: user.email }),
+    {
+      protectedResource: Effect.succeed({
+        resource: "https://a.example/mcp",
+        authorizationServers: ["https://as.example"],
+      } as const),
+    }
+  );
+
+  expectTypeOf<HttpRouter.HttpRouter>().toExtend<
+    Layer.Services<typeof published>
+  >();
 };
