@@ -1,3 +1,4 @@
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
@@ -8,12 +9,14 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { Auth, mcpResource } from "../src/identity/auth.js";
 import { WhoAmI } from "../src/identity/Identity.js";
 import { Notes } from "../src/notes/Notes.js";
-import { NoteStore } from "../src/notes/store.js";
+import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 
 const served = CoreTesting.layer(routes).pipe(
+  Layer.provide(Layer.effectDiscard(Auth.migrate)),
   Layer.provideMerge(Auth.layer),
-  Layer.provideMerge(NoteStore.layerMemory)
+  Layer.provideMerge(layerNoteStore),
+  Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 
 const redirectUri = "http://127.0.0.1:8765/callback";

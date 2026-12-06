@@ -22,6 +22,7 @@ src/
 │   ├── mcp.ts         the MCP endpoint's provider, from OAuth access tokens, and its discovery
 │   └── handlers.ts    whoAmI
 ├── notes/             the notes: contract, store, handlers
+├── platform/notes.ts  the notes' store on the SqlClient Better Auth shares
 ├── Api.ts             the HTTP binding of a descriptor
 ├── routes.ts          the actions over JSON and MCP, and Better Auth's routes
 └── server.ts          entrypoint
@@ -30,4 +31,4 @@ test/mcp.test.ts       a signed-in user's access token over MCP, and discovery
 test/server.test.ts    sign-up through Better Auth's route, on a listening port
 ```
 
-`demoAuth` is a demo: its secret is written in the file, its database is in memory, and it runs `testUtils()`, which `Testing.signedIn` needs: the plugin serves no route, but gives server code a way to mint any user's session. A deployment reads the secret from configuration and gives Better Auth a real database. The example serves no `loginPage` or `consentPage`, which an MCP client's sign-in sends its user to, and registers no client itself: a deployment serves both pages and enables oauth-provider's client registration for the MCP clients it accepts.
+Better Auth and the notes keep their tables in one SQLite database, `better-auth-notes.db`, and the server runs Better Auth's migrations as it starts. The instance is a demo: its secret is written in the file, and it runs `testUtils()`, which `Testing.signedIn` needs: the plugin serves no route, but gives server code a way to mint any user's session. A deployment reads the secret from configuration. The example serves no `loginPage` or `consentPage`, which an MCP client's sign-in sends its user to, and registers no client itself: a deployment serves both pages and enables oauth-provider's client registration for the MCP clients it accepts.

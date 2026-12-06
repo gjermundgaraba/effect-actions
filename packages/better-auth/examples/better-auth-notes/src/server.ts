@@ -1,18 +1,23 @@
 import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 
 import { Auth } from "./identity/auth.js";
-import { NoteStore } from "./notes/store.js";
+import { layerNoteStore } from "./platform/notes.js";
 import { routes } from "./routes.js";
 
 const demoListen = { host: "127.0.0.1", port: 3000 };
 
+const demoDatabase = SqliteClient.layer({ filename: "better-auth-notes.db" });
+
 HttpRouter.serve(routes).pipe(
-  Layer.provide(Auth.layer),
-  Layer.provide(NoteStore.layerMemory),
+  Layer.provide(Layer.effectDiscard(Auth.migrate)),
+  Layer.provideMerge(Auth.layer),
+  Layer.provide(layerNoteStore),
+  Layer.provide(demoDatabase),
   Layer.provide(NodeHttpServer.layer(createServer, demoListen)),
   Layer.launch,
   NodeRuntime.runMain()

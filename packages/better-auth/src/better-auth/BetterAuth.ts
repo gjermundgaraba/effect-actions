@@ -1,13 +1,9 @@
-import {
-  defineRequestState,
-  hasRequestState,
-  runWithRequestState,
-} from "@better-auth/core/context";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import type { BetterAuthOptions, JWTPayload } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { getCookies } from "better-auth/cookies";
+import { getMigrations } from "better-auth/db/migration";
 import {
   Cause,
   Context,
@@ -18,6 +14,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Predicate,
 } from "effect";
 import type { Scope } from "effect";
 import type { HttpServerError } from "effect/http";
@@ -30,6 +27,9 @@ import {
 } from "effect/http";
 
 import { Unavailable } from "../contract/Contract.js";
+import { callerOf, withCaller } from "./caller.js";
+
+export { database } from "./database.js";
 
 /** A Better Auth instance, as `betterAuth(options)` returns it, whatever its options and plugins. */
 export interface Instance {
@@ -68,6 +68,19 @@ export class BetterAuthError extends Data.TaggedError("BetterAuthError")<{
   }
 }
 
+/**
+ * `migrate` found tables it cannot bring to Better Auth's schema: `problems` holds Better Auth's
+ * own sentence for each, such as a required column missing from a table that holds rows, or one
+ * Better Auth never writes, and nothing was migrated.
+ */
+export class SchemaDrift extends Data.TaggedError("SchemaDrift")<{
+  readonly problems: readonly string[];
+}> {
+  override get message(): string {
+    return `Better Auth's tables drifted from its schema:\n${this.problems.join("\n")}`;
+  }
+}
+
 const reasonOf = (cause: unknown): Reason => {
   if (isAPIError(cause) && cause.statusCode < 500) {
     return {
@@ -80,14 +93,6 @@ const reasonOf = (cause: unknown): Reason => {
 
   return { _tag: "Unavailable", cause };
 };
-
-const callerContext = defineRequestState(() => Context.empty());
-
-const withCaller = async <A>(
-  context: Context.Context<never>,
-  call: () => Promise<A>
-) =>
-  await runWithRequestState(new WeakMap([[callerContext.ref, context]]), call);
 
 const called = <A, E>(call: () => Promise<A>, failure: (cause: unknown) => E) =>
   Effect.contextWith((context: Context.Context<never>) =>
@@ -183,6 +188,33 @@ const make = <A extends Instance>(instance: A) =>
     })
   );
 
+const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
+  if (
+    options.database === undefined ||
+    Predicate.isFunction(options.database)
+  ) {
+    return yield* Effect.die(
+      new Error(
+        "migrate runs Better Auth's migrations over BetterAuth.database or a database Better Auth reads through Kysely, not over an adapter: run that adapter's own migrations"
+      )
+    );
+  }
+
+  const migrations = yield* attempt(
+    async () => await getMigrations(options, { throwOnUnsafe: false })
+  );
+
+  const problems = [...migrations.schemaProblems, ...migrations.unsafeChanges];
+
+  if (problems.length > 0) {
+    return yield* new SchemaDrift({ problems });
+  }
+
+  yield* attempt(async () => {
+    await migrations.runMigrations();
+  });
+});
+
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
 export type ServiceClass<
   Self,
@@ -200,6 +232,16 @@ export type ServiceClass<
     E | BetterAuthError,
     Exclude<R, Scope.Scope>
   >;
+  /**
+   * Runs Better Auth's migrations, creating the tables and columns its options and plugins
+   * write, as `Layer.effectDiscard(Auth.migrate)` at startup. It fails with `SchemaDrift`, and
+   * migrates nothing, when a table cannot be brought to Better Auth's schema, such as one holding rows that lacks a required column.
+   *
+   * **Gotchas**
+   *
+   * - Over an adapter other than `BetterAuth.database`, such as `memoryAdapter`, Drizzle's or Prisma's, it dies: that adapter's own tool migrates its tables.
+   */
+  readonly migrate: Effect.Effect<void, BetterAuthError | SchemaDrift, Self>;
   /**
    * Native routes serving Better Auth's own endpoints, everything under its `basePath`
    * (`/api/auth` when left out), or only the `paths` under it given.
@@ -236,6 +278,7 @@ export const Service =
 
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
+      migrate: Tag.use(({ instance: auth }) => migrate(auth.options)),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
@@ -309,9 +352,7 @@ export const callback = <R = never>(): Effect.Effect<
       run: (...args: Args) => Effect.Effect<A, HookRefusal, R>
     ) =>
       async (...args: Args) => {
-        const caller = (await hasRequestState())
-          ? await callerContext.get()
-          : Context.empty();
+        const caller = await callerOf();
 
         const exit = await Effect.runPromiseExitWith(
           Context.merge(built, caller)
