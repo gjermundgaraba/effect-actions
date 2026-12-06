@@ -42,32 +42,29 @@ The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over 
 
 ## Serve the instance
 
-`BetterAuth.Service` declares the instance as a service. Its `layer` awaits Better Auth's `$context`, so a bad secret or an unreachable database fails at startup; its `routes()` serve Better Auth's own endpoints, such as sign-up and sign-in, under its `basePath`.
+`BetterAuth.Service` declares the instance as a service, or an Effect building it. Its `layer` awaits Better Auth's `$context`, so a bad secret or an unreachable database fails at startup; its `routes()` serve Better Auth's own endpoints, such as sign-up and sign-in, under its `basePath`. Here the instance runs on `BetterAuth.database`, the application's own `SqlClient`, as the next section says; any other Better Auth adapter plugs in the same way.
 
 ```ts example=better-auth-notes/src/identity/auth.ts
 import { apiKey } from "@better-auth/api-key";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { betterAuth } from "better-auth";
-import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, testUtils } from "better-auth/plugins";
+import { Effect } from "effect";
 
-export const demoAuth = betterAuth({
+const demoOptions = {
   baseURL: "http://localhost:3000",
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
-  database: memoryAdapter({
-    user: [],
-    session: [],
-    account: [],
-    verification: [],
-    apikey: [],
-  }),
   emailAndPassword: { enabled: true },
   plugins: [bearer(), apiKey({ enableSessionForAPIKeys: true }), testUtils()],
-});
+};
+
+export const demoCookie = BetterAuth.sessionCookie({ options: demoOptions });
 
 export class Auth extends BetterAuth.Service<Auth>()(
   "better-auth-notes/Auth",
-  demoAuth
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({ ...demoOptions, database })
+  )
 ) {}
 ```
 
@@ -77,10 +74,10 @@ export class Auth extends BetterAuth.Service<Auth>()(
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { Effect } from "effect";
 
-import { Auth, demoAuth } from "./auth.js";
+import { Auth, demoCookie } from "./auth.js";
 import { loginFor } from "./Identity.js";
 
-export const ServedLogin = loginFor(BetterAuth.sessionCookie(demoAuth));
+export const ServedLogin = loginFor(demoCookie);
 
 export const authenticate = BetterAuth.layer(ServedLogin, Auth, ({ user }) =>
   Effect.succeed({ id: user.id, email: user.email })
@@ -88,6 +85,39 @@ export const authenticate = BetterAuth.layer(ServedLogin, Auth, ({ user }) =>
 ```
 
 Bind the actions with the served descriptor and provide the provider, as [better-auth-notes/src/routes.ts](../examples/better-auth-notes/src/routes.ts) does for `ActionHttp`, `ActionMcp` and the instance's routes.
+
+## One database
+
+`BetterAuth.database` is a Better Auth adapter on the application's `SqlClient`, SQLite, Postgres or MySQL, so Better Auth's tables live beside the application's, in one database. A call through the service's `api` runs on the caller's fiber: inside `sql.withTransaction`, a sign-up and the application's own writes commit or roll back together. `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table holds a column Better Auth cannot write.
+
+```ts example=better-auth-notes/src/server.ts
+import { createServer } from "node:http";
+
+import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
+import { Layer } from "effect";
+import { HttpRouter } from "effect/http";
+
+import { Auth } from "./identity/auth.js";
+import { layerNoteStore } from "./platform/notes.js";
+import { routes } from "./routes.js";
+
+const demoListen = { host: "127.0.0.1", port: 3000 };
+
+const demoDatabase = SqliteClient.layer({ filename: "better-auth-notes.db" });
+
+HttpRouter.serve(routes).pipe(
+  Layer.provide(Layer.effectDiscard(Auth.migrate)),
+  Layer.provideMerge(Auth.layer),
+  Layer.provide(layerNoteStore),
+  Layer.provide(demoDatabase),
+  Layer.provide(NodeHttpServer.layer(createServer, demoListen)),
+  Layer.launch,
+  NodeRuntime.runMain()
+);
+```
+
+The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-auth-notes/src/platform/notes.ts), runs on the same `SqlClient`. Call Better Auth through `api`, not `instance.api`, wherever a transaction may be open: `BetterAuth.database`'s gotchas say what runs outside it.
 
 ## Which credential wins
 
@@ -100,6 +130,7 @@ A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRp
 `Testing.signedIn` saves a user and opens a session through Better Auth's `testUtils()` plugin, which the instance must run: give a client its `headers`, the cookie, or its `token` as a Bearer token. Better Auth reads the wall clock, not `TestClock`.
 
 ```ts example=better-auth-notes/test/routes.test.ts
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -113,12 +144,14 @@ import { Http } from "../src/Api.js";
 import { Auth } from "../src/identity/auth.js";
 import { WhoAmI } from "../src/identity/Identity.js";
 import { Notes } from "../src/notes/Notes.js";
-import { NoteStore } from "../src/notes/store.js";
+import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 
 const served = CoreTesting.layer(routes).pipe(
-  Layer.provide(NoteStore.layerMemory),
-  Layer.provideMerge(Auth.layer)
+  Layer.provide(Layer.effectDiscard(Auth.migrate)),
+  Layer.provideMerge(Auth.layer),
+  Layer.provide(layerNoteStore),
+  Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 
 describe("the notes, signed in with Better Auth", () => {

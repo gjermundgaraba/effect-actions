@@ -4,12 +4,19 @@ import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
-import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Cause, Effect, Exit, Layer } from "effect";
+import type { Scope } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { CurrentUser, failing, memoryApp, pluggedApp } from "../support/app.js";
-import type { Tested, app } from "../support/app.js";
+import {
+  CurrentUser,
+  memoryApp,
+  pluggedApp,
+  pluggedInstance,
+  postgresApp,
+  sqliteApp,
+} from "../support/app.js";
+import type { Tested } from "../support/app.js";
 
 const sent = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.flatMap(HttpClient.execute(request), (response) =>
@@ -25,12 +32,15 @@ const whoAmI = HttpClientRequest.post("/api/whoAmI").pipe(
   HttpClientRequest.bodyJsonUnsafe({})
 );
 
-const everyInstance = <A extends Tested>({
+const everyInstance = <Self, A extends Tested, S, E>({
   Auth,
-  routes,
-}: ReturnType<typeof app<A>>) => {
-  const served = CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer));
-
+  served,
+  breaking,
+}: {
+  readonly Auth: BetterAuth.ServiceClass<Self, string, A, unknown, unknown>;
+  readonly served: Layer.Layer<Self | HttpClient.HttpClient | S, E>;
+  readonly breaking: Effect.Effect<void, never, Scope.Scope | S>;
+}) => {
   it.effect(
     "resolves the session cookie to the identity and answers with the renewed cookie",
     () =>
@@ -77,11 +87,12 @@ const everyInstance = <A extends Tested>({
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        failing.database = true;
-
-        const answer = yield* sent(
-          HttpClientRequest.setHeaders(whoAmI, ada.headers)
-        ).pipe(Effect.ensuring(Effect.sync(() => (failing.database = false))));
+        const answer = yield* Effect.scoped(
+          Effect.andThen(
+            breaking,
+            sent(HttpClientRequest.setHeaders(whoAmI, ada.headers))
+          )
+        );
 
         expect(answer.status).toBe(503);
         expect(answer.body).toHaveProperty("_tag", "BetterAuthUnavailable");
@@ -96,8 +107,7 @@ describe("BetterAuth.layer over a memory instance", () => {
 describe("BetterAuth.layer over an organization(), apiKey() and bearer() instance", () => {
   everyInstance(pluggedApp);
 
-  const { Auth, Http, routes, instance } = pluggedApp;
-  const served = CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer));
+  const { Auth, Http, served } = pluggedApp;
 
   it.effect("resolves a bearer token and an API key to the identity", () =>
     Effect.gen(function* () {
@@ -116,7 +126,9 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
 
       const { key } = yield* Effect.promise(
         async () =>
-          await instance.api.createApiKey({ body: { userId: ada.user.id } })
+          await pluggedInstance.api.createApiKey({
+            body: { userId: ada.user.id },
+          })
       );
 
       const byKey = yield* sent(
@@ -135,6 +147,14 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
       expect(byWrongKey.status).toBe(401);
     }).pipe(Effect.provide(served))
   );
+});
+
+describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
+  everyInstance(sqliteApp);
+});
+
+describe("BetterAuth.layer over BetterAuth.database on Postgres", () => {
+  everyInstance(postgresApp);
 });
 
 describe("BetterAuth.layer's cookie name", () => {

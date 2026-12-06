@@ -1,12 +1,13 @@
 import { createServer } from "node:http";
 
 import { NodeHttpServer } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 
 import { Auth } from "../src/identity/auth.js";
-import { NoteStore } from "../src/notes/store.js";
+import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 
 const listening = HttpRouter.serve(routes, {
@@ -16,7 +17,10 @@ const listening = HttpRouter.serve(routes, {
   Layer.provideMerge(
     NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })
   ),
-  Layer.provide([Auth.layer, NoteStore.layerMemory])
+  Layer.provide(Layer.effectDiscard(Auth.migrate)),
+  Layer.provideMerge(Auth.layer),
+  Layer.provide(layerNoteStore),
+  Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 
 describe("the notes, on a listening port", () => {

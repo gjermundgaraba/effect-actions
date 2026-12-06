@@ -46,9 +46,15 @@
     "build": "vp pack",
     "prepublishOnly": "vp run build"
   },
+  "dependencies": {
+    "@better-auth/core": "^1.7.29",
+    "kysely": "^0.28.17 || ^0.29.0"
+  },
   "devDependencies": {
     "@better-auth/api-key": "1.7.29",
     "@effect/platform-node": "catalog:",
+    "@effect/sql-pglite": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@gjermundgaraba/effect-actions": "workspace:*",
     "better-auth": "1.7.29",

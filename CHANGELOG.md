@@ -9,6 +9,7 @@
 ### Features
 
 - **`@gjermundgaraba/effect-actions-better-auth`**, a workspace package in `packages/better-auth`, protects every surface with any Better Auth instance: `Contract.credentials()` declares the cookie, Bearer token and API key Better Auth accepts as one descriptor's schemes, `BetterAuth.Service` serves the instance and its own routes, `BetterAuth.layer` turns its session into the application's identity, renewing the session cookie on each answer, and `Testing.signedIn` signs a test's user in through `testUtils()`. It is private until its first release.
+- **`BetterAuth.database`**, in `@gjermundgaraba/effect-actions-better-auth`, runs Better Auth on the application's own `SqlClient`, SQLite, Postgres or MySQL: a call through the service's `api` joins the caller's `sql.withTransaction`, so a sign-up rolls back with the application's writes, and `Service.migrate` creates Better Auth's tables at startup, failing with `SchemaDrift` when a table holds a column Better Auth cannot write. The `better-auth-notes` example keeps Better Auth's tables and its notes in one SQLite database.
 
 ### Fixes
 

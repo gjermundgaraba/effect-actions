@@ -1,24 +1,21 @@
 import { apiKey } from "@better-auth/api-key";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { betterAuth } from "better-auth";
-import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, testUtils } from "better-auth/plugins";
+import { Effect } from "effect";
 
-export const demoAuth = betterAuth({
+const demoOptions = {
   baseURL: "http://localhost:3000",
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
-  database: memoryAdapter({
-    user: [],
-    session: [],
-    account: [],
-    verification: [],
-    apikey: [],
-  }),
   emailAndPassword: { enabled: true },
   plugins: [bearer(), apiKey({ enableSessionForAPIKeys: true }), testUtils()],
-});
+};
+
+export const demoCookie = BetterAuth.sessionCookie({ options: demoOptions });
 
 export class Auth extends BetterAuth.Service<Auth>()(
   "better-auth-notes/Auth",
-  demoAuth
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({ ...demoOptions, database })
+  )
 ) {}
