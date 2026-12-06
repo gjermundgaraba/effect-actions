@@ -1,14 +1,20 @@
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
-import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { CurrentUser, failing, memoryApp, pluggedApp } from "../support/app.js";
+import {
+  CurrentUser,
+  memoryApp,
+  pluggedApp,
+  pluggedInstance,
+  sqliteApp,
+} from "../support/app.js";
 import type { Tested, app } from "../support/app.js";
 
 const sent = (request: HttpClientRequest.HttpClientRequest) =>
@@ -27,10 +33,9 @@ const whoAmI = HttpClientRequest.post("/api/whoAmI").pipe(
 
 const everyInstance = <A extends Tested>({
   Auth,
-  routes,
+  served,
+  breaking,
 }: ReturnType<typeof app<A>>) => {
-  const served = CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer));
-
   it.effect(
     "resolves the session cookie to the identity and answers with the renewed cookie",
     () =>
@@ -77,11 +82,12 @@ const everyInstance = <A extends Tested>({
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        failing.database = true;
-
-        const answer = yield* sent(
-          HttpClientRequest.setHeaders(whoAmI, ada.headers)
-        ).pipe(Effect.ensuring(Effect.sync(() => (failing.database = false))));
+        const answer = yield* Effect.scoped(
+          Effect.andThen(
+            breaking,
+            sent(HttpClientRequest.setHeaders(whoAmI, ada.headers))
+          )
+        );
 
         expect(answer.status).toBe(503);
         expect(answer.body).toHaveProperty("_tag", "BetterAuthUnavailable");
@@ -96,8 +102,7 @@ describe("BetterAuth.layer over a memory instance", () => {
 describe("BetterAuth.layer over an organization(), apiKey() and bearer() instance", () => {
   everyInstance(pluggedApp);
 
-  const { Auth, Http, routes, instance } = pluggedApp;
-  const served = CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer));
+  const { Auth, Http, served } = pluggedApp;
 
   it.effect("resolves a bearer token and an API key to the identity", () =>
     Effect.gen(function* () {
@@ -116,7 +121,9 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
 
       const { key } = yield* Effect.promise(
         async () =>
-          await instance.api.createApiKey({ body: { userId: ada.user.id } })
+          await pluggedInstance.api.createApiKey({
+            body: { userId: ada.user.id },
+          })
       );
 
       const byKey = yield* sent(
@@ -137,6 +144,10 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
   );
 });
 
+describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
+  everyInstance(sqliteApp);
+});
+
 describe("BetterAuth.layer's cookie name", () => {
   it.effect(
     "refuses to build for a descriptor whose cookie Better Auth never sets, which would refuse every browser",
@@ -153,7 +164,10 @@ describe("BetterAuth.layer's cookie name", () => {
         const exit = yield* Layer.build(
           BetterAuth.layer(Login, Auth, ({ user }) =>
             Effect.succeed({ id: user.id, email: user.email })
-          ).pipe(Layer.provide(Auth.layer))
+          ).pipe(
+            Layer.provide(Auth.layer),
+            Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+          )
         ).pipe(Effect.scoped, Effect.exit);
 
         expect(

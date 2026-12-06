@@ -1,3 +1,4 @@
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -11,12 +12,14 @@ import { Http } from "../src/Api.js";
 import { Auth } from "../src/identity/auth.js";
 import { WhoAmI } from "../src/identity/Identity.js";
 import { Notes } from "../src/notes/Notes.js";
-import { NoteStore } from "../src/notes/store.js";
+import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 
 const served = CoreTesting.layer(routes).pipe(
-  Layer.provide(NoteStore.layerMemory),
-  Layer.provideMerge(Auth.layer)
+  Layer.provide(Layer.effectDiscard(Auth.migrate)),
+  Layer.provideMerge(Auth.layer),
+  Layer.provide(layerNoteStore),
+  Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 );
 
 describe("the notes, signed in with Better Auth", () => {

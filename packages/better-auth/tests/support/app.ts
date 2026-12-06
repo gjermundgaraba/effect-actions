@@ -1,14 +1,18 @@
 import { apiKey } from "@better-auth/api-key";
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
+import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, organization, testUtils } from "better-auth/plugins";
 import type { TestHelpers } from "better-auth/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
+import type { Scope } from "effect";
+import { SqlClient } from "effect/sql";
 
 export class CurrentUser extends Context.Service<
   CurrentUser,
@@ -30,9 +34,9 @@ const shared = {
   logger: { disabled: true },
 };
 
-export const failing = { database: false };
+const failing = { database: false };
 
-const database = () => {
+const memoryDatabase = () => {
   let sessions: unknown[] = [];
 
   return memoryAdapter(
@@ -53,12 +57,12 @@ const database = () => {
 };
 
 const memory = () =>
-  betterAuth({ ...shared, database: database(), plugins: [testUtils()] });
+  betterAuth({ ...shared, database: memoryDatabase(), plugins: [testUtils()] });
 
 const plugged = () =>
   betterAuth({
     ...shared,
-    database: database(),
+    database: memoryDatabase(),
     plugins: [
       organization(),
       apiKey({ enableSessionForAPIKeys: true }),
@@ -76,12 +80,28 @@ export type Tested = BetterAuth.Instance & {
   readonly $context: Promise<{ readonly test: TestHelpers }>;
 };
 
-export const app = <A extends Tested>(name: string, instance: A) => {
+type Breaking = Effect.Effect<void, never, Scope.Scope | SqlClient.SqlClient>;
+
+const memoryBreaking: Breaking = Effect.acquireRelease(
+  Effect.sync(() => {
+    failing.database = true;
+  }),
+  () =>
+    Effect.sync(() => {
+      failing.database = false;
+    })
+);
+
+export const app = <A extends Tested>(
+  name: string,
+  instance: A | Effect.Effect<A, never, SqlClient.SqlClient>,
+  sqlBreaking?: Breaking
+) => {
   class Auth extends BetterAuth.Service<Auth>()(`test/${name}`, instance) {}
 
   const Login = Authentication.make(`test.${name}`, CurrentUser, {
     security: Contract.credentials({
-      cookie: BetterAuth.sessionCookie(instance),
+      cookie: BetterAuth.sessionCookie({ options: shared }),
     }),
     error: Contract.Unavailable,
     principal: (user) => user.id,
@@ -105,9 +125,28 @@ export const app = <A extends Tested>(name: string, instance: A) => {
     Layer.provideMerge(Auth.layer)
   );
 
-  return { Auth, Http, routes, instance };
+  const served = CoreTesting.layer(routes).pipe(
+    Layer.provideMerge(
+      sqlBreaking === undefined
+        ? Auth.layer
+        : Layer.effectDiscard(Auth.migrate).pipe(Layer.provideMerge(Auth.layer))
+    ),
+    Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
+  );
+
+  return { Auth, Http, served, breaking: sqlBreaking ?? memoryBreaking };
 };
 
 export const memoryApp = app("Memory", memory());
 
-export const pluggedApp = app("Plugged", plugged());
+export const pluggedInstance = plugged();
+
+export const pluggedApp = app("Plugged", pluggedInstance);
+
+export const sqliteApp = app(
+  "Sqlite",
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({ ...shared, database, plugins: [testUtils()] })
+  ),
+  SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(Effect.orDie)
+);

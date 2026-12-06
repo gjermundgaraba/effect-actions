@@ -3,7 +3,8 @@ import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import type { BetterAuthOptions } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { getCookies } from "better-auth/cookies";
-import { Context, Data, Effect, Layer } from "effect";
+import { getMigrations } from "better-auth/db/migration";
+import { Context, Data, Effect, Layer, Predicate } from "effect";
 import type { Scope } from "effect";
 import type { HttpServerError } from "effect/http";
 import {
@@ -15,6 +16,10 @@ import {
 } from "effect/http";
 
 import { Unavailable } from "../contract/Contract.js";
+import { calling } from "./caller.js";
+import { migratingOf } from "./database.js";
+
+export { database } from "./database.js";
 
 /** A Better Auth instance, as `betterAuth(options)` returns it, whatever its options and plugins. */
 export interface Instance {
@@ -23,7 +28,7 @@ export interface Instance {
     readonly [endpoint: string]: (context: never) => Promise<unknown>;
   };
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<object>;
+  readonly $context: Promise<{ readonly adapter: unknown }>;
   readonly $Infer: { readonly Session: unknown };
 }
 
@@ -50,6 +55,18 @@ export class BetterAuthError extends Data.TaggedError("BetterAuthError")<{
     return reason._tag === "Refused"
       ? `Better Auth refused the call with ${reason.status}${reason.code === undefined ? "" : ` ${reason.code}`}: ${reason.message}`
       : "Better Auth could not answer the call";
+  }
+}
+
+/**
+ * `migrate` found tables Better Auth cannot write: `problems` holds Better Auth's own sentence for
+ * each, such as a required column it never writes, and nothing was migrated.
+ */
+export class SchemaDrift extends Data.TaggedError("SchemaDrift")<{
+  readonly problems: readonly string[];
+}> {
+  override get message(): string {
+    return `Better Auth's tables drifted from its schema:\n${this.problems.join("\n")}`;
   }
 }
 
@@ -140,20 +157,57 @@ type Endpoint = (context?: unknown) => Promise<unknown>;
 const make = <A extends Instance>(instance: A) =>
   Effect.map(
     attempt(async () => await instance.$context),
-    (): Auth<A> => ({
+    ({ adapter }): Auth<A> => ({
       instance,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       api: Object.fromEntries(
         Object.entries(instance.api).map(([name, endpoint]) => [
           name,
           (context?: unknown) =>
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            attempt(async () => await (endpoint as Endpoint)(context)),
+            Effect.flatMap(Effect.context(), (caller) =>
+              attempt(
+                async () =>
+                  await calling(
+                    adapter,
+                    caller,
+                    async () =>
+                      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                      await (endpoint as Endpoint)(context)
+                  )
+              )
+            ),
         ])
       ) as Api<A>,
       cookie: sessionCookie(instance),
     })
   );
+
+const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
+  const ours = migratingOf(options.database);
+
+  if (ours === undefined && Predicate.isFunction(options.database)) {
+    return yield* Effect.die(
+      new Error(
+        "migrate runs Better Auth's migrations over BetterAuth.database or a database Better Auth reads through Kysely, not over an adapter: run that adapter's own migrations"
+      )
+    );
+  }
+
+  const migrations = yield* attempt(
+    async () =>
+      await getMigrations(
+        ours === undefined ? options : { ...options, database: ours }
+      )
+  );
+
+  if (migrations.schemaProblems.length > 0) {
+    return yield* new SchemaDrift({ problems: migrations.schemaProblems });
+  }
+
+  yield* attempt(async () => {
+    await migrations.runMigrations();
+  });
+});
 
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
 export type ServiceClass<
@@ -172,6 +226,16 @@ export type ServiceClass<
     E | BetterAuthError,
     Exclude<R, Scope.Scope>
   >;
+  /**
+   * Runs Better Auth's migrations, creating the tables and columns its options and plugins
+   * write, as `Layer.effectDiscard(Auth.migrate)` at startup. It fails with `SchemaDrift`, and
+   * migrates nothing, when a table holds a column Better Auth cannot write.
+   *
+   * **Gotchas**
+   *
+   * - Over an adapter other than `BetterAuth.database`, such as `memoryAdapter`, Drizzle's or Prisma's, it dies: that adapter's own tool migrates its tables.
+   */
+  readonly migrate: Effect.Effect<void, BetterAuthError | SchemaDrift, Self>;
   /**
    * Native routes serving Better Auth's own endpoints, everything under its `basePath`
    * (`/api/auth` when left out), or only the `paths` under it given.
@@ -208,6 +272,7 @@ export const Service =
 
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
+      migrate: Tag.use(({ instance: auth }) => migrate(auth.options)),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
