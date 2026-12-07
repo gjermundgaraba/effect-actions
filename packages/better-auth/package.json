@@ -28,14 +28,12 @@
   "sideEffects": false,
   "exports": {
     "./BetterAuth": "./src/better-auth/BetterAuth.ts",
-    "./Contract": "./src/contract/Contract.ts",
     "./Testing": "./src/testing/Testing.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       "./BetterAuth": "./dist/BetterAuth.mjs",
-      "./Contract": "./dist/Contract.mjs",
       "./Testing": "./dist/Testing.mjs",
       "./package.json": "./package.json"
     },

@@ -2,7 +2,6 @@ import { apiKey } from "@better-auth/api-key";
 import { PgliteClient } from "@effect/sql-pglite";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
@@ -13,6 +12,7 @@ import { bearer, organization, testUtils } from "better-auth/plugins";
 import type { TestHelpers } from "better-auth/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
+import { HttpApiSecurity } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
 export class CurrentUser extends Context.Service<
@@ -99,9 +99,14 @@ export const app = <A extends Tested, R = never>(
   class Auth extends BetterAuth.Service<Auth>()(`test/${name}`, instance) {}
 
   const Login = Authentication.make(`test.${name}`, CurrentUser, {
-    security: Contract.credentials({
-      cookie: BetterAuth.sessionCookie({ options: shared }),
-    }),
+    security: {
+      session: HttpApiSecurity.apiKey({
+        in: "cookie",
+        key: BetterAuth.sessionCookie({ options: shared }),
+      }),
+      token: HttpApiSecurity.bearer,
+      key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+    },
     principal: (user) => user.id,
   });
 

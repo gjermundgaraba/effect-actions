@@ -169,7 +169,7 @@ export interface Auth<A extends Instance> {
 /**
  * The name the instance `auth` gives its session cookie: `better-auth.session_token`, after
  * `advanced.cookiePrefix` or `advanced.cookies.session_token.name`, with `__Secure-` first over
- * HTTPS. A server gives it to `Contract.credentials({ cookie })` for the descriptor it serves.
+ * HTTPS. A server keys the cookie scheme of the descriptor it serves with it.
  */
 export const sessionCookie = (auth: Pick<Instance, "options">): string =>
   getCookies(auth.options).sessionToken.name;
@@ -602,14 +602,15 @@ const cookiesOf = (security: Authentication.Any["security"]) =>
 
 /**
  * The provider of `descriptor`, from Better Auth: each request's headers go to the `service`'s
- * instance, whose plugins decide which credential, a cookie, a `bearer()` token or an API key,
- * resolves the session, and `identity` turns that session into the caller, or refuses it. The
- * cookies Better Auth answers with, such as a renewed session's, reach the response. A lookup
- * failing for any reason but the credential, such as the database, is `Action.Unavailable`, a 503.
+ * instance, whose plugins decide which credential, a cookie, a `bearer()` token or an API key in
+ * the header its API key plugin reads, `x-api-key` by default, resolves the session, and
+ * `identity` turns that session into the caller, or refuses it. The cookies Better Auth answers
+ * with, such as a renewed session's, reach the response. A lookup failing for any reason but the
+ * credential, such as the database, is `Action.Unavailable`, a 503.
  *
  * **Gotchas**
  *
- * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: build the server's descriptor with `Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })`.
+ * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: key the server's cookie scheme with `BetterAuth.sessionCookie(auth)`.
  * - Better Auth sees the request without the credentials the descriptor did not choose, the chosen being the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  */
@@ -654,7 +655,7 @@ export const layer = <
       if (strange.length > 0) {
         return yield* Effect.die(
           new Error(
-            `Authentication "${descriptor.name}" reads the cookie ${strange.join(", ")}, but Better Auth names its session cookie ${cookie}: build the server's descriptor with Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })`
+            `Authentication "${descriptor.name}" reads the cookie ${strange.join(", ")}, but Better Auth names its session cookie ${cookie}: key the server's cookie scheme with BetterAuth.sessionCookie(auth)`
           )
         );
       }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
@@ -9,6 +8,7 @@ import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Cause, Effect, Exit, Layer } from "effect";
 import type { Scope } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiSecurity } from "effect/http-api";
 
 import {
   CurrentUser,
@@ -156,7 +156,7 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
   const { Auth } = pluggedApp;
 
   const Tokens = Authentication.make("test.Tokens", CurrentUser, {
-    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    security: HttpApiSecurity.bearer,
     principal: (user) => user.id,
   });
 
@@ -258,7 +258,7 @@ describe("BetterAuth.layer's cookie name", () => {
         const { Auth } = memoryApp;
 
         const Login = Authentication.make("test.Stale", CurrentUser, {
-          security: Contract.credentials({ cookie: "session" }),
+          security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
           principal: (user) => user.id,
         });
 
@@ -272,7 +272,7 @@ describe("BetterAuth.layer's cookie name", () => {
           Cause.squash(Exit.isFailure(exit) ? exit.cause : Cause.empty)
         ).toStrictEqual(
           new Error(
-            'Authentication "test.Stale" reads the cookie session, but Better Auth names its session cookie better-auth.session_token: build the server\'s descriptor with Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })'
+            'Authentication "test.Stale" reads the cookie session, but Better Auth names its session cookie better-auth.session_token: key the server\'s cookie scheme with BetterAuth.sessionCookie(auth)'
           )
         );
       })

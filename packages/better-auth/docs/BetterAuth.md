@@ -4,13 +4,13 @@ How a Better Auth instance signs in the callers of protected actions. The packag
 
 ## Declare the credentials
 
-A descriptor's `security` is `Contract.credentials()`: the session cookie, a Bearer token and an API key, as one record of schemes. Leave out with `false` what the instance does not accept. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
+A descriptor's `security` names the credentials the instance accepts as Effect's native schemes, one or a record of several: the session cookie, a Bearer token for Better Auth's `bearer()` plugin and an API key in the header its API key plugin reads. Declare only what the instance accepts, as each scheme is a scheme in OpenAPI and a challenge on a 401; `BetterAuth.layer` reads the schemes by kind, so their names are yours. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
 
 ```ts example=better-auth-notes/src/identity/Identity.ts
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { Context, Schema } from "effect";
+import { HttpApiSecurity } from "effect/http-api";
 
 export interface User {
   readonly id: string;
@@ -21,9 +21,13 @@ export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "better-auth-notes/CurrentUser"
 ) {}
 
-export const loginFor = (cookie?: string) =>
+export const loginFor = (cookie = "better-auth.session_token") =>
   Authentication.make("better-auth-notes.Login", CurrentUser, {
-    security: Contract.credentials({ cookie }),
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: cookie }),
+      token: HttpApiSecurity.bearer,
+      key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+    },
     principal: (user) => user.id,
   });
 
@@ -33,7 +37,7 @@ export const McpLogin = Authentication.make(
   "better-auth-notes.McpLogin",
   CurrentUser,
   {
-    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    security: HttpApiSecurity.bearer,
     principal: (user) => user.id,
   }
 );

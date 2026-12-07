@@ -1,7 +1,6 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
@@ -12,6 +11,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { jwt, testUtils } from "better-auth/plugins";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiSecurity } from "effect/http-api";
 
 import { CurrentUser, WhoAmI } from "../support/app.js";
 
@@ -55,7 +55,7 @@ const instance = betterAuth({
 class Auth extends BetterAuth.Service<Auth>()("test/OAuth", instance) {}
 
 const Login = Authentication.make("test.OAuth", CurrentUser, {
-  security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+  security: HttpApiSecurity.bearer,
   principal: (user) => user.id,
 });
 
