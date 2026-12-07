@@ -18,11 +18,14 @@ jobs:
           cache: true
           run-install: false
       - run: vp install --frozen-lockfile
-      - name: Check that the tag names the package's version
+      - name: Check that the tag names every package's version
         if: startsWith(github.ref, 'refs/tags/v')
-        run: test "$(jq -r .version package.json)" = "${GITHUB_REF_NAME#v}"
+        run: |
+          for package in package.json packages/*/package.json; do
+            test "$(jq -r .version "$package")" = "${GITHUB_REF_NAME#v}" || { echo "$package is not at ${GITHUB_REF_NAME#v}"; exit 1; }
+          done
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: vp pm publish --no-git-checks
+        run: vp pm publish -r --no-git-checks
       - name: Pack without publishing (dispatch dry run)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: vp pm publish --dry-run --no-git-checks
+        run: vp pm publish -r --dry-run --no-git-checks

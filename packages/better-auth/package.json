@@ -1,7 +1,6 @@
 {
   "name": "@gjermundgaraba/effect-actions-better-auth",
   "version": "0.42.0",
-  "private": true,
   "description": "Protect effect-actions' surfaces with any Better Auth instance.",
   "keywords": [
     "authentication",
