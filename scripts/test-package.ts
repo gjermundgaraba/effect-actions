@@ -8,7 +8,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,9 +23,46 @@ const decodeInstalled = Schema.decodeUnknownSync(
   Schema.Struct({ version: Schema.String })
 );
 
+const decodeManifest = Schema.decodeUnknownSync(
+  Schema.Struct({
+    name: Schema.String,
+    peerDependencies: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String)
+    ),
+    publishConfig: Schema.Struct({
+      exports: Schema.Record(Schema.String, Schema.String),
+    }),
+  })
+);
+
+const packages = [
+  root,
+  ...readdirSync(path.join(root, "packages")).map((name) =>
+    path.join(root, "packages", name)
+  ),
+].map((directory) => ({
+  directory,
+  ...decodeManifest(
+    JSON.parse(readFileSync(path.join(directory, "package.json"), "utf-8"))
+  ),
+}));
+
+const workspaceNames = new Set(packages.map(({ name }) => name));
+
+const extensions = packages.flatMap(({ directory }) =>
+  directory === root
+    ? []
+    : [{ directory, checked: path.relative(root, directory) }]
+);
+
 const versionIn = (directory: string, name: string) =>
   decodeInstalled(
-    createRequire(path.join(directory, "package.json"))(`${name}/package.json`)
+    JSON.parse(
+      readFileSync(
+        path.join(directory, "node_modules", name, "package.json"),
+        "utf-8"
+      )
+    )
   ).version;
 
 const compilerOptions = {
@@ -91,7 +127,9 @@ const refuseUndocumented = (directory: string, entries: readonly string[]) => {
         source === undefined ? undefined : checker.getSymbolAtLocation(source);
 
       if (module === undefined) {
-        return [`${entry} (not found)`];
+        throw new Error(
+          `${entry} is not in the package: build the declaration its export names`
+        );
       }
 
       return checker
@@ -153,8 +191,19 @@ const run = (command: string, args: readonly string[], cwd = consumer) =>
   execFileSync(command, args, { cwd, stdio: "inherit" });
 
 try {
-  const tarball = path.join(consumer, "effect-actions.tgz");
-  run("vp", ["pm", "pack", "--out", tarball], root);
+  const tarballs = packages.map(({ directory, name }): [string, string] => {
+    const tarball = path.join(consumer, `${path.basename(name)}.tgz`);
+    run("vp", ["pm", "pack", "--out", tarball], directory);
+
+    return [name, `file:${tarball}`];
+  });
+
+  const peers = packages.flatMap(({ directory, peerDependencies = {} }) =>
+    Object.keys(peerDependencies)
+      .filter((peer) => !workspaceNames.has(peer))
+      .map((peer): [string, string] => [peer, versionIn(directory, peer)])
+  );
+
   writeFileSync(
     path.join(consumer, "package.json"),
     JSON.stringify({
@@ -162,22 +211,29 @@ try {
       type: "module",
       devEngines: manifest.devEngines,
       dependencies: {
-        [manifest.name]: `file:${tarball}`,
-        effect: versionIn(root, "effect"),
+        ...Object.fromEntries(peers),
+        ...Object.fromEntries(tarballs),
         typescript: manifest.devDependencies.typescript,
+        "@types/node": manifest.devDependencies["@types/node"],
       },
     })
   );
 
   writeFileSync(
+    path.join(consumer, "pnpm-workspace.yaml"),
+    "strictPeerDependencies: true\n"
+  );
+
+  const consumerOptions = {
+    ...compilerOptions,
+    skipLibCheck: false,
+    lib: ["es2023", "esnext.disposable", "dom", "dom.iterable"],
+  };
+
+  writeFileSync(
     path.join(consumer, "tsconfig.json"),
     JSON.stringify({
-      compilerOptions: {
-        ...compilerOptions,
-        skipLibCheck: false,
-        types: [],
-        lib: ["es2023", "esnext.disposable", "dom", "dom.iterable"],
-      },
+      compilerOptions: { ...consumerOptions, types: [] },
       include: ["*.ts", "quickstart/**/*.ts"],
     })
   );
@@ -185,14 +241,38 @@ try {
     recursive: true,
   });
 
-  run("vp", ["install", "--ignore-scripts", "--no-frozen-lockfile"]);
-  const installed = path.join(consumer, "node_modules", manifest.name);
+  for (const { directory, checked } of extensions) {
+    cpSync(
+      path.join(directory, "scripts/package-consumer"),
+      path.join(consumer, checked),
+      { recursive: true }
+    );
+    writeFileSync(
+      path.join(consumer, checked, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { ...consumerOptions, types: ["node"] },
+        include: ["*.ts"],
+      })
+    );
+  }
 
-  refuseUnshipped(root, installed);
+  run("vp", ["install", "--ignore-scripts", "--no-frozen-lockfile"]);
+
+  const installedOf = (name: string) =>
+    path.join(consumer, "node_modules", name);
+
+  for (const { directory, name } of packages) {
+    refuseUnshipped(directory, installedOf(name));
+  }
+
   refuseUndocumented(
     consumer,
-    entriesOf(installed, manifest.publishConfig.exports)
+    packages.flatMap(({ name, publishConfig }) =>
+      entriesOf(installedOf(name), publishConfig.exports)
+    )
   );
+
+  const installed = installedOf(manifest.name);
 
   const quickstart = path.join(installed, "examples", "quickstart", "src");
 
@@ -218,13 +298,18 @@ try {
     'export { routes } from "./quickstart/routes.js";\n'
   );
 
-  run(process.execPath, [
-    path.join(consumer, "node_modules/typescript/bin/tsc"),
-  ]);
+  const tsc = path.join(consumer, "node_modules/typescript/bin/tsc");
+
+  run(process.execPath, [tsc]);
 
   refuseInternalKeys(path.join(consumer, "declarations.d.ts"));
 
   run(process.execPath, ["index.js"]);
+
+  for (const { checked } of extensions) {
+    run(process.execPath, [tsc, "-p", checked]);
+    run(process.execPath, [path.join(checked, "index.js")]);
+  }
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }

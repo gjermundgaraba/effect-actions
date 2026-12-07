@@ -49,7 +49,7 @@ The owner's design preferences are in [`.agents/principles.md`](.agents/principl
 Vite+ (`vp`) selects the pinned Node and pnpm toolchain; `.agents/setup` installs it. Run `vp install` before starting and after pulling dependency changes.
 
 - `vp check` runs formatting, lint and type checks.
-- `vp test` runs the tests, and `vp run test:package` builds and packs the package and type-checks and runs it in a fresh consumer.
+- `vp test` runs the tests, and `vp run test:package` builds and packs every workspace package, installs them together in a fresh consumer with their peers' workspace versions, and type-checks and runs them there.
 - `vp run ready` runs all three, as CI's `check` job does.
 
 Run `vp run ready` before handing off changes. Check a change by hand with the `verify-effect-actions` skill. effect-actions has no deployed service (it releases on `v*` tags to npm), so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-effect-actions` true to the library.
