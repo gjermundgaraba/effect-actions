@@ -17,6 +17,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Redacted,
 } from "effect";
 import type { Scope } from "effect";
 import type { HttpServerError } from "effect/http";
@@ -27,6 +28,7 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import type { HttpApiSecurity } from "effect/http-api";
 
 import { callerOf, withCaller } from "./caller.js";
 import { joining } from "./database.js";
@@ -224,7 +226,7 @@ const make = <A extends Instance>(instance: A) =>
     })
   );
 
-const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
+const planned = Effect.fnUntraced(function* (options: BetterAuthOptions) {
   if (
     options.database === undefined ||
     Predicate.isFunction(options.database)
@@ -246,10 +248,23 @@ const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
     return yield* new SchemaDrift({ problems });
   }
 
-  yield* attempt(async () => {
-    await migrations.runMigrations();
-  });
+  return migrations;
 });
+
+const migrate = (options: BetterAuthOptions) =>
+  Effect.flatMap(planned(options), (migrations) =>
+    attempt(async () => {
+      await migrations.runMigrations();
+    })
+  );
+
+const pending = (options: BetterAuthOptions) =>
+  Effect.flatMap(planned(options), (migrations) =>
+    Effect.map(
+      attempt(async () => await migrations.compileMigrations()),
+      (sql) => (sql === ";" ? "" : sql)
+    )
+  );
 
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
 export type ServiceClass<
@@ -278,6 +293,13 @@ export type ServiceClass<
    * - Over an adapter other than `BetterAuth.database`, such as `memoryAdapter`, Drizzle's or Prisma's, it dies: that adapter's own tool migrates its tables.
    */
   readonly migrate: Effect.Effect<void, BetterAuthError | SchemaDrift, Self>;
+  /**
+   * The SQL `migrate` would run now, empty when Better Auth's tables are current, failing with
+   * `SchemaDrift` as `migrate` does: to review a plugin's or an upgrade's schema change before it
+   * runs, or to fail startup on one, `Effect.filterOrFail(Auth.pending, (sql) => sql === "", …)`,
+   * leaving the change to a migration of the application's own.
+   */
+  readonly pending: Effect.Effect<string, BetterAuthError | SchemaDrift, Self>;
   /**
    * Native routes serving Better Auth's own endpoints, everything under its `basePath`
    * (`/api/auth` when left out), or only the `paths` under it given.
@@ -315,6 +337,7 @@ export const Service =
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
       migrate: Tag.use(({ instance: auth }) => migrate(auth.options)),
+      pending: Tag.use(({ instance: auth }) => pending(auth.options)),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
@@ -511,6 +534,68 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
+const carrying = (
+  scheme: HttpApiSecurity.HttpApiSecurity,
+  credential: unknown
+): Headers => {
+  if (!Redacted.isRedacted(credential)) {
+    return new Headers();
+  }
+
+  const value = String(Redacted.value(credential));
+
+  if (scheme._tag === "Http") {
+    return new Headers({ authorization: `${scheme.scheme} ${value}` });
+  }
+
+  if (scheme._tag === "ApiKey" && scheme.in === "cookie") {
+    return new Headers({
+      cookie: `${scheme.key}=${encodeURIComponent(value)}`,
+    });
+  }
+
+  if (scheme._tag === "ApiKey" && scheme.in === "header") {
+    return new Headers({ [scheme.key]: value });
+  }
+
+  return new Headers();
+};
+
+const isScheme = (
+  security: Authentication.Any["security"]
+): security is HttpApiSecurity.HttpApiSecurity =>
+  Predicate.hasProperty(security, "_tag");
+
+const chosenOf = (
+  security: Authentication.Any["security"],
+  presented: unknown
+): Headers => {
+  const single = isScheme(security);
+
+  const named = Object.entries(
+    isScheme(security) ? { "": security } : security
+  );
+
+  const found = single
+    ? named[0]
+    : named.find(
+        ([name]) =>
+          Predicate.hasProperty(presented, "scheme") &&
+          presented.scheme === name
+      );
+
+  if (found === undefined) {
+    return new Headers();
+  }
+
+  return carrying(
+    found[1],
+    !single && Predicate.hasProperty(presented, "credential")
+      ? presented.credential
+      : presented
+  );
+};
+
 const cookiesOf = (security: Authentication.Any["security"]) =>
   Object.values("_tag" in security ? { security } : security).flatMap(
     (scheme) =>
@@ -527,7 +612,7 @@ const cookiesOf = (security: Authentication.Any["security"]) =>
  * **Gotchas**
  *
  * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: build the server's descriptor with `Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })`.
- * - Better Auth, not the descriptor's order, decides between credentials: with `bearer()`, a token whose signature fails falls back to the session cookie sent with it, and the call succeeds as the cookie's user.
+ * - Better Auth sees only the credential the descriptor chose, the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  */
 export const layer = <
@@ -576,7 +661,7 @@ export const layer = <
         );
       }
 
-      return () =>
+      return (presented: unknown) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -585,7 +670,14 @@ export const layer = <
           );
 
           const found = yield* called(
-            async () => await lookup(instance, web),
+            async () =>
+              await lookup(
+                instance,
+                new Request(web.url, {
+                  method: web.method,
+                  headers: chosenOf(descriptor.security, presented),
+                })
+              ),
             (cause) =>
               isAPIError(cause) && cause.statusCode < 500
                 ? new Action.Unauthenticated()

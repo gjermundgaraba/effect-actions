@@ -106,7 +106,7 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
     },
     acquireConnection: async () => {
       const caller = await callerOf();
-      const open: Open = { context: Context.merge(build, caller), caller };
+      const open: Open = { context: Context.merge(caller, build), caller };
 
       const connection: DatabaseConnection = {
         executeQuery: async <R>(query: CompiledQuery) => {

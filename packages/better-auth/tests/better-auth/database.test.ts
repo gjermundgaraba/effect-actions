@@ -48,6 +48,57 @@ describe.each([
   );
 });
 
+class Separate extends BetterAuth.Service<Separate>()(
+  "test/Separate",
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({
+      baseURL: "http://localhost",
+      secret: "a-test-secret-of-at-least-32-characters",
+      emailAndPassword: { enabled: true },
+      logger: { disabled: true },
+      database,
+    })
+  )
+) {}
+
+it.effect(
+  "keeps an instance built on its own SqlClient there when the caller holds the application's",
+  () =>
+    Effect.gen(function* () {
+      const { api } = yield* Separate;
+      const application = yield* SqlClient.SqlClient;
+
+      yield* application.withTransaction(
+        api.signUpEmail({
+          body: {
+            email: "ada@example.com",
+            password: "a-long-password",
+            name: "Ada",
+          },
+        })
+      );
+
+      expect(
+        yield* application`SELECT name FROM sqlite_master WHERE type = 'table'`
+      ).toStrictEqual([]);
+      expect(
+        (yield* api.signInEmail({
+          body: { email: "ada@example.com", password: "a-long-password" },
+        })).user.email
+      ).toBe("ada@example.com");
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.effectDiscard(Separate.migrate).pipe(
+            Layer.provideMerge(Separate.layer),
+            Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+          ),
+          SqliteClient.layer({ filename: ":memory:" })
+        )
+      )
+    )
+);
+
 describe("Service.migrate", () => {
   const tables = SqlClient.SqlClient.use(
     (sql) =>
@@ -56,17 +107,26 @@ describe("Service.migrate", () => {
       }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`
   );
 
-  it.effect("creates Better Auth's tables on a fresh database", () =>
-    Effect.gen(function* () {
-      yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
+  it.effect(
+    "creates Better Auth's tables on a fresh database, the SQL pending named before",
+    () =>
+      Effect.gen(function* () {
+        const before = yield* Auth.pending.pipe(Effect.provide(Auth.layer));
 
-      expect((yield* tables).map(({ name }) => name)).toStrictEqual([
-        "account",
-        "session",
-        "user",
-        "verification",
-      ]);
-    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
+        expect(before).toContain('create table "session"');
+        expect((yield* tables).map(({ name }) => name)).toStrictEqual([]);
+
+        yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
+
+        expect(yield* Auth.pending.pipe(Effect.provide(Auth.layer))).toBe("");
+
+        expect((yield* tables).map(({ name }) => name)).toStrictEqual([
+          "account",
+          "session",
+          "user",
+          "verification",
+        ]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
   );
 
   it.effect(
