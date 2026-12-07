@@ -23,5 +23,5 @@ When users will see the change, take a screenshot of each state it changes befor
 A spec is for a person who hasn't seen the code, in this order. Like the pull request in `landing-a-change`, it opens with Why and How.
 
 - **Why:** the problem it solves, in a few lines, with a link to the issue, which holds it too. For a bug, the root cause.
-- **How:** the design in its own terms, in short sections a person can read one at a time. Show a change to the architecture, such as a new part, a flow between parts or a new state, in a diagram written as text the tracker renders, such as a Mermaid block, so a person can edit it. Add an example where it says more than prose, such as a message, or an input before and after.
+- **How:** the design in its own terms, in short sections a person can read one at a time. Show a change to the architecture, such as a new part, a flow between parts or a new state, in a diagram written as text the tracker renders, such as a Mermaid block, so a person can edit it. For a picture such a diagram can't draw, generate an image and upload it to the spec. Add an example where it says more than prose, such as a message, or an input before and after.
 - **Choices:** each choice the design makes, the alternative it ruled out, and the open issues it was checked against.
