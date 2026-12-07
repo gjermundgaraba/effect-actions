@@ -259,7 +259,10 @@ const migrate = (options: BetterAuthOptions) =>
 
 const pending = (options: BetterAuthOptions) =>
   Effect.flatMap(planned(options), (migrations) =>
-    migrations.toBeCreated.length + migrations.toBeAdded.length === 0
+    migrations.toBeCreated.length +
+      migrations.toBeAdded.length +
+      migrations.toBeAddedIndexes.length ===
+    0
       ? Effect.succeed("")
       : attempt(async () => await migrations.compileMigrations())
   );
@@ -289,6 +292,7 @@ export type ServiceClass<
    * **Gotchas**
    *
    * - Over an adapter other than `BetterAuth.database`, such as `memoryAdapter`, Drizzle's or Prisma's, it dies: that adapter's own tool migrates its tables.
+   * - A `modelName` naming a schema, such as `core.members`, is never found, so it plans to create every such table again: name the tables bare and give Postgres the schema with `database: { ...(yield* BetterAuth.database), schemaName: "core" }`.
    */
   readonly migrate: Effect.Effect<void, BetterAuthError | SchemaDrift, Self>;
   /**
@@ -459,6 +463,10 @@ export interface LayerOptions<A extends Instance, L> {
    * How a request becomes what `identity` takes, replacing `getSession({ headers, returnHeaders: true })`,
    * such as `accessToken`: a `null` response, or an `APIError` below 500, refuses the caller; any
    * other failure is `Action.Unavailable`.
+   *
+   * **Gotchas**
+   *
+   * - Its `request` carries no body, and no credential header the descriptor didn't choose: the body stays the action's to read.
    */
   readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
 }
@@ -579,7 +587,11 @@ const withChosenAlone = (
     }
   }
 
-  return new Request(request.url, { method: request.method, headers });
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    signal: request.signal,
+  });
 };
 
 const cookiesOf = (security: Authentication.Any["security"]) =>
