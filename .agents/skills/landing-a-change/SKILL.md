@@ -27,6 +27,7 @@ The title says in plain words what changes for the people who use the project. T
 
 - **Why:** the problem or request the change answers, with a link to the issue or spec.
 - **How:** the approach in a few lines, in the design's own terms, not a list of files.
+- **Database:** each change to a database's schema or stored data, with the reason for it. Leave it out when no database changes.
 - **Watch for:** each thing a reviewer must know before merging, such as a breaking change, a behaviour that changes, a migration, a choice you made by yourself, or a check you could not run. Leave it out when there is none.
 - **Proof:** each check from step 2 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. When users can see the change, show it: each state it changes as one row of a table with the columns State, Before and After, so the two screenshots sit side by side, and a recording from the run in step 2 of each interaction it changes, such as a dialog opening, a form refusing input or a page scrolling.
 
