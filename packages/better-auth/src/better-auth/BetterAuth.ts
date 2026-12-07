@@ -17,7 +17,6 @@ import {
   Layer,
   Option,
   Predicate,
-  Redacted,
 } from "effect";
 import type { Scope } from "effect";
 import type { HttpServerError } from "effect/http";
@@ -260,10 +259,9 @@ const migrate = (options: BetterAuthOptions) =>
 
 const pending = (options: BetterAuthOptions) =>
   Effect.flatMap(planned(options), (migrations) =>
-    Effect.map(
-      attempt(async () => await migrations.compileMigrations()),
-      (sql) => (sql === ";" ? "" : sql)
-    )
+    migrations.toBeCreated.length + migrations.toBeAdded.length === 0
+      ? Effect.succeed("")
+      : attempt(async () => await migrations.compileMigrations())
   );
 
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
@@ -298,6 +296,10 @@ export type ServiceClass<
    * `SchemaDrift` as `migrate` does: to review a plugin's or an upgrade's schema change before it
    * runs, or to fail startup on one, `Effect.filterOrFail(Auth.pending, (sql) => sql === "", …)`,
    * leaving the change to a migration of the application's own.
+   *
+   * **Gotchas**
+   *
+   * - Over an adapter other than `BetterAuth.database` it dies, as `migrate` does.
    */
   readonly pending: Effect.Effect<string, BetterAuthError | SchemaDrift, Self>;
   /**
@@ -534,70 +536,54 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
-const carrying = (
-  scheme: HttpApiSecurity.HttpApiSecurity,
-  credential: unknown
-): Headers => {
-  if (!Redacted.isRedacted(credential)) {
-    return new Headers();
-  }
-
-  const value = String(Redacted.value(credential));
-
-  if (scheme._tag === "Http") {
-    return new Headers({ authorization: `${scheme.scheme} ${value}` });
-  }
-
-  if (scheme._tag === "ApiKey" && scheme.in === "cookie") {
-    return new Headers({
-      cookie: `${scheme.key}=${encodeURIComponent(value)}`,
-    });
-  }
-
-  if (scheme._tag === "ApiKey" && scheme.in === "header") {
-    return new Headers({ [scheme.key]: value });
-  }
-
-  return new Headers();
-};
-
 const isScheme = (
   security: Authentication.Any["security"]
 ): security is HttpApiSecurity.HttpApiSecurity =>
   Predicate.hasProperty(security, "_tag");
 
-const chosenOf = (
+const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity) => {
+  if (scheme._tag !== "ApiKey") {
+    return "authorization";
+  }
+
+  return scheme.in === "header" ? scheme.key : scheme.in;
+};
+
+const withChosenAlone = (
   security: Authentication.Any["security"],
-  presented: unknown
-): Headers => {
-  const single = isScheme(security);
+  presented: unknown,
+  request: Request
+) => {
+  const schemes: ReadonlyArray<
+    readonly [string, HttpApiSecurity.HttpApiSecurity]
+  > = isScheme(security) ? [["", security]] : Object.entries(security);
 
-  const named = Object.entries(
-    isScheme(security) ? { "": security } : security
-  );
-
-  const found = single
-    ? named[0]
-    : named.find(
+  const chosen = isScheme(security)
+    ? security
+    : schemes.find(
         ([name]) =>
           Predicate.hasProperty(presented, "scheme") &&
           presented.scheme === name
-      );
+      )?.[1];
 
-  if (found === undefined) {
-    return new Headers();
+  const kept = chosen === undefined ? undefined : carrierOf(chosen);
+  const headers = new Headers(request.headers);
+
+  for (const carrier of [
+    "cookie",
+    "authorization",
+    ...schemes.map(([, scheme]) => carrierOf(scheme)),
+  ]) {
+    if (carrier !== kept) {
+      headers.delete(carrier);
+    }
   }
 
-  return carrying(
-    found[1],
-    !single && Predicate.hasProperty(presented, "credential")
-      ? presented.credential
-      : presented
-  );
+  return new Request(request.url, { method: request.method, headers });
 };
 
 const cookiesOf = (security: Authentication.Any["security"]) =>
-  Object.values("_tag" in security ? { security } : security).flatMap(
+  Object.values(isScheme(security) ? { security } : security).flatMap(
     (scheme) =>
       scheme._tag === "ApiKey" && scheme.in === "cookie" ? [scheme.key] : []
   );
@@ -612,7 +598,7 @@ const cookiesOf = (security: Authentication.Any["security"]) =>
  * **Gotchas**
  *
  * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: build the server's descriptor with `Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })`.
- * - Better Auth sees only the credential the descriptor chose, the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
+ * - Better Auth sees the request without the credentials the descriptor did not choose, the chosen being the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  */
 export const layer = <
@@ -673,10 +659,7 @@ export const layer = <
             async () =>
               await lookup(
                 instance,
-                new Request(web.url, {
-                  method: web.method,
-                  headers: chosenOf(descriptor.security, presented),
-                })
+                withChosenAlone(descriptor.security, presented, web)
               ),
             (cause) =>
               isAPIError(cause) && cause.statusCode < 500

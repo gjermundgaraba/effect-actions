@@ -203,6 +203,45 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
   );
 });
 
+it.effect(
+  "keeps a sign-in Better Auth was told not to remember a browser-session cookie",
+  () =>
+    Effect.gen(function* () {
+      const { api } = yield* sqliteApp.Auth;
+
+      yield* api.signUpEmail({
+        body: {
+          email: "ada@example.com",
+          password: "a-long-password",
+          name: "Ada",
+        },
+      });
+
+      const { headers } = yield* api.signInEmail({
+        body: {
+          email: "ada@example.com",
+          password: "a-long-password",
+          rememberMe: false,
+        },
+        returnHeaders: true,
+      });
+
+      const answer = yield* sent(
+        HttpClientRequest.setHeader(
+          whoAmI,
+          "cookie",
+          headers
+            .getSetCookie()
+            .map((cookie) => cookie.split(";", 1)[0])
+            .join("; ")
+        )
+      );
+
+      expect(answer.status).toBe(200);
+      expect(answer.cookies).not.toMatch(/session_token=[^;]*;[^,]*Max-Age/iu);
+    }).pipe(Effect.provide(sqliteApp.served))
+);
+
 describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
   everyInstance(sqliteApp);
 });

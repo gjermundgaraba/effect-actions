@@ -172,13 +172,13 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 
 ## Which credential wins
 
-effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees that credential alone: a descriptor of Bearer alone never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
+effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request without the credentials the descriptor did not choose, its other cookies and headers kept: a descriptor of Bearer alone never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
 
 A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRpc` no renewed cookie reaches the client.
 
 ## Sign in from a browser
 
-A browser signs in with Better Auth's own client, `createAuthClient` from `better-auth/client`, whose `signIn.email` and `signUp.email` resolve `{ data, error }` and set the session cookie; nothing of this package runs there. Wrap a call in `Effect.tryPromise` and turn its `error`, `{ code, message, status }`, into a tagged error of the application's, so its update matches on `code` rather than parsing a response by hand.
+A browser signs in with Better Auth's own client, `createAuthClient` from `better-auth/client`, whose `signIn.email` and `signUp.email` resolve `{ data, error }` and set the session cookie; nothing of this package runs there. Wrap a call in `Effect.tryPromise` and turn its `error`, `{ code, message, status }`, into a tagged error of the application's that keeps its `code`, rather than reading Better Auth's responses by hand.
 
 ## Sign in from an MCP client
 
