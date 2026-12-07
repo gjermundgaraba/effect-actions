@@ -25,7 +25,12 @@ import type { Errors } from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
 import { assertDistinctTags, errorList } from "../contract/declared.js";
 import type { ErrorsOf } from "../contract/declared.js";
-import { builtIns, scopeToken, Unauthenticated } from "../contract/errors.js";
+import {
+  builtIns,
+  scopeToken,
+  Unauthenticated,
+  Unavailable,
+} from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
 import type { Known } from "../contract/implementation.js";
 import { isScheme, providerOf, schemesOf } from "./provider.js";
@@ -282,7 +287,7 @@ const refusingOf = (
     },
     response: (error) => {
       if (!isRefusal(error)) {
-        return declaredResponse(declared, error);
+        return declaredResponse([Unavailable, ...declared], error);
       }
 
       return oauth ? answer(error, metadataUrl) : plain(error);
@@ -311,7 +316,7 @@ type DeclaredOf<D> = D extends { readonly error: infer E extends Errors }
  * naming scopes. `HttpServerResponse.toWeb` gives it as a web `Response`.
  */
 export const refusalResponse = <D extends Any = never>(
-  error: Refusal | DeclaredOf<D>,
+  error: Refusal | Unavailable | DeclaredOf<D>,
   options?: RefusalResponseOptions<D>
 ): HttpServerResponse.HttpServerResponse => {
   const refusing = refusingOf(
@@ -417,7 +422,7 @@ export interface Options<A = unknown> {
    *
    * **Gotchas**
    *
-   * - A failure that is not the caller's, such as an issuer the verifier cannot reach, belongs here with `{ httpApiStatus: 503 }`: an `Unauthenticated` would have the caller sign in again.
+   * - A failure that is not the caller's, such as an issuer the verifier cannot reach, is the built-in `Action.Unavailable`, which every verifier may fail with undeclared, or an error of its own declared here with `{ httpApiStatus: 503 }`: an `Unauthenticated` would have the caller sign in again.
    */
   readonly error?: Errors | Errors[number];
   /**
@@ -559,7 +564,7 @@ export type { Any, Descriptor, Provider } from "./provider.js";
 /**
  * A descriptor's verifier: the credential its scheme decodes, as Effect's own decoder gives
  * it, or for a record of schemes `{ scheme, credential }`, the chosen scheme's name and its
- * credential, to the identity, or a refusal, or an error the descriptor declares, `E`. Its services
+ * credential, to the identity, or a refusal, `Action.Unavailable`, or an error the descriptor declares, `E`. Its services
  * belong to the request; one it needs at startup, such as a user directory, is yielded by an
  * Effect that builds the verifier, given to `layer` in its place. It sets a header on the
  * response, whether the call then succeeds or is refused, with
@@ -576,7 +581,7 @@ export type { Any, Descriptor, Provider } from "./provider.js";
  */
 export type Verify<A, S extends Schemes, R, E = never> = (
   credential: Presented<S>
-) => Effect.Effect<A, Refusal | E, R>;
+) => Effect.Effect<A, Refusal | Unavailable | E, R>;
 
 /** What `layer` takes besides the descriptor and the verifier. */
 export interface LayerOptions<EP = never, RP = never> {

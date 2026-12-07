@@ -102,7 +102,6 @@ export const app = <A extends Tested, R = never>(
     security: Contract.credentials({
       cookie: BetterAuth.sessionCookie({ options: shared }),
     }),
-    error: Contract.Unavailable,
     principal: (user) => user.id,
   });
 

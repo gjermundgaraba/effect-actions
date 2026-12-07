@@ -14,7 +14,12 @@ import type * as Action from "../contract/Action.js";
 import { Anyone } from "../contract/caller.js";
 import type { Called } from "../contract/caller.js";
 import { errorSchemas } from "../contract/declared.js";
-import { Forbidden, Refusal, Unauthenticated } from "../contract/errors.js";
+import {
+  Forbidden,
+  isUnavailable,
+  Refusal,
+  Unauthenticated,
+} from "../contract/errors.js";
 import { declaredStatus } from "../contract/status.js";
 import { promote } from "./provider.js";
 import type { Any } from "./provider.js";
@@ -24,7 +29,10 @@ type Declared = Action.Errors[number];
 const responseOf = (schema: Declared, error: Declared["Type"]) =>
   HttpServerResponse.jsonUnsafe(
     Schema.encodeUnknownSync(Schema.toCodecJson(schema))(error),
-    { status: declaredStatus(schema) }
+    {
+      status: declaredStatus(schema),
+      ...(isUnavailable(error) ? { headers: { "retry-after": "1" } } : {}),
+    }
   );
 
 export const declaredResponse = (

@@ -15,7 +15,6 @@ export class CurrentUser extends Context.Service<CurrentUser, User>()(
 export const loginFor = (cookie?: string) =>
   Authentication.make("better-auth-notes.Login", CurrentUser, {
     security: Contract.credentials({ cookie }),
-    error: Contract.Unavailable,
     principal: (user) => user.id,
   });
 
@@ -26,7 +25,6 @@ export const McpLogin = Authentication.make(
   CurrentUser,
   {
     security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
-    error: Contract.Unavailable,
     principal: (user) => user.id,
   }
 );

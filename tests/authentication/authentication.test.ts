@@ -1217,6 +1217,36 @@ describe("an error a descriptor declares", () => {
     ).toStrictEqual([Action.Forbidden]);
   });
 
+  it("is not needed for the built-in Action.Unavailable, answered 503 with Retry-After", async () => {
+    const Down = Authentication.make("test.Down", Identity, {
+      principal: (identity) => identity.id,
+    });
+
+    const down = new Action.Unavailable({ message: "Sign-in is down" });
+
+    const web = serve(
+      ActionHttp.layer(ActionHttp.make([Identify], { authentication: Down }), [
+        Action.implement(Identify, () => Effect.succeed("never"), {
+          authorize: Action.allowAll,
+        }),
+      ]).pipe(
+        Layer.provide(Authentication.layer(Down, () => Effect.fail(down)))
+      )
+    );
+
+    const answer = await web.handler(withBearer(request(), "down"));
+
+    expect([
+      answer.status,
+      answer.headers.get("retry-after"),
+      await answer.json(),
+    ]).toStrictEqual([
+      503,
+      "1",
+      Schema.encodeSync(Schema.toCodecJson(Action.Unavailable))(down),
+    ]);
+  });
+
   it("is the only failure besides a refusal refusalResponse renders", () => {
     expect(() =>
       // @ts-expect-error -- Without the descriptor declaring it, it is no answer authentication gives.

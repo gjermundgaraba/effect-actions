@@ -28,7 +28,6 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
-import { Unavailable } from "../contract/Contract.js";
 import { callerOf, withCaller } from "./caller.js";
 import { joining } from "./database.js";
 
@@ -434,7 +433,7 @@ export interface LayerOptions<A extends Instance, L> {
   /**
    * How a request becomes what `identity` takes, replacing `getSession({ headers, returnHeaders: true })`,
    * such as `accessToken`: a `null` response, or an `APIError` below 500, refuses the caller; any
-   * other failure is `Contract.Unavailable`.
+   * other failure is `Action.Unavailable`.
    */
   readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
 }
@@ -454,7 +453,7 @@ export interface AccessTokenOptions {
  *
  * **Gotchas**
  *
- * - It needs `@better-auth/oauth-provider` installed, which `@better-auth/mcp` depends on: without it, every call is `Contract.Unavailable`.
+ * - It needs `@better-auth/oauth-provider` installed, which `@better-auth/mcp` depends on: without it, every call is `Action.Unavailable`.
  * - A session cookie, a session token or an API key is refused: serve the endpoint signing in with OAuth, such as an MCP endpoint, with a descriptor of its own.
  */
 export const accessToken =
@@ -484,12 +483,6 @@ type Published<
     typeof Authentication.layer<Name, I, Id, S, E, never, never, never, P>
   >[2]
 >;
-
-type Declaring<E extends Action.Errors> = [Unavailable] extends [
-  E[number]["Type"],
-]
-  ? unknown
-  : { readonly error: "a list holding Contract.Unavailable" };
 
 type GetSession = (context: {
   readonly headers: Headers;
@@ -528,11 +521,11 @@ const cookiesOf = (security: Authentication.Any["security"]) =>
  * The provider of `descriptor`, from Better Auth: each request's headers go to the `service`'s
  * instance, whose plugins decide which credential, a cookie, a `bearer()` token or an API key,
  * resolves the session, and `identity` turns that session into the caller, or refuses it. The
- * cookies Better Auth answers with, such as a renewed session's, reach the response.
+ * cookies Better Auth answers with, such as a renewed session's, reach the response. A lookup
+ * failing for any reason but the credential, such as the database, is `Action.Unavailable`, a 503.
  *
  * **Gotchas**
  *
- * - The descriptor declares `Contract.Unavailable` in its `error`, or it is a type error: a lookup failing for any reason but the credential, such as the database, answers 503, never 401.
  * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: build the server's descriptor with `Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })`.
  * - Better Auth, not the descriptor's order, decides between credentials: with `bearer()`, a token whose signature fails falls back to the session cookie sent with it, and the call succeeds as the cookie's user.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
@@ -553,11 +546,15 @@ export const layer = <
   P extends Authentication.LayerOptions<unknown, unknown>["protectedResource"] =
     undefined,
 >(
-  descriptor: Authentication.Descriptor<I, Id, S, Name, E> & Declaring<E>,
+  descriptor: Authentication.Descriptor<I, Id, S, Name, E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
   identity: (
     session: NoInfer<L>
-  ) => Effect.Effect<NoInfer<Id>, Action.Refusal | E[number]["Type"], R>,
+  ) => Effect.Effect<
+    NoInfer<Id>,
+    Action.Refusal | Action.Unavailable | E[number]["Type"],
+    R
+  >,
   options?: LayerOptions<A, L> & Published<Name, I, Id, S, E, P>
 ) => {
   const lookup = options?.lookup ?? defaultLookup;
@@ -592,7 +589,7 @@ export const layer = <
             (cause) =>
               isAPIError(cause) && cause.statusCode < 500
                 ? new Action.Unauthenticated()
-                : new Unavailable()
+                : new Action.Unavailable()
           );
 
           yield* forward(found.headers);

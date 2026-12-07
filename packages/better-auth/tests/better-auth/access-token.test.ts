@@ -56,7 +56,6 @@ class Auth extends BetterAuth.Service<Auth>()("test/OAuth", instance) {}
 
 const Login = Authentication.make("test.OAuth", CurrentUser, {
   security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
-  error: Contract.Unavailable,
   principal: (user) => user.id,
 });
 

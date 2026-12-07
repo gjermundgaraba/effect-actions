@@ -42,7 +42,7 @@ import type { Anyone } from "../contract/caller.js";
 import type { Codec } from "../contract/codec.js";
 import { bindingErrors, bindingOf, eventErrors } from "../contract/declared.js";
 import type { Certain, ErrorsOf } from "../contract/declared.js";
-import { Forbidden, Unauthenticated } from "../contract/errors.js";
+import { Forbidden, Unauthenticated, Unavailable } from "../contract/errors.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import type {
@@ -248,7 +248,7 @@ export interface Options<E extends Action.Errors = Action.Errors> {
    * Native rpcs the binding serves beside its actions and event types, with their own schemas
    * and handlers: `RpcGroup.make(Upload)`. Under an `authentication`, each of their messages
    * authenticates as a protected action's does: its handler reads the identity, and the client
-   * receives the verifier's `Unauthenticated`, `Forbidden` (including any `scopes`), or declared error.
+   * receives the verifier's `Unauthenticated`, `Forbidden` (including any `scopes`), `Unavailable`, or declared error.
    *
    * **Gotchas**
    *
@@ -273,6 +273,7 @@ const authenticatedOf = (authentication: Authentication) =>
       error: Schema.Union([
         Unauthenticated,
         Forbidden,
+        Unavailable,
         ...authentication.error,
       ]),
     }
