@@ -83,7 +83,7 @@ export const authenticate = Authentication.layer(Login, verify, {
 });
 ```
 
-For a verifier built from startup services, see `authenticate` in [kitchen-sink/src/identity/authenticate.ts](../examples/kitchen-sink/src/identity/authenticate.ts); for a failure that is not the caller's, `Authentication.Options.error` and `IssuerUnavailable` in [kitchen-sink/src/identity/Identity.ts](../examples/kitchen-sink/src/identity/Identity.ts); to test as a signed-in caller, [Testing.md](Testing.md#test-as-a-signed-in-caller). What each surface answers a missing or refused credential with is on `Action.Unauthenticated` and `Action.Forbidden`, as [kitchen-sink/test/identity/identity.test.ts](../examples/kitchen-sink/test/identity/identity.test.ts) asserts, status and challenge included.
+For a verifier built from startup services, see `authenticate` in [kitchen-sink/src/identity/authenticate.ts](../examples/kitchen-sink/src/identity/authenticate.ts); for a failure that is not the caller's, the built-in `Action.Unavailable`, which a verifier may fail with undeclared, or a declared error of its own, as `Authentication.Options.error` says and `IssuerUnavailable` in [kitchen-sink/src/identity/Identity.ts](../examples/kitchen-sink/src/identity/Identity.ts) shows; to test as a signed-in caller, [Testing.md](Testing.md#test-as-a-signed-in-caller). What each surface answers a missing or refused credential with is on `Action.Unauthenticated` and `Action.Forbidden`, as [kitchen-sink/test/identity/identity.test.ts](../examples/kitchen-sink/test/identity/identity.test.ts) asserts, status and challenge included.
 
 ## Publish OAuth discovery
 

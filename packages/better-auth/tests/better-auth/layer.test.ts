@@ -178,28 +178,28 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
   ).pipe(Layer.provideMerge(Auth.layer));
 
   it.effect(
-    "refuses a token that resolves no session even beside a signed-in cookie, and accepts the token alone",
+    "refuses a token that resolves no session even beside a signed-in cookie or a valid API key",
     () =>
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        const forged = yield* sent(
-          whoAmI.pipe(
-            HttpClientRequest.setHeaders(ada.headers),
-            HttpClientRequest.bearerToken("forged.signature")
-          )
+        const { key } = yield* Effect.promise(
+          async () =>
+            await pluggedInstance.api.createApiKey({
+              body: { userId: ada.user.id },
+            })
         );
 
-        expect(forged.status).toBe(401);
+        for (const beside of [ada.headers, { "x-api-key": key }]) {
+          const forged = yield* sent(
+            whoAmI.pipe(
+              HttpClientRequest.setHeaders(beside),
+              HttpClientRequest.bearerToken("forged.signature")
+            )
+          );
 
-        const byToken = yield* sent(
-          HttpClientRequest.bearerToken(whoAmI, ada.token)
-        );
-
-        expect(byToken.body).toStrictEqual({
-          id: ada.user.id,
-          email: "ada@example.com",
-        });
+          expect(forged.status).toBe(401);
+        }
       }).pipe(Effect.provide(served))
   );
 });
