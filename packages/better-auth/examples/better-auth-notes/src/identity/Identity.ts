@@ -1,7 +1,7 @@
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { Context, Schema } from "effect";
+import { HttpApiSecurity } from "effect/http-api";
 
 export interface User {
   readonly id: string;
@@ -12,9 +12,13 @@ export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "better-auth-notes/CurrentUser"
 ) {}
 
-export const loginFor = (cookie?: string) =>
+export const loginFor = (cookie = "better-auth.session_token") =>
   Authentication.make("better-auth-notes.Login", CurrentUser, {
-    security: Contract.credentials({ cookie }),
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: cookie }),
+      token: HttpApiSecurity.bearer,
+      key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+    },
     principal: (user) => user.id,
   });
 
@@ -24,7 +28,7 @@ export const McpLogin = Authentication.make(
   "better-auth-notes.McpLogin",
   CurrentUser,
   {
-    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    security: HttpApiSecurity.bearer,
     principal: (user) => user.id,
   }
 );

@@ -1,15 +1,15 @@
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as AuthTesting from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
 import { Context, Effect } from "effect";
+import { HttpApiSecurity } from "effect/http-api";
 
 class User extends Context.Service<User, string>()("consumer/User") {}
 
 const Login = Authentication.make("consumer.BetterAuth", User, {
-  security: Contract.credentials(),
+  security: HttpApiSecurity.bearer,
   principal: (user) => user,
 });
 

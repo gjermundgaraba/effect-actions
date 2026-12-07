@@ -1,12 +1,12 @@
 import { expectTypeOf } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
 import type { Layer } from "effect";
 import { Effect } from "effect";
 import type { HttpRouter } from "effect/http";
+import { HttpApiSecurity } from "effect/http-api";
 
 import { CurrentUser } from "../support/app.js";
 
@@ -20,7 +20,14 @@ const principal = (user: { readonly id: string }) => user.id;
 export const layerTypes = () => {
   BetterAuth.layer(
     Authentication.make("test.Typed", CurrentUser, {
-      security: Contract.credentials(),
+      security: {
+        session: HttpApiSecurity.apiKey({
+          in: "cookie",
+          key: "better-auth.session_token",
+        }),
+        token: HttpApiSecurity.bearer,
+        key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+      },
       principal,
     }),
     Auth,
@@ -36,7 +43,7 @@ export const layerTypes = () => {
 
 export const publishedTypes = () => {
   const Bearer = Authentication.make("test.Bearer", CurrentUser, {
-    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    security: HttpApiSecurity.bearer,
     principal,
   });
 
