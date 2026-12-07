@@ -475,8 +475,7 @@ export interface AccessTokenOptions {
  * A `lookup` for OAuth access tokens the instance issued for `resource`, through `jwt()` with
  * `@better-auth/oauth-provider` or `@better-auth/mcp`, in place of a session: `identity` takes the
  * token's claims, `sub` its user. Better Auth's resource client verifies the token, with the
- * issuer and keys it reads from the instance, its type `at+jwt` and its audience `resource`; a
- * DPoP-bound token needs its proof.
+ * issuer and keys it reads from the instance, its type `at+jwt` and its audience `resource`.
  *
  * **Gotchas**
  *
@@ -551,11 +550,7 @@ const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity) => {
     return "authorization";
   }
 
-  if (scheme.in === "cookie") {
-    return "cookie";
-  }
-
-  return scheme.in === "header" ? scheme.key : undefined;
+  return scheme.in === "header" ? scheme.key : scheme.in;
 };
 
 const withChosenAlone = (
