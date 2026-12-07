@@ -21,17 +21,21 @@ export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "better-auth-notes/CurrentUser"
 ) {}
 
-export const loginFor = (cookie = "better-auth.session_token") =>
-  Authentication.make("better-auth-notes.Login", CurrentUser, {
+export const Login = Authentication.make(
+  "better-auth-notes.Login",
+  CurrentUser,
+  {
     security: {
-      session: HttpApiSecurity.apiKey({ in: "cookie", key: cookie }),
+      session: HttpApiSecurity.apiKey({
+        in: "cookie",
+        key: "better-auth.session_token",
+      }),
       token: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
     principal: (user) => user.id,
-  });
-
-export const Login = loginFor();
+  }
+);
 
 export const McpLogin = Authentication.make(
   "better-auth-notes.McpLogin",
@@ -50,7 +54,7 @@ export const WhoAmI = Action.make("whoAmI", {
 });
 ```
 
-The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over HTTPS and honours `advanced.cookiePrefix`. A client declares `Login`, with the default name, as its browser sends the cookie on its own; the server builds a descriptor of the same name from `BetterAuth.sessionCookie`, and its bindings from that one, as below.
+The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over HTTPS and honours `advanced.cookiePrefix`. `BetterAuth.layer` reads the cookie under the instance's name, so the client and the server share `Login` as declared.
 
 ## Serve the instance
 
@@ -125,14 +129,10 @@ export class Auth extends BetterAuth.Service<Auth>()(
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { Effect } from "effect";
 
-import { Auth, demoOptions } from "./auth.js";
-import { loginFor } from "./Identity.js";
+import { Auth } from "./auth.js";
+import { Login } from "./Identity.js";
 
-export const ServedLogin = loginFor(
-  BetterAuth.sessionCookie({ options: demoOptions })
-);
-
-export const authenticate = BetterAuth.layer(ServedLogin, Auth, ({ user }) =>
+export const authenticate = BetterAuth.layer(Login, Auth, ({ user }) =>
   Effect.succeed({ id: user.id, email: user.email })
 );
 ```

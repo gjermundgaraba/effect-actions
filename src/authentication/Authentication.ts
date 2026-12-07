@@ -584,7 +584,7 @@ export type Verify<A, S extends Schemes, R, E = never> = (
 ) => Effect.Effect<A, Refusal | Unavailable | E, R>;
 
 /** What `layer` takes besides the descriptor and the verifier. */
-export interface LayerOptions<EP = never, RP = never> {
+export interface LayerOptions<EP = never, RP = never, EC = never, RC = never> {
   /**
    * Bearer only: the OAuth protected resource (RFC 9728) to publish, or an Effect building it
    * when the provider is built; left out, or built as `undefined`, nothing is published. The
@@ -600,6 +600,18 @@ export interface LayerOptions<EP = never, RP = never> {
   readonly protectedResource?:
     | ProtectedResource
     | Effect.Effect<ProtectedResource | undefined, EP, RP>;
+  /**
+   * The name the provider reads the descriptor's cookie schemes from, or an Effect building it
+   * when the provider is built; the descriptor's own when left out. It is for a cookie the server
+   * names per deployment, as an auth library does over HTTPS, so one descriptor serves the server
+   * and its clients, whose browsers send the cookie on their own. A descriptor without a cookie
+   * scheme reads none.
+   *
+   * **Gotchas**
+   *
+   * - The descriptor keeps its own name, so the OpenAPI document and a client that sets the cookie itself, with `HttpApiClient.securityEncode`, use that one: such a client is refused unless the names agree.
+   */
+  readonly cookie?: string | Effect.Effect<string, EC, RC>;
 }
 
 type ResourceOf<S> = [S] extends [Security]
@@ -627,6 +639,17 @@ type Resource =
   | Effect.Effect<ProtectedResource | undefined, unknown, unknown>
   | undefined;
 
+type Cookie = string | Effect.Effect<string, unknown, unknown> | undefined;
+
+const readFrom =
+  (cookie: string | undefined) =>
+  (security: Security): Security =>
+    cookie !== undefined &&
+    Predicate.isTagged(security, "ApiKey") &&
+    security.in === "cookie"
+      ? HttpApiSecurity.apiKey({ in: "cookie", key: cookie })
+      : security;
+
 /**
  * The provider of `authentication`: `verify`, or an Effect building it once per layer graph, run on
  * each remote request a protected action receives, and on every request presenting a credential
@@ -636,7 +659,7 @@ type Resource =
  *
  * **Gotchas**
  *
- * - Call it once per descriptor, and provide that value to every layer serving a protected action: nothing else satisfies the provider they require, neither the identity nor another descriptor's provider, which type-checks under the same name and identity, then dies when the layer builds; only a client may hold another descriptor of the name, such as one of a cookie name the server decides at startup.
+ * - Call it once per descriptor, and provide that value to every layer serving a protected action: nothing else satisfies the provider they require, neither the identity nor another descriptor's provider, which type-checks under the same name and identity, then dies when the layer builds; a cookie name the server decides at startup is its `cookie` option, not another descriptor.
  * - Over `ActionRpc` a verifier reading `HttpServerRequest` reads one holding the message's headers alone, a socket's upgrade headers before its own, at `/` with no query or body, on every protocol: one judging the URL or query sees none of the client's.
  */
 export function layer<
@@ -649,6 +672,7 @@ export function layer<
   EX = never,
   RX = never,
   P extends Resource = undefined,
+  C extends Cookie = undefined,
 >(
   authentication: Descriptor<I, A, S, Name, E>,
   verify:
@@ -661,20 +685,22 @@ export function layer<
   options?: {
     /** The OAuth protected resource to publish: its rules are on `LayerOptions.protectedResource`. */
     readonly protectedResource?: P;
+    /** The name of the cookie read: its rules are on `LayerOptions.cookie`. */
+    readonly cookie?: C;
   } & ResourceOf<S>
 ): Layer.Layer<
   Provider<I, Name>,
-  EX | Effect.Error<P>,
+  EX | Effect.Error<P> | Effect.Error<C>,
   | ([P] extends [undefined] ? never : HttpRouter.HttpRouter)
-  | Exclude<RX | Effect.Services<P>, Scope.Scope>
+  | Exclude<RX | Effect.Services<P> | Effect.Services<C>, Scope.Scope>
   | HttpRouter.Request.From<"Requires", Exclude<R, HttpRouter.Provided>>
 >;
 export function layer(
   authentication: Any,
   verify: Erased | Effect.Effect<Erased, unknown, unknown>,
-  options: LayerOptions<unknown, unknown> = {}
+  options: LayerOptions<unknown, unknown, unknown, unknown> = {}
 ): Layer.Layer<Provider<unknown>, unknown, unknown> {
-  const { protectedResource } = options;
+  const { protectedResource, cookie } = options;
 
   const published = (built: ProtectedResource | undefined) => ({
     refusing: refusingOf(authentication, built),
@@ -695,6 +721,12 @@ export function layer(
         yield* router.addGlobalMiddleware(discovery);
       }
 
+      const read = readFrom(Effect.isEffect(cookie) ? yield* cookie : cookie);
+
+      const reading = refusing.schemes.map(
+        (scheme) => [scheme, read(scheme.security)] as const
+      );
+
       const verifier = Effect.isEffect(verify) ? yield* verify : verify;
 
       if (!Predicate.isFunction(verifier)) {
@@ -706,10 +738,8 @@ export function layer(
       }
 
       const decode = Effect.gen(function* () {
-        for (const scheme of refusing.schemes) {
-          const credential = yield* HttpApiBuilder.securityDecode(
-            scheme.security
-          );
+        for (const [scheme, security] of reading) {
+          const credential = yield* HttpApiBuilder.securityDecode(security);
 
           if (presented(credential)) {
             return { scheme, credential };

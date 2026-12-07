@@ -12,17 +12,21 @@ export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "better-auth-notes/CurrentUser"
 ) {}
 
-export const loginFor = (cookie = "better-auth.session_token") =>
-  Authentication.make("better-auth-notes.Login", CurrentUser, {
+export const Login = Authentication.make(
+  "better-auth-notes.Login",
+  CurrentUser,
+  {
     security: {
-      session: HttpApiSecurity.apiKey({ in: "cookie", key: cookie }),
+      session: HttpApiSecurity.apiKey({
+        in: "cookie",
+        key: "better-auth.session_token",
+      }),
       token: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
     principal: (user) => user.id,
-  });
-
-export const Login = loginFor();
+  }
+);
 
 export const McpLogin = Authentication.make(
   "better-auth-notes.McpLogin",

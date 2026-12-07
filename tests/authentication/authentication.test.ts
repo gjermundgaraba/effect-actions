@@ -1263,12 +1263,6 @@ const withSession = (sending: Request, session: string) => {
   return sending;
 };
 
-const declaredWithCookieNamedAtStartup = (cookie: string) =>
-  Authentication.make("test.DeploymentSession", Identity, {
-    principal: (identity) => identity.id,
-    security: HttpApiSecurity.apiKey({ in: "cookie", key: cookie }),
-  });
-
 describe("a scheme other than Bearer", () => {
   const Session = Authentication.make("test.Session", Identity, {
     principal: (identity) => identity.id,
@@ -1372,19 +1366,20 @@ describe("a scheme other than Bearer", () => {
     });
   });
 
-  it("serves a cookie the deployment names at startup, to a client whose declaration names another", async () => {
-    const served = declaredWithCookieNamedAtStartup("__Secure-session");
-
+  it("reads the cookie under the name its provider builds, not the one its descriptor declares", async () => {
     const web = serve(
       ActionHttp.layer(
-        ActionHttp.make([Identify], { authentication: served }),
+        ActionHttp.make([Identify], { authentication: Session }),
         identify
       ).pipe(
         Layer.provide(
-          Authentication.layer(served, (session) =>
-            Redacted.value(session) === "s1"
-              ? Effect.succeed({ id: "alice" })
-              : Effect.fail(new Action.Unauthenticated())
+          Authentication.layer(
+            Session,
+            (session) =>
+              Redacted.value(session) === "s1"
+                ? Effect.succeed({ id: "alice" })
+                : Effect.fail(new Action.Unauthenticated()),
+            { cookie: Effect.succeed("__Secure-session") }
           )
         )
       )
@@ -1397,32 +1392,10 @@ describe("a scheme other than Bearer", () => {
       return await web.handler(sending);
     };
 
-    const deploymentCookie = await sent("__Secure-session=s1");
+    const deployed = await sent("__Secure-session=s1");
+    const declared = await sent("session=s1");
 
-    expect(deploymentCookie.status).toBe(200);
-
-    const declaredCookie = await sent("session=s1");
-
-    expect(declaredCookie.status).toBe(401);
-
-    const browserClientOfAnotherCookieName = ActionHttp.fetchClient(
-      ActionHttp.make([Identify], {
-        authentication: declaredWithCookieNamedAtStartup("session"),
-      }),
-      {
-        baseUrl: "http://localhost",
-        fetch: async (input, init) => {
-          const sending = new Request(input, init);
-          sending.headers.set("cookie", "__Secure-session=s1");
-
-          return await web.handler(sending);
-        },
-      }
-    );
-
-    await expect(
-      Effect.runPromise(browserClientOfAnotherCookieName.identify())
-    ).resolves.toBe("alice");
+    expect([deployed.status, declared.status]).toStrictEqual([200, 401]);
   });
 
   it.each([[{}, {}]])(

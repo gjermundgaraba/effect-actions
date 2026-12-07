@@ -36,7 +36,7 @@ The verifier reading it is `authenticate` in [kitchen-sink/src/identity/authenti
 
 Name the scheme in `Authentication.Options.security`, whose JSDoc says what each scheme gives up, or a record of named schemes for a host accepting several credentials, whose verifier receives the chosen scheme's name beside its credential. See `Login` in [kitchen-sink/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/Identity.ts) and `authenticate` in [kitchen-sink/src/identity/authenticate.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/authenticate.ts) for a session cookie beside Bearer, and [kitchen-sink/src/admin/Admin.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/admin/Admin.ts) and [kitchen-sink/src/admin/authenticate.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/admin/authenticate.ts) for an API key in a header.
 
-For a cookie covering rpcs over a WebSocket, see [ActionRpc.md](ActionRpc.md#send-request-context-with-a-call). A scheme the deployment decides, such as a cookie name a framework prefixes over HTTPS, is still one declaration, as `Authentication.layer` says.
+For a cookie covering rpcs over a WebSocket, see [ActionRpc.md](ActionRpc.md#send-request-context-with-a-call). A cookie name the deployment decides, such as one a framework prefixes over HTTPS, is still one declaration: the provider names it with `Authentication.LayerOptions.cookie`.
 
 ## Protect a route of your own
 

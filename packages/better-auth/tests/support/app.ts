@@ -98,7 +98,7 @@ export const app = <A extends Tested, R = never>(
     security: {
       session: HttpApiSecurity.apiKey({
         in: "cookie",
-        key: BetterAuth.sessionCookie({ options: shared }),
+        key: "better-auth.session_token",
       }),
       token: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
@@ -139,6 +139,15 @@ const memoryServed = <A extends Tested>(name: string, instance: A) => {
 };
 
 export const memoryApp = memoryServed("Memory", memory());
+
+export const secureApp = memoryServed(
+  "Secure",
+  betterAuth({
+    ...shared,
+    advanced: { useSecureCookies: true },
+    database: memoryDatabase(),
+  })
+);
 
 export const pluggedInstance = plugged();
 
