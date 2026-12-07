@@ -11,7 +11,7 @@ The feature map, one file per surface, is in [features/README.md](features/READM
 
 ## What this doesn't reproduce
 
-- A consumer installs the packed `dist/` from npm, not `src/`. `vp run test:package` packs the package, installs it in a fresh consumer, type-checks the entry points and runs the quickstart from it: run it when a change touches the build, `exports`, declarations or what ships in `docs/` and `examples/`.
+- A consumer installs the packed `dist/` from npm, not `src/`. `vp run test:package` packs every workspace package, installs them together in a fresh consumer, type-checks their entry points, runs the quickstart and imports every entry point from the packed packages: run it when a change touches the build, `exports`, declarations, peers or what ships in `docs/` and `examples/`.
 - The examples' identities are demos: a token is a user's name, and no authorization server stands behind notes-service's OAuth discovery. A real verifier and OAuth server are the application's.
 - The serverless entrypoints (`worker.ts`) and Cloudflare's entity runtime are not run here; `vp test` runs the worker's fetch handler in memory.
 - The assistant's model is scripted (`examples/assistant/src/agent.ts`); no provider is called.
