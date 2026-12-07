@@ -2,7 +2,6 @@ import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAu
 import * as AuthTesting from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { betterAuth } from "better-auth";
-import { testUtils } from "better-auth/plugins";
 import { Context, Effect } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
 
@@ -18,7 +17,6 @@ class Auth extends BetterAuth.Service<Auth>()(
   betterAuth({
     baseURL: "http://localhost:3000",
     secret: "a-consumer-secret-of-at-least-32-characters",
-    plugins: [testUtils()],
   })
 ) {}
 

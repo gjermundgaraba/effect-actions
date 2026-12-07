@@ -64,7 +64,7 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { betterAuth } from "better-auth";
 import type { BetterAuthOptions } from "better-auth";
-import { bearer, jwt, testUtils } from "better-auth/plugins";
+import { bearer, jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
 import { NoteStore } from "../notes/store.js";
@@ -91,7 +91,6 @@ export const demoOptions = {
       clientRegistrationDefaultResources: [mcpResource],
       customAccessTokenClaims: ({ user }) => ({ email: user?.email }),
     }),
-    testUtils(),
   ],
 } satisfies BetterAuthOptions;
 
@@ -233,7 +232,7 @@ The instance's `loginPage` and `consentPage` are pages the application serves; B
 
 ## Test as a signed-in user
 
-`Testing.signedIn` saves a user and opens a session through Better Auth's `testUtils()` plugin, which the instance must run: give a client its `headers`, the cookie, or its `token` as a Bearer token. Better Auth reads the wall clock, not `TestClock`.
+`Testing.signedIn` saves a user and opens a session on any instance, with Better Auth's `testUtils()` helpers and no plugin in its options: give a client its `headers`, the cookie, or its `token` as a Bearer token. Better Auth reads the wall clock, not `TestClock`.
 
 ```ts example=better-auth-notes/test/routes.test.ts
 import { SqliteClient } from "@effect/sql-sqlite-node";

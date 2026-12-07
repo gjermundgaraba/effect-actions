@@ -8,7 +8,7 @@ import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
-import { jwt, testUtils } from "better-auth/plugins";
+import { jwt } from "better-auth/plugins";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
@@ -48,7 +48,6 @@ const instance = betterAuth({
       scopes: ["notes"],
       resources: [notes, other],
     }),
-    testUtils(),
   ],
 });
 

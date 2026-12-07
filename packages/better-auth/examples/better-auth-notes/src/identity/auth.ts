@@ -3,7 +3,7 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { betterAuth } from "better-auth";
 import type { BetterAuthOptions } from "better-auth";
-import { bearer, jwt, testUtils } from "better-auth/plugins";
+import { bearer, jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
 import { NoteStore } from "../notes/store.js";
@@ -30,7 +30,6 @@ export const demoOptions = {
       clientRegistrationDefaultResources: [mcpResource],
       customAccessTokenClaims: ({ user }) => ({ email: user?.email }),
     }),
-    testUtils(),
   ],
 } satisfies BetterAuthOptions;
 
