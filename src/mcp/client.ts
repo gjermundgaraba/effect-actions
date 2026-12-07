@@ -17,7 +17,7 @@ import {
 import type { Call, CheckedMethod } from "../contract/call.js";
 import { Anyone } from "../contract/caller.js";
 import { projectedErrors } from "../contract/declared.js";
-import { Refusal } from "../contract/errors.js";
+import { Refusal, Unavailable } from "../contract/errors.js";
 import type { BuiltIn } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import { liftOf } from "../contract/lift.js";
@@ -323,7 +323,9 @@ export function client(
 
   const refusedWith = (contract: Pick<Action.Any, "caller">): Action.Errors => [
     ...Refusal.members,
-    ...(contract.caller === Anyone ? [] : (authentication?.error ?? [])),
+    ...(contract.caller === Anyone
+      ? []
+      : [Unavailable, ...(authentication?.error ?? [])]),
   ];
 
   return Effect.map(HttpClient.HttpClient, (native) => {

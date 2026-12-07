@@ -62,10 +62,10 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@better-auth/core": "^1.7.29",
-    "@better-auth/oauth-provider": "^1.7.29",
+    "@better-auth/core": "~1.7.29",
+    "@better-auth/oauth-provider": "~1.7.29",
     "@gjermundgaraba/effect-actions": "workspace:^",
-    "better-auth": "^1.7.29",
+    "better-auth": "~1.7.29",
     "effect": "~4.2.0"
   },
   "peerDependenciesMeta": {

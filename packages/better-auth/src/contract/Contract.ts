@@ -1,25 +1,4 @@
-import { Effect, Schema } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
-
-/**
- * Better Auth could not tell who the caller is because it failed, such as its database being
- * unreachable, rather than the credential: a 503 a caller may try again later. `BetterAuth.layer`
- * fails with it, so a descriptor it serves declares it as its `error`.
- */
-export class Unavailable extends Schema.TaggedError<
-  Unavailable,
-  { readonly brand: unique symbol }
->()(
-  "BetterAuthUnavailable",
-  {
-    message: Schema.String.pipe(
-      Schema.withConstructorDefault(
-        Effect.succeed("Sign-in is unavailable: try again later.")
-      )
-    ),
-  },
-  { httpApiStatus: 503 }
-) {}
 
 /** What `credentials` takes: the name each credential travels under, or `false` to leave it out. */
 export interface CredentialsOptions {

@@ -4,7 +4,7 @@ How a Better Auth instance signs in the callers of protected actions. The packag
 
 ## Declare the credentials
 
-A descriptor's `security` is `Contract.credentials()`: the session cookie, a Bearer token and an API key, as one record of schemes. Leave out with `false` what the instance does not accept. It declares `Contract.Unavailable` as its `error`, which `BetterAuth.layer` requires by type: a lookup that fails for any reason but the credential, such as the database, answers 503, never 401.
+A descriptor's `security` is `Contract.credentials()`: the session cookie, a Bearer token and an API key, as one record of schemes. Leave out with `false` what the instance does not accept. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
 
 ```ts example=better-auth-notes/src/identity/Identity.ts
 import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
@@ -24,7 +24,6 @@ export class CurrentUser extends Context.Service<CurrentUser, User>()(
 export const loginFor = (cookie?: string) =>
   Authentication.make("better-auth-notes.Login", CurrentUser, {
     security: Contract.credentials({ cookie }),
-    error: Contract.Unavailable,
     principal: (user) => user.id,
   });
 
@@ -35,7 +34,6 @@ export const McpLogin = Authentication.make(
   CurrentUser,
   {
     security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
-    error: Contract.Unavailable,
     principal: (user) => user.id,
   }
 );

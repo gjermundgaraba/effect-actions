@@ -21,7 +21,6 @@ export const layerTypes = () => {
   BetterAuth.layer(
     Authentication.make("test.Typed", CurrentUser, {
       security: Contract.credentials(),
-      error: Contract.Unavailable,
       principal,
     }),
     Auth,
@@ -33,22 +32,11 @@ export const layerTypes = () => {
       return Effect.succeed({ id: user.id, email: user.email });
     }
   );
-
-  BetterAuth.layer(
-    // @ts-expect-error -- A lookup failing for any reason but the credential answers Contract.Unavailable.
-    Authentication.make("test.Undeclared", CurrentUser, {
-      security: Contract.credentials(),
-      principal,
-    }),
-    Auth,
-    ({ user }) => Effect.succeed({ id: user.id, email: user.email })
-  );
 };
 
 export const publishedTypes = () => {
   const Bearer = Authentication.make("test.Bearer", CurrentUser, {
     security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
-    error: Contract.Unavailable,
     principal,
   });
 

@@ -95,7 +95,7 @@ const everyInstance = <Self, A extends Tested, S, E>({
         );
 
         expect(answer.status).toBe(503);
-        expect(answer.body).toHaveProperty("_tag", "BetterAuthUnavailable");
+        expect(answer.body).toHaveProperty("_tag", "Unavailable");
       }).pipe(Effect.provide(served))
   );
 };
@@ -166,7 +166,6 @@ describe("BetterAuth.layer's cookie name", () => {
 
         const Login = Authentication.make("test.Stale", CurrentUser, {
           security: Contract.credentials({ cookie: "session" }),
-          error: Contract.Unavailable,
           principal: (user) => user.id,
         });
 
