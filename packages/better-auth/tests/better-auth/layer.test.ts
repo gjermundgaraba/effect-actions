@@ -2,8 +2,10 @@ import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Contract from "@gjermundgaraba/effect-actions-better-auth/Contract";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
+import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Cause, Effect, Exit, Layer } from "effect";
 import type { Scope } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -15,6 +17,7 @@ import {
   pluggedInstance,
   postgresApp,
   sqliteApp,
+  WhoAmI,
 } from "../support/app.js";
 import type { Tested } from "../support/app.js";
 
@@ -148,6 +151,96 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
     }).pipe(Effect.provide(served))
   );
 });
+
+describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
+  const { Auth } = pluggedApp;
+
+  const Tokens = Authentication.make("test.Tokens", CurrentUser, {
+    security: Contract.credentials({ cookie: false, apiKeyHeader: false }),
+    principal: (user) => user.id,
+  });
+
+  const Http = ActionHttp.make([WhoAmI], { authentication: Tokens });
+
+  const served = CoreTesting.layer(
+    ActionHttp.layer(Http, [
+      Action.implement(WhoAmI, () => CurrentUser.useSync((user) => user), {
+        authorize: Action.allowAll,
+      }),
+    ]).pipe(
+      Layer.provide(
+        BetterAuth.layer(Tokens, Auth, ({ user }) =>
+          Effect.succeed({ id: user.id, email: user.email })
+        )
+      )
+    )
+  ).pipe(Layer.provideMerge(Auth.layer));
+
+  it.effect(
+    "refuses a token that resolves no session even beside a signed-in cookie, and accepts the token alone",
+    () =>
+      Effect.gen(function* () {
+        const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
+
+        const forged = yield* sent(
+          whoAmI.pipe(
+            HttpClientRequest.setHeaders(ada.headers),
+            HttpClientRequest.bearerToken("forged.signature")
+          )
+        );
+
+        expect(forged.status).toBe(401);
+
+        const byToken = yield* sent(
+          HttpClientRequest.bearerToken(whoAmI, ada.token)
+        );
+
+        expect(byToken.body).toStrictEqual({
+          id: ada.user.id,
+          email: "ada@example.com",
+        });
+      }).pipe(Effect.provide(served))
+  );
+});
+
+it.effect(
+  "keeps a sign-in Better Auth was told not to remember a browser-session cookie",
+  () =>
+    Effect.gen(function* () {
+      const { api } = yield* sqliteApp.Auth;
+
+      yield* api.signUpEmail({
+        body: {
+          email: "ada@example.com",
+          password: "a-long-password",
+          name: "Ada",
+        },
+      });
+
+      const { headers } = yield* api.signInEmail({
+        body: {
+          email: "ada@example.com",
+          password: "a-long-password",
+          rememberMe: false,
+        },
+        returnHeaders: true,
+      });
+
+      const answer = yield* sent(
+        HttpClientRequest.setHeader(
+          whoAmI,
+          "cookie",
+          headers
+            .getSetCookie()
+            .map((cookie) => cookie.split(";", 1)[0])
+            .join("; ")
+        )
+      );
+
+      expect(answer.status).toBe(200);
+      expect(answer.cookies).not.toMatch(/session_token=[^;]*;[^,]*Max-Age/iu);
+    }).pipe(Effect.provide(sqliteApp.served))
+);
 
 describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
   everyInstance(sqliteApp);

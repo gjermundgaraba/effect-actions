@@ -27,6 +27,7 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import type { HttpApiSecurity } from "effect/http-api";
 
 import { callerOf, withCaller } from "./caller.js";
 import { joining } from "./database.js";
@@ -224,7 +225,7 @@ const make = <A extends Instance>(instance: A) =>
     })
   );
 
-const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
+const planned = Effect.fnUntraced(function* (options: BetterAuthOptions) {
   if (
     options.database === undefined ||
     Predicate.isFunction(options.database)
@@ -246,10 +247,25 @@ const migrate = Effect.fnUntraced(function* (options: BetterAuthOptions) {
     return yield* new SchemaDrift({ problems });
   }
 
-  yield* attempt(async () => {
-    await migrations.runMigrations();
-  });
+  return migrations;
 });
+
+const migrate = (options: BetterAuthOptions) =>
+  Effect.flatMap(planned(options), (migrations) =>
+    attempt(async () => {
+      await migrations.runMigrations();
+    })
+  );
+
+const pending = (options: BetterAuthOptions) =>
+  Effect.flatMap(planned(options), (migrations) =>
+    migrations.toBeCreated.length +
+      migrations.toBeAdded.length +
+      migrations.toBeAddedIndexes.length ===
+    0
+      ? Effect.succeed("")
+      : attempt(async () => await migrations.compileMigrations())
+  );
 
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
 export type ServiceClass<
@@ -276,8 +292,20 @@ export type ServiceClass<
    * **Gotchas**
    *
    * - Over an adapter other than `BetterAuth.database`, such as `memoryAdapter`, Drizzle's or Prisma's, it dies: that adapter's own tool migrates its tables.
+   * - A `modelName` naming a schema, such as `core.members`, is never found, so it plans to create every such table again: name the tables bare and give Postgres the schema with `database: { ...(yield* BetterAuth.database), schemaName: "core" }`.
    */
   readonly migrate: Effect.Effect<void, BetterAuthError | SchemaDrift, Self>;
+  /**
+   * The SQL `migrate` would run now, empty when Better Auth's tables are current, failing with
+   * `SchemaDrift` as `migrate` does: to review a plugin's or an upgrade's schema change before it
+   * runs, or to fail startup on one, `Effect.filterOrFail(Auth.pending, (sql) => sql === "", …)`,
+   * leaving the change to a migration of the application's own.
+   *
+   * **Gotchas**
+   *
+   * - Over an adapter other than `BetterAuth.database` it dies, as `migrate` does.
+   */
+  readonly pending: Effect.Effect<string, BetterAuthError | SchemaDrift, Self>;
   /**
    * Native routes serving Better Auth's own endpoints, everything under its `basePath`
    * (`/api/auth` when left out), or only the `paths` under it given.
@@ -315,6 +343,7 @@ export const Service =
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
       migrate: Tag.use(({ instance: auth }) => migrate(auth.options)),
+      pending: Tag.use(({ instance: auth }) => pending(auth.options)),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
@@ -434,6 +463,10 @@ export interface LayerOptions<A extends Instance, L> {
    * How a request becomes what `identity` takes, replacing `getSession({ headers, returnHeaders: true })`,
    * such as `accessToken`: a `null` response, or an `APIError` below 500, refuses the caller; any
    * other failure is `Action.Unavailable`.
+   *
+   * **Gotchas**
+   *
+   * - Its `request` carries no body, and no credential header the descriptor didn't choose: the body stays the action's to read.
    */
   readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
 }
@@ -511,8 +544,58 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
+const isScheme = (
+  security: Authentication.Any["security"]
+): security is HttpApiSecurity.HttpApiSecurity =>
+  Predicate.hasProperty(security, "_tag");
+
+const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity) => {
+  if (scheme._tag !== "ApiKey") {
+    return "authorization";
+  }
+
+  return scheme.in === "header" ? scheme.key : scheme.in;
+};
+
+const withChosenAlone = (
+  security: Authentication.Any["security"],
+  presented: unknown,
+  request: Request
+) => {
+  const schemes: ReadonlyArray<
+    readonly [string, HttpApiSecurity.HttpApiSecurity]
+  > = isScheme(security) ? [["", security]] : Object.entries(security);
+
+  const chosen = isScheme(security)
+    ? security
+    : schemes.find(
+        ([name]) =>
+          Predicate.hasProperty(presented, "scheme") &&
+          presented.scheme === name
+      )?.[1];
+
+  const kept = chosen === undefined ? undefined : carrierOf(chosen);
+  const headers = new Headers(request.headers);
+
+  for (const carrier of [
+    "cookie",
+    "authorization",
+    ...schemes.map(([, scheme]) => carrierOf(scheme)),
+  ]) {
+    if (carrier !== kept) {
+      headers.delete(carrier);
+    }
+  }
+
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    signal: request.signal,
+  });
+};
+
 const cookiesOf = (security: Authentication.Any["security"]) =>
-  Object.values("_tag" in security ? { security } : security).flatMap(
+  Object.values(isScheme(security) ? { security } : security).flatMap(
     (scheme) =>
       scheme._tag === "ApiKey" && scheme.in === "cookie" ? [scheme.key] : []
   );
@@ -527,7 +610,7 @@ const cookiesOf = (security: Authentication.Any["security"]) =>
  * **Gotchas**
  *
  * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: build the server's descriptor with `Contract.credentials({ cookie: BetterAuth.sessionCookie(auth) })`.
- * - Better Auth, not the descriptor's order, decides between credentials: with `bearer()`, a token whose signature fails falls back to the session cookie sent with it, and the call succeeds as the cookie's user.
+ * - Better Auth sees the request without the credentials the descriptor did not choose, the chosen being the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  */
 export const layer = <
@@ -576,7 +659,7 @@ export const layer = <
         );
       }
 
-      return () =>
+      return (presented: unknown) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -585,7 +668,11 @@ export const layer = <
           );
 
           const found = yield* called(
-            async () => await lookup(instance, web),
+            async () =>
+              await lookup(
+                instance,
+                withChosenAlone(descriptor.security, presented, web)
+              ),
             (cause) =>
               isAPIError(cause) && cause.statusCode < 500
                 ? new Action.Unauthenticated()

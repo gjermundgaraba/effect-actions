@@ -138,7 +138,7 @@ Bind the actions with the served descriptor and provide the provider, as [better
 
 ## One database
 
-`BetterAuth.database` is a Better Auth adapter on the application's `SqlClient`, SQLite or Postgres, so Better Auth's tables live beside the application's, in one database. A call through the service's `api` or `routes` runs on the caller's context: inside `sql.withTransaction`, a sign-up and the application's own writes commit or roll back together, and a `callback` Better Auth runs inside its own transaction, such as a `before` hook, writes in that transaction, while an `after` hook waits for the caller's transaction to commit, and never runs when it rolls back, as it waits for Better Auth's own. `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema.
+`BetterAuth.database` is a Better Auth adapter on the application's `SqlClient`, SQLite or Postgres, so Better Auth's tables live beside the application's, in one database. A call through the service's `api` or `routes` runs on the caller's context: inside `sql.withTransaction`, a sign-up and the application's own writes commit or roll back together, and a `callback` Better Auth runs inside its own transaction, such as a `before` hook, writes in that transaction, while an `after` hook waits for the caller's transaction to commit, and never runs when it rolls back, as it waits for Better Auth's own. `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema. To review a schema change before it runs, such as a new plugin's or an upgrade's, read `Auth.pending`, the SQL `migrate` would run, and fail startup while it is not empty, shipping the change as a migration of the application's own. Built on a `SqlClient` of its own, such as a separate file, Better Auth keeps to that database, and joins no transaction of the application's.
 
 ```ts example=better-auth-notes/src/server.ts
 import { createServer } from "node:http";
@@ -172,9 +172,13 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 
 ## Which credential wins
 
-effect-actions decodes the first scheme declared whose credential a request presents, and hands Better Auth every header; Better Auth's own precedence then decides. With `bearer()`, a token whose signature fails falls back to the session cookie sent with it, so a request with a good cookie and a forged token succeeds as the cookie's user. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
+effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request without the credentials the descriptor did not choose, its other cookies and headers kept: a descriptor of Bearer alone never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
 
 A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRpc` no renewed cookie reaches the client.
+
+## Sign in from a browser
+
+A browser signs in with Better Auth's own client, `createAuthClient` from `better-auth/client`, whose `signIn.email` and `signUp.email` resolve `{ data, error }` and set the session cookie; nothing of this package runs there. Wrap a call in `Effect.tryPromise` and turn its `error`, `{ code, message, status }`, into a tagged error of the application's that keeps its `code`, rather than reading Better Auth's responses by hand.
 
 ## Sign in from an MCP client
 

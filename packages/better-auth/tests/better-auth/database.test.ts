@@ -1,3 +1,4 @@
+import { PgliteClient } from "@effect/sql-pglite";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
@@ -48,6 +49,118 @@ describe.each([
   );
 });
 
+const created: string[] = [];
+
+class Schemed extends BetterAuth.Service<Schemed>()(
+  "test/Schemed",
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({
+      baseURL: "http://localhost",
+      secret: "a-test-secret-of-at-least-32-characters",
+      emailAndPassword: { enabled: true },
+      logger: { disabled: true },
+      database: { ...database, schemaName: "auth" },
+      databaseHooks: {
+        user: {
+          create: {
+            after: async (user) => {
+              created.push(user.email);
+            },
+          },
+        },
+      },
+    })
+  )
+) {}
+
+it.effect(
+  "migrates into Postgres's schemaName, and runs no after hook of a sign-up the caller rolls back",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { api } = yield* Schemed;
+
+      expect(yield* Schemed.pending).toBe("");
+
+      const exit = yield* sql
+        .withTransaction(
+          Effect.andThen(
+            api.signUpEmail({
+              body: {
+                email: "ada@example.com",
+                password: "a-long-password",
+                name: "Ada",
+              },
+            }),
+            Effect.fail("the sign-up is refused")
+          )
+        )
+        .pipe(Effect.exit);
+
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(yield* sql`SELECT id FROM auth.user`).toStrictEqual([]);
+      expect(created).toStrictEqual([]);
+    }).pipe(
+      Effect.provide(
+        Layer.effectDiscard(Schemed.migrate).pipe(
+          Layer.provideMerge(Schemed.layer),
+          Layer.provideMerge(PgliteClient.layer())
+        )
+      )
+    )
+);
+
+class Separate extends BetterAuth.Service<Separate>()(
+  "test/Separate",
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({
+      baseURL: "http://localhost",
+      secret: "a-test-secret-of-at-least-32-characters",
+      emailAndPassword: { enabled: true },
+      logger: { disabled: true },
+      database,
+    })
+  )
+) {}
+
+it.effect(
+  "keeps an instance built on its own SqlClient there when the caller holds the application's",
+  () =>
+    Effect.gen(function* () {
+      const { api } = yield* Separate;
+      const application = yield* SqlClient.SqlClient;
+
+      yield* application.withTransaction(
+        api.signUpEmail({
+          body: {
+            email: "ada@example.com",
+            password: "a-long-password",
+            name: "Ada",
+          },
+        })
+      );
+
+      expect(
+        yield* application`SELECT name FROM sqlite_master WHERE type = 'table'`
+      ).toStrictEqual([]);
+      expect(
+        (yield* api.signInEmail({
+          body: { email: "ada@example.com", password: "a-long-password" },
+        })).user.email
+      ).toBe("ada@example.com");
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.effectDiscard(Separate.migrate).pipe(
+            Layer.provideMerge(Separate.layer),
+            Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+          ),
+          SqliteClient.layer({ filename: ":memory:" })
+        )
+      )
+    )
+);
+
 describe("Service.migrate", () => {
   const tables = SqlClient.SqlClient.use(
     (sql) =>
@@ -56,17 +169,71 @@ describe("Service.migrate", () => {
       }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`
   );
 
-  it.effect("creates Better Auth's tables on a fresh database", () =>
-    Effect.gen(function* () {
-      yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
+  it.effect(
+    "creates Better Auth's tables on a fresh database, the SQL pending named before",
+    () =>
+      Effect.gen(function* () {
+        const before = yield* Auth.pending.pipe(Effect.provide(Auth.layer));
 
-      expect((yield* tables).map(({ name }) => name)).toStrictEqual([
-        "account",
-        "session",
-        "user",
-        "verification",
-      ]);
-    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
+        expect(before).toContain('create table "session"');
+        expect((yield* tables).map(({ name }) => name)).toStrictEqual([]);
+
+        yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
+
+        expect(yield* Auth.pending.pipe(Effect.provide(Auth.layer))).toBe("");
+
+        expect((yield* tables).map(({ name }) => name)).toStrictEqual([
+          "account",
+          "session",
+          "user",
+          "verification",
+        ]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
+  );
+
+  class Indexed extends BetterAuth.Service<Indexed>()(
+    "test/Indexed",
+    Effect.map(BetterAuth.database, (database) =>
+      betterAuth({
+        baseURL: "http://localhost",
+        secret: "a-test-secret-of-at-least-32-characters",
+        logger: { disabled: true },
+        plugins: [
+          {
+            id: "indexed",
+            schema: {
+              session: {
+                fields: {},
+                indexes: [{ fields: ["userId", "expiresAt"] }],
+              },
+            },
+          },
+        ],
+        database,
+      })
+    )
+  ) {}
+
+  it.effect("names an index a table lacks as pending", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* Indexed.migrate;
+
+      const [index] = yield* sql<{
+        readonly name: string;
+      }>`SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%"expiresAt"%'`;
+
+      yield* sql`DROP INDEX ${sql(index?.name ?? "")}`;
+
+      expect(yield* Indexed.pending).toContain(`create index "${index?.name}"`);
+    }).pipe(
+      Effect.provide(
+        Indexed.layer.pipe(
+          Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
+        )
+      )
+    )
   );
 
   it.effect(

@@ -106,7 +106,15 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
     },
     acquireConnection: async () => {
       const caller = await callerOf();
-      const open: Open = { context: Context.merge(build, caller), caller };
+
+      const open: Open = {
+        context: Context.add(
+          Context.merge(build, caller),
+          SqlClient.SqlClient,
+          Context.get(build, SqlClient.SqlClient)
+        ),
+        caller,
+      };
 
       const connection: DatabaseConnection = {
         executeQuery: async <R>(query: CompiledQuery) => {
@@ -237,7 +245,7 @@ export const database = Effect.gen(function* () {
 
   const config = { dialect, type, transaction: true } as const;
 
-  clients.set(config, sql);
+  clients.set(dialect, sql);
 
   return config;
 });
@@ -250,7 +258,11 @@ export const joining = <A, E, R>(
   config: unknown,
   call: (pendingHooks: PendingHooks | undefined) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | SqlError.SqlError, R> => {
-  const sql = Predicate.isObject(config) ? clients.get(config) : undefined;
+  const sql =
+    Predicate.hasProperty(config, "dialect") &&
+    Predicate.isObject(config.dialect)
+      ? clients.get(config.dialect)
+      : undefined;
 
   if (sql === undefined) {
     return call(undefined);
