@@ -20,14 +20,7 @@ const principal = (user: { readonly id: string }) => user.id;
 export const layerTypes = () => {
   BetterAuth.layer(
     Authentication.make("test.Typed", CurrentUser, {
-      security: {
-        session: HttpApiSecurity.apiKey({
-          in: "cookie",
-          key: "better-auth.session_token",
-        }),
-        token: HttpApiSecurity.bearer,
-        key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
-      },
+      security: HttpApiSecurity.bearer,
       principal,
     }),
     Auth,
