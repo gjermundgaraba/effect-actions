@@ -17,6 +17,6 @@ The project's own issues are in the Linear project "effect-actions" in the gg te
 
 ## States
 
-Assign each issue you file, and your ticket when you start work on it, to the person driving the change: the one your brief names, by the tracker account it gives, or else the person who asked you for the change.
+Leave each issue you file unassigned. When you start work on your ticket, assign it to the person driving the change: the one your brief names, by the tracker account it gives, or else the person who asked you for the change.
 
 Set your ticket to In Progress when you start, In Review when its PR is open, and Done once the PR has merged and "Done when" is met. When you set it Done, add a comment that links the PR and says how the change was checked.
