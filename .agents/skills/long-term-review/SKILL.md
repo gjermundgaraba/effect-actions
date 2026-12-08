@@ -17,7 +17,7 @@ Propose the better approach when you see one, read beyond the diff or spec for t
 - Read the open issues in the tracker yourself: does the shape make them easier, or force a redesign for one of them?
 - What existing code or text could this change let us delete elsewhere?
 - Does it extend a path the codebase already has, or build a parallel one beside it?
-- When several breakages, or the spec's ruled-out alternatives, fail for one reason, name the assumption they share and ask whether the design should replace it; a workaround that avoids the breakages leaves it in place.
+- When several breakages, or the spec's ruled-out alternatives, fail for one reason, name the assumption they share. When it doesn't hold, recommend replacing it first, in this change as the refactor principle 5 allows or in a ticket this one waits on, and redesigning the change on the corrected shape. The recommendation rests on the assumption being wrong, not on which alternative wins once it is replaced, so don't drop it because the replacement touches the critical parts (principle 6 bars added complexity there, not change), because a neighbouring ticket owns that code, or because the ruled-out alternative has another problem too. A workaround leaves the assumption for the next change to trip on, and on a spec the redesign is cheapest.
 
 ## What you report
 

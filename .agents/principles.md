@@ -1,6 +1,6 @@
 # Principles
 
-These are Gjermund Garaba's preferences for effect-actions. They choose between designs that all work. The `ticket-spec` and `spec-review` skills check every spec against them.
+These are Gjermund Garaba's preferences for effect-actions. They choose between designs that all work. Every spec is checked against them.
 
 Each principle quotes what Gjermund actually said, with the example or decision that showed what he meant. A quoted preference settles arguments that a paraphrase reopens.
 
