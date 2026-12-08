@@ -38,7 +38,6 @@ const packages = [
   ),
 ].map((directory) => ({
   directory,
-  checked: path.relative(root, directory),
   ...decodeManifest(
     JSON.parse(readFileSync(path.join(directory, "package.json"), "utf-8"))
   ),
@@ -237,12 +236,14 @@ try {
 
   const tsc = path.join(consumer, "node_modules/typescript/bin/tsc");
 
-  for (const { directory, checked, name } of packages) {
-    const checks = path.join(consumer, checked, "scripts/package-consumer");
+  for (const { directory, name } of packages) {
+    const mirrored = path.join(consumer, path.relative(root, directory));
+    const checks = path.join(mirrored, "scripts/package-consumer");
+    const emitted = path.join(mirrored, "out");
 
     cpSync(
       path.join(installedOf(name), "examples"),
-      path.join(consumer, checked, "examples"),
+      path.join(mirrored, "examples"),
       { recursive: true }
     );
     cpSync(path.join(directory, "scripts/package-consumer"), checks, {
@@ -256,6 +257,8 @@ try {
           skipLibCheck: false,
           lib: ["es2023", "esnext.disposable", "dom", "dom.iterable"],
           types: [],
+          rootDir: mirrored,
+          outDir: emitted,
         },
         include: ["*.ts"],
       })
@@ -263,18 +266,18 @@ try {
 
     run(process.execPath, [tsc, "-p", checks]);
 
-    for (const emitted of [checks, path.join(consumer, checked, "examples")]) {
-      for (const file of readdirSync(emitted, {
-        recursive: true,
-        encoding: "utf-8",
-      })) {
-        if (file.endsWith(".d.ts")) {
-          refuseInternalKeys(path.join(emitted, file));
-        }
+    for (const file of readdirSync(emitted, {
+      recursive: true,
+      encoding: "utf-8",
+    })) {
+      if (file.endsWith(".d.ts")) {
+        refuseInternalKeys(path.join(emitted, file));
       }
     }
 
-    run(process.execPath, [path.join(checks, "index.js")]);
+    run(process.execPath, [
+      path.join(emitted, "scripts/package-consumer/index.js"),
+    ]);
   }
 } finally {
   rmSync(consumer, { recursive: true, force: true });
