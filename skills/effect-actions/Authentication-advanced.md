@@ -89,6 +89,7 @@ export const download = Layer.unwrap(
 For a check that must refuse a request before its credential is read, such as a `Host` or `Origin` allowlist, make global router middleware, `HttpRouter.middleware(check, { global: true })`, and provide it in the last `Layer.provide`:
 
 ```ts example=kitchen-sink/src/request-policy.ts
+import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -135,19 +136,11 @@ export const cors = Layer.unwrap(
       allowedOrigins: origins,
       allowedMethods: ["POST", "DELETE"],
       allowedHeaders: [
-        "Content-Type",
+        ...ActionMcp.allowedHeaders,
         "Authorization",
         "X-Workspace",
-        "MCP-Protocol-Version",
-        "MCP-Method",
-        "MCP-Name",
-        "Mcp-Session-Id",
       ],
-      exposedHeaders: [
-        "WWW-Authenticate",
-        "MCP-Protocol-Version",
-        "Mcp-Session-Id",
-      ],
+      exposedHeaders: [...ActionMcp.exposedHeaders, "WWW-Authenticate"],
     })
   )
 );

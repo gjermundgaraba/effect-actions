@@ -90,6 +90,27 @@ export type { Client, ClientOptions } from "./client.js";
 
 export type { Params, RequestOptions } from "./request.js";
 
+/**
+ * The request headers a browser MCP client sends that CORS must allow, every revision's: pass as
+ * `HttpRouter.cors`'s `allowedHeaders`, spread beside the application's own, such as `Authorization`.
+ */
+export const allowedHeaders: readonly string[] = [
+  "Content-Type",
+  "MCP-Protocol-Version",
+  "MCP-Method",
+  "MCP-Name",
+  "Mcp-Session-Id",
+];
+
+/**
+ * The response headers of an MCP endpoint a browser MCP client reads: pass as `HttpRouter.cors`'s
+ * `exposedHeaders`, spread beside the application's own, such as `WWW-Authenticate`.
+ */
+export const exposedHeaders: readonly string[] = [
+  "MCP-Protocol-Version",
+  "Mcp-Session-Id",
+];
+
 type NativeStdioOptions = Parameters<typeof McpServer.layerStdio>[0];
 
 type NativeHttpOptions = Parameters<typeof McpServer.layerHttp>[0];

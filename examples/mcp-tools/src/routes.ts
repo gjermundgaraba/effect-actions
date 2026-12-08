@@ -18,14 +18,8 @@ export const routes = Layer.unwrap(
         : HttpRouter.cors({
             allowedOrigins,
             allowedMethods: ["POST", "DELETE"],
-            allowedHeaders: [
-              "Content-Type",
-              "MCP-Protocol-Version",
-              "MCP-Method",
-              "MCP-Name",
-              "Mcp-Session-Id",
-            ],
-            exposedHeaders: ["MCP-Protocol-Version", "Mcp-Session-Id"],
+            allowedHeaders: ActionMcp.allowedHeaders,
+            exposedHeaders: ActionMcp.exposedHeaders,
           });
 
     return Layer.mergeAll(
