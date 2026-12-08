@@ -4,9 +4,9 @@ What passes between the agents that work in the repository: what a spec review b
 
 ## A spec review brief
 
-The ticket's agent starts the spec reviewer as `ticket-spec` says. Its brief holds:
+The ticket's agent starts the spec reviewers as `ticket-spec` says. Each brief holds:
 
-- the repository, and that it loads the `spec-review` skill;
+- the repository, and the skill it loads, `spec-review` or `long-term-review`;
 - the issue's key and title, and a link to the spec;
 - the files the spec changes, on origin's main;
 - the requester's words, quoted, as the ticket brief gave them;

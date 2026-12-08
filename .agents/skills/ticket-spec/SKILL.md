@@ -15,8 +15,8 @@ When users will see the change, take a screenshot of each state it changes befor
 2. For a feature, first look for an existing path it is a variant of, such as the same kind of setting for another owner, and design the feature as an extension of the one you find. For a bug, find the root cause as the `architecture` skill says, then spec the change.
 3. Choose the design by the principles in `.agents/principles.md`. For principle 2, check the design against the open issues in the tracker.
 4. Write the spec as "What a spec holds" says, as a document attached to the ticket's issue in the tracker, not as a comment, and add a comment on the issue that links it.
-5. Start a subagent that loads the `spec-review` skill and reviews the spec. Brief it as `.agents/handoff.md`'s "A spec review brief" says: the issue, the spec and the requester's words.
-6. Handle its findings with the `review-findings` skill, update the spec, and report it and its decisions to whatever started you. Then get a person's review of it as the `asking-the-owner` skill's "Reviews by a person" says, and build with their changes.
+5. Start two subagents in the same turn, so both review the spec at once: one loads the `spec-review` skill, the other the `long-term-review` skill. Brief each as `.agents/handoff.md`'s "A spec review brief" says: the issue, the spec and the requester's words.
+6. Handle their findings with the `review-findings` skill, update the spec, and report it and its decisions to whatever started you. Then get a person's review of it as the `asking-the-owner` skill's "Reviews by a person" says, and build with their changes.
 
 ## What a spec holds
 
