@@ -135,12 +135,8 @@ export const cors = Layer.unwrap(
     HttpRouter.cors({
       allowedOrigins: origins,
       allowedMethods: ["POST", "DELETE"],
-      allowedHeaders: [
-        ...ActionMcp.allowedHeaders,
-        "Authorization",
-        "X-Workspace",
-      ],
-      exposedHeaders: [...ActionMcp.exposedHeaders, "WWW-Authenticate"],
+      allowedHeaders: [...ActionMcp.allowedHeaders, "X-Workspace"],
+      exposedHeaders: ActionMcp.exposedHeaders,
     })
   )
 );
