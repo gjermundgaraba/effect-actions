@@ -590,7 +590,7 @@ const withChosenAlone = (
  * **Gotchas**
  *
  * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
- * - A cookie Better Auth renews never reaches an `ActionRpc` client: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
+ * - A cookie Better Auth renews never reaches an `ActionRpc` client, as `Authentication.Verify` says.
  */
 export const layer = <
   const Name extends string,
