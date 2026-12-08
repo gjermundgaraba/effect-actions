@@ -25,11 +25,12 @@ import {
   assertHeld,
   notHeld,
   toList,
-  elementsOf,
+  Dispatched,
 } from "../contract/implementation.js";
 import type {
   ActionOf,
   AnyImplementation,
+  ErasedValue,
   BuildServices,
   BuildError,
   Holding,
@@ -50,7 +51,6 @@ import { progressSink } from "../contract/progress.js";
 import type { CallOptions } from "../contract/progress.js";
 import type { Receiving } from "../contract/receiving.js";
 import { selectFrom } from "../contract/serving.js";
-import { elementOf } from "../contract/stream.js";
 import type { WatchArgs } from "../contract/watch.js";
 import { client as httpClient } from "../http/ActionHttp.js";
 import type { Any as AnyHttp, Client, WatchError } from "../http/ActionHttp.js";
@@ -191,36 +191,33 @@ type Local<App, A extends Action.Any> = Effect.Effect<
   RequestOf<App, A> | BuildServices<App, A>
 >;
 
-const runWithBuildOfItsOwn = <
-  App extends AnyImplementation,
-  A extends Action.Any,
->(
-  app: App,
-  action: A,
-  input: A["input"]["Type"],
+const runWithBuildOfItsOwn = (
+  app: AnyImplementation,
+  action: Action.Any,
+  input: ErasedValue,
   onProgress: CallOptions<unknown>["onProgress"]
-): Local<App, A> => {
+): Stream.Stream<ErasedValue, unknown, unknown> => {
   const thisActionOnly = Implementation.share([action], app);
+  const sink = progressSink(onProgress);
 
-  const call = Effect.flatMap(acquire([thisActionOnly], undefined), (bound) => {
-    const [, run] = bound.find(([candidate]) => candidate === action) ?? [];
+  const answers = Effect.map(
+    acquire([thisActionOnly], undefined),
+    (bound): Stream.Stream<ErasedValue, unknown, unknown> => {
+      const [, dispatched] =
+        bound.find(([candidate]) => candidate === action) ?? [];
 
-    return run === undefined
-      ? Effect.die(new Error(`No handler for ${action.name}`))
-      : run(input, progressSink(onProgress));
-  });
+      return dispatched === undefined
+        ? Stream.die(new Error(`No handler for ${action.name}`))
+        : Dispatched.$match(dispatched, {
+            Value: ({ run }) => Stream.fromEffect(run(input, sink)),
+            Elements: ({ run }) => run(input, sink),
+          });
+    }
+  );
 
-  const builder = Implementation.layerOf(thisActionOnly);
-
-  const buildScopedToAnswer =
-    elementOf(action.success) === undefined
-      ? call.pipe(Effect.provide(builder, { local: true }))
-      : Effect.succeed(
-          elementsOf(call).pipe(Stream.provide(builder, { local: true }))
-        );
-
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return buildScopedToAnswer as Local<App, A>;
+  return Stream.unwrap(answers).pipe(
+    Stream.provide(Implementation.layerOf(thisActionOnly), { local: true })
+  );
 };
 
 const theImplementationOf = (
@@ -276,13 +273,15 @@ const overHttp = <A extends Action.Any>(
   return makeCommand(
     action,
     (input, onProgress) =>
-      Effect.flatMap(client ?? httpClient(binding), (methods) => {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const method = methods[action.name] as CheckedMethod<unknown>;
-        const answer = method(input, { onProgress });
+      Stream.unwrap(
+        Effect.map(client ?? httpClient(binding), (methods) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          const method = methods[action.name] as CheckedMethod<unknown>;
+          const answer = method(input, { onProgress });
 
-        return Stream.isStream(answer) ? Effect.succeed(answer) : answer;
-      }),
+          return Stream.isStream(answer) ? answer : Stream.fromEffect(answer);
+        })
+      ),
     options,
     bindingErrors(action, binding)
   );

@@ -31,11 +31,11 @@ import type {
   HoldingEvents,
   ServingEvents,
 } from "./feed.js";
-import { Idempotency, keyed } from "./idempotency.js";
+import { Idempotency } from "./idempotency.js";
 import {
   acquire,
   builtWith,
-  elementsOf,
+  Dispatched,
   Implementation,
   memoized,
   toList,
@@ -46,7 +46,6 @@ import type {
   Authorize,
   BuildServices,
   BuildError,
-  ErasedHandler,
   ErasedValue,
   Handlers as ErasedHandlers,
   Member,
@@ -762,9 +761,7 @@ export function implement(
 
   const recorded = listed.some((action) => action.idempotencyKey !== undefined)
     ? Effect.zipWith(paired, Effect.service(Idempotency), (written, store) =>
-        written.map(
-          ([action, handle]) => [action, keyed(action, store, handle)] as const
-        )
+        written.map(([action, handle]) => [action, handle, store] as const)
       )
     : paired;
 
@@ -883,29 +880,34 @@ const receivedInput: CheckedInput<ErasedValue> = (action) =>
 
 const methodOf = (
   action: Any,
-  run: ErasedHandler<unknown>
+  dispatched: Dispatched
 ): CheckedMethod<unknown> => {
-  const element = elementOf(action.success);
-  const success = received(element ?? action.success);
   const failure = received(Schema.Union(projectedErrors(action)));
 
   const declared = (cause: Cause.Cause<ErasedValue>) =>
     Effect.flatMap(mapFailuresInPlace(cause, failure), Effect.failCause);
 
-  if (element !== undefined) {
-    return checkedStream(action, receivedInput, (input, onProgress) =>
-      elementsOf(run(input, progressSink(onProgress))).pipe(
-        Elements.catchCause((cause) => Elements.fromEffect(declared(cause))),
-        Elements.mapEffect((value) => Effect.orDie(success(value)))
-      )
-    );
-  }
+  return Dispatched.$match(dispatched, {
+    Value: ({ run }) => {
+      const success = received(action.success);
 
-  return checked(action, receivedInput, (input, onProgress) =>
-    Effect.catchCause(run(input, progressSink(onProgress)), declared).pipe(
-      Effect.flatMap((value) => Effect.orDie(success(value)))
-    )
-  );
+      return checked(action, receivedInput, (input, onProgress) =>
+        Effect.catchCause(run(input, progressSink(onProgress)), declared).pipe(
+          Effect.flatMap((value) => Effect.orDie(success(value)))
+        )
+      );
+    },
+    Elements: ({ element, run }) => {
+      const success = received(element);
+
+      return checkedStream(action, receivedInput, (input, onProgress) =>
+        run(input, progressSink(onProgress)).pipe(
+          Elements.catchCause((cause) => Elements.fromEffect(declared(cause))),
+          Elements.mapEffect((value) => Effect.orDie(success(value)))
+        )
+      );
+    },
+  });
 };
 
 /** What `client` takes: the actions to call and the event types to watch. */

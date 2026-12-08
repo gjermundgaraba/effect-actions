@@ -2,6 +2,7 @@ import {
   Array as Arr,
   Cause,
   Context,
+  Data,
   Effect,
   Exit,
   Layer,
@@ -16,11 +17,14 @@ import type { Scope, Tracer } from "effect";
 import type * as Action from "./Action.js";
 import { Anyone, CallerKeyed } from "./caller.js";
 import type { Keyed } from "./caller.js";
+import type { Codec } from "./codec.js";
 import { projectedErrors } from "./declared.js";
 import { Unauthenticated } from "./errors.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
 import type { AnyEventImplementation, EventOf } from "./feed.js";
+import { keepingAnswers } from "./idempotency.js";
+import type { Idempotency } from "./idempotency.js";
 import { reportedTo, streamReportedTo } from "./progress.js";
 import type { Reporting } from "./progress.js";
 import { elementOf } from "./stream.js";
@@ -45,30 +49,33 @@ export type ErasedHandler<R> = (
   reporting?: Reporting
 ) => Effect.Effect<ErasedValue, ErasedValue, R>;
 
+export type ErasedStreamHandler<R> = (
+  input: ErasedValue,
+  reporting?: Reporting
+) => Stream.Stream<ErasedValue, ErasedValue, R>;
+
+export type Dispatched = Data.TaggedEnum<{
+  readonly Value: { readonly run: ErasedHandler<unknown> };
+  readonly Elements: {
+    readonly element: Codec;
+    readonly run: ErasedStreamHandler<unknown>;
+  };
+}>;
+
+export const Dispatched = Data.taggedEnum<Dispatched>();
+
+export const wholeOf: (dispatched: Dispatched) => ErasedHandler<unknown> =
+  Dispatched.$match({
+    Value: ({ run }) => run,
+    Elements:
+      ({ run }): ErasedHandler<unknown> =>
+      (input, reporting) =>
+        Stream.runCollect(run(input, reporting)),
+  });
+
 const notAStream = new Error(
   "A handler answered otherwise than its action's success declares"
 );
-
-export const elementsOf = (
-  answer: Effect.Effect<ErasedValue, ErasedValue, unknown>
-): Stream.Stream<ErasedValue, ErasedValue, unknown> =>
-  Stream.unwrap(
-    Effect.filterOrElse(answer, Stream.isStream, () => Effect.die(notAStream))
-  );
-
-export const answered = (
-  answer: ReturnType<WrittenHandler<unknown>>
-): Effect.Effect<ErasedValue, ErasedValue, unknown> =>
-  Stream.isStream(answer) ? Effect.die(notAStream) : answer;
-
-export const answeringWhole = (
-  action: Action.Any,
-  run: ErasedHandler<unknown>
-): ErasedHandler<unknown> =>
-  elementOf(action.success) === undefined
-    ? run
-    : (input, reporting) =>
-        Stream.runCollect(elementsOf(run(input, reporting)));
 
 /**
  * Authorization for protected contracts: it refuses, and fails with nothing else. It runs only for
@@ -82,12 +89,10 @@ export type ErasedAuthorize<C = Action.Any> = (
   contract: C
 ) => Effect.Effect<void, unknown, unknown>;
 
-export type Bound = ReadonlyArray<
-  readonly [Action.Any, ErasedHandler<unknown>]
->;
+export type Bound = ReadonlyArray<readonly [Action.Any, Dispatched]>;
 
 export type Written = ReadonlyArray<
-  readonly [Action.Any, WrittenHandler<unknown>]
+  readonly [Action.Any, WrittenHandler<unknown>, Idempotency["Service"]?]
 >;
 
 export interface Memoized<S, E, R> {
@@ -145,24 +150,6 @@ const noteAnswer = (cause: Cause.Cause<ErasedValue>) => {
   );
 };
 
-class Answered {
-  readonly cause: Cause.Cause<ErasedValue>;
-
-  constructor(cause: Cause.Cause<ErasedValue>) {
-    this.cause = cause;
-  }
-}
-
-const answeredIn = (cause: Cause.Cause<ErasedValue>) =>
-  failsOnly(cause)
-    ? Effect.as(noteAnswer(cause), new Answered(cause))
-    : Effect.failCause(cause);
-
-const unanswered = <A>(value: A | Answered): Effect.Effect<A, ErasedValue> =>
-  value instanceof Answered
-    ? Effect.failCause(value.cause)
-    : Effect.succeed(value);
-
 const withAnsweringSpan =
   (name: string, options: Tracer.SpanOptions) =>
   <A, R>(stream: Stream.Stream<A, ErasedValue, R>) =>
@@ -195,8 +182,9 @@ const dispatch = (
   action: Action.Any,
   handle: WrittenHandler<unknown>,
   before: ErasedAuthorize,
-  keyed: Keyed | undefined
-): ErasedHandler<unknown> => {
+  keyed: Keyed | undefined,
+  store: Idempotency["Service"] | undefined
+): Dispatched => {
   const actionAttributes = {
     "action.name": action.name,
     "action.read_only": action.readOnly,
@@ -247,12 +235,15 @@ const dispatch = (
   const span = { attributes: actionAttributes };
   const trace = { captureStackTrace: false };
 
-  if (elementOf(action.success) !== undefined) {
+  const element = elementOf(action.success);
+
+  if (element !== undefined) {
     const streamed = (answer: ReturnType<WrittenHandler<unknown>>) =>
       Stream.isStream(answer) ? Stream.scoped(answer) : Stream.die(notAStream);
 
-    return (input, sink) =>
-      Effect.succeed(
+    return Dispatched.Elements({
+      element,
+      run: (input, sink) =>
         Stream.unwrap(
           Effect.map(admitted, () =>
             streamReportedTo(action.progress, sink, (reporting) =>
@@ -271,29 +262,53 @@ const dispatch = (
             })
           ),
           withAnsweringSpan(action.name, { ...span, ...trace })
-        )
-      );
+        ),
+    });
   }
 
-  return (input, sink) =>
-    Effect.scoped(
-      admitted.pipe(
-        Effect.andThen(
-          Effect.suspend(() =>
-            reportedTo(action.progress, sink, (reporting) =>
-              answered(handle(input, reporting))
-            )
+  const value: ErasedHandler<unknown> = (input, reporting) => {
+    const answer = handle(input, reporting);
+
+    return Stream.isStream(answer) ? Effect.die(notAStream) : answer;
+  };
+
+  const recorded =
+    store === undefined ? value : keepingAnswers(action, store, value);
+
+  return Dispatched.Value({
+    run: (input, sink) =>
+      Effect.suspend(() => {
+        let answer: Cause.Cause<ErasedValue> | undefined;
+
+        return Effect.scoped(
+          admitted.pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                reportedTo(action.progress, sink, (reporting) =>
+                  recorded(input, reporting)
+                )
+              )
+            ),
+            Effect.provideService(CallerKeyed, keyed),
+            Effect.catchCause(declaredOrDefect)
           )
-        ),
-        Effect.provideService(CallerKeyed, keyed),
-        Effect.catchCause(declaredOrDefect)
-      )
-    ).pipe(
-      Effect.annotateLogs(actionAttributes),
-      Effect.catchCause(answeredIn),
-      Effect.withSpan(action.name, span, trace),
-      Effect.flatMap(unanswered)
-    );
+        ).pipe(
+          Effect.annotateLogs(actionAttributes),
+          Effect.catchCauseIf(failsOnly, (cause) =>
+            Effect.andThen(
+              noteAnswer(cause),
+              Effect.sync(() => {
+                answer = cause;
+              })
+            )
+          ),
+          Effect.withSpan(action.name, span, trace),
+          Effect.tap(() =>
+            answer === undefined ? Effect.void : Effect.failCause(answer)
+          )
+        );
+      }),
+  });
 };
 
 /**
@@ -370,9 +385,14 @@ export class Implementation<
         : () => Effect.void;
 
       return actions.flatMap((action) =>
-        bound.flatMap(([held, handle]) =>
+        bound.flatMap(([held, handle, store]) =>
           held === action
-            ? [[action, dispatch(action, handle, before, keyed)] as const]
+            ? [
+                [
+                  action,
+                  dispatch(action, handle, before, keyed, store),
+                ] as const,
+              ]
             : []
         )
       );

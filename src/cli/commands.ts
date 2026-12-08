@@ -19,7 +19,6 @@ import { decodeInput } from "../contract/call.js";
 import { errorSchemas } from "../contract/declared.js";
 import { InvalidInput } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
-import { elementsOf } from "../contract/implementation.js";
 import type { ErasedValue } from "../contract/implementation.js";
 import { assertDistinct } from "../contract/names.js";
 import { ReceivedOf } from "../contract/occurrence.js";
@@ -855,12 +854,10 @@ const printedOf = (action: Action.Any) => {
     Schema.fromJsonString(Schema.toCodecJson(element))
   );
 
-  return (value: ErasedValue, render: Render, print: (line: string) => void) =>
-    Stream.runForEach(elementsOf(Effect.succeed(value)), (each) =>
-      Effect.map(Effect.orDie(encode(each)), (json) => {
-        print(render === undefined ? json : render(each));
-      })
-    );
+  return (each: ErasedValue, render: Render, print: (line: string) => void) =>
+    Effect.map(Effect.orDie(encode(each)), (json) => {
+      print(render === undefined ? json : render(each));
+    });
 };
 
 export const command = <A extends Action.Any, E, R>(
@@ -868,7 +865,7 @@ export const command = <A extends Action.Any, E, R>(
   execute: (
     input: A["input"]["Type"],
     onProgress: CallOptions<unknown>["onProgress"]
-  ) => Effect.Effect<A["success"]["Type"], E, R>,
+  ) => Stream.Stream<ErasedValue, E, R>,
   options: Options<A> | undefined,
   errors: Action.Errors
 ) => {
@@ -936,11 +933,12 @@ export const command = <A extends Action.Any, E, R>(
   const run = (parsed: Parsed, rendered: Render) =>
     Console.consoleWith((stdout) =>
       decode(parsed).pipe(
-        Effect.flatMap((input) => execute(input, progressLines)),
-        Effect.flatMap((value) =>
-          printed(value, rendered, (line) => {
-            stdout.log(line);
-          })
+        Effect.flatMap((input) =>
+          Stream.runForEach(execute(input, progressLines), (each) =>
+            printed(each, rendered, (line) => {
+              stdout.log(line);
+            })
+          )
         ),
         failing,
         withStderrConsole

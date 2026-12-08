@@ -17,8 +17,7 @@ import { canonicalInput } from "./canonical.js";
 import { projectedErrors } from "./declared.js";
 import { sha256Hex } from "./digest.js";
 import { InvalidInput } from "./errors.js";
-import { answered } from "./implementation.js";
-import type { ErasedValue, WrittenHandler } from "./implementation.js";
+import type { ErasedHandler, ErasedValue } from "./implementation.js";
 import { declaredStatus, isTransientStatus } from "./status.js";
 
 export const Kept = Schema.Struct({
@@ -81,11 +80,11 @@ export const layerIdempotency: Layer.Layer<Idempotency> = Layer.sync(
   });
 });
 
-export const keyed = (
+export const keepingAnswers = (
   action: Action.Any,
   store: Idempotency["Service"],
-  handle: WrittenHandler<unknown>
-): WrittenHandler<unknown> => {
+  handle: ErasedHandler<unknown>
+): ErasedHandler<unknown> => {
   const field = action.idempotencyKey;
 
   if (field === undefined) {
@@ -191,7 +190,7 @@ export const keyed = (
       return handle(input, reporting);
     }
 
-    const answer = Effect.suspend(() => answered(handle(input, reporting)));
+    const answer = Effect.suspend(() => handle(input, reporting));
 
     return Effect.flatMap(
       Effect.all([

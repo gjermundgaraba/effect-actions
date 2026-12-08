@@ -27,7 +27,11 @@ import {
   sendingJson,
   sentInput,
 } from "../contract/call.js";
-import type { CheckedMethod } from "../contract/call.js";
+import type {
+  CheckedMethod,
+  ErasedMethod,
+  ErasedStreamMethod,
+} from "../contract/call.js";
 import { Anyone, principalOf } from "../contract/caller.js";
 import type { Codec } from "../contract/codec.js";
 import { bindingErrors, eventErrors } from "../contract/declared.js";
@@ -36,10 +40,11 @@ import { Unavailable } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
 import { acquireFeeds } from "../contract/feed.js";
 import type { AnyEventImplementation, Feed } from "../contract/feed.js";
-import { acquire, answered, elementsOf } from "../contract/implementation.js";
+import { acquire, Dispatched } from "../contract/implementation.js";
 import type {
   AnyImplementation,
   ErasedHandler,
+  ErasedStreamHandler,
   ErasedValue,
 } from "../contract/implementation.js";
 import { pageOf, rpcPageOf } from "../contract/pages.js";
@@ -308,10 +313,20 @@ const failedOf = (error: Schema.Union<Action.Errors>) => {
     Effect.flatMap(Effect.orDie(decode(failure.json)), Effect.fail);
 };
 
+type CalledMethod =
+  | {
+      readonly _tag: "Value";
+      readonly method: (call: ErasedCall) => ErasedMethod;
+    }
+  | {
+      readonly _tag: "Elements";
+      readonly method: (call: ErasedCall) => ErasedStreamMethod;
+    };
+
 const calledMethodOf = (
   action: Action.Any,
   binding: Declaring
-): ((call: ErasedCall) => CheckedMethod) => {
+): CalledMethod => {
   const failed = failedOf(Schema.Union(bindingErrors(action, binding)));
   const streamed = streamedOf(action);
   const encode = sendingJson(action);
@@ -322,13 +337,16 @@ const calledMethodOf = (
       Schema.toCodecJson(action.success)
     );
 
-    return (call) =>
-      checked(action, sending, (json) =>
-        call.unary(action.name, json).pipe(
-          Effect.catchIf(isDeclared, failed),
-          Effect.flatMap((sent) => Effect.orDie(decode(sent)))
-        )
-      );
+    return {
+      _tag: "Value",
+      method: (call) =>
+        checked(action, sending, (json) =>
+          call.unary(action.name, json).pipe(
+            Effect.catchIf(isDeclared, failed),
+            Effect.flatMap((sent) => Effect.orDie(decode(sent)))
+          )
+        ),
+    };
   }
 
   const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(streamed));
@@ -342,14 +360,20 @@ const calledMethodOf = (
     );
 
   return elementOf(action.success) === undefined
-    ? (call) =>
-        checked(action, sending, (json, onProgress) =>
-          answerFrom(progressed(call, json), onProgress)
-        )
-    : (call) =>
-        checkedStream(action, sending, (json, onProgress) =>
-          elementsFrom(progressed(call, json), onProgress)
-        );
+    ? {
+        _tag: "Value",
+        method: (call) =>
+          checked(action, sending, (json, onProgress) =>
+            answerFrom(progressed(call, json), onProgress)
+          ),
+      }
+    : {
+        _tag: "Elements",
+        method: (call) =>
+          checkedStream(action, sending, (json, onProgress) =>
+            elementsFrom(progressed(call, json), onProgress)
+          ),
+      };
 };
 
 type EventTransport = (
@@ -507,20 +531,28 @@ export const actionMethodOf = (
   action: Action.Any,
   binding: Declaring
 ): ((reach: Reach) => CheckedMethod<unknown>) => {
-  const method = calledMethodOf(action, binding);
+  const called = calledMethodOf(action, binding);
 
-  const answer = (reach: Reach, [input, ...rest]: readonly ErasedValue[]) =>
+  const reached = <A>(
+    reach: Reach,
+    [input, ...rest]: readonly ErasedValue[],
+    send: (call: ErasedCall, args: readonly ErasedValue[]) => A
+  ) =>
     Effect.flatMap(sentInput(action, input), ({ value }) =>
-      Effect.map(reach(action, value), (call) => method(call)(value, ...rest))
+      Effect.map(reach(action, value), (call) => send(call, [value, ...rest]))
     );
 
-  return elementOf(action.success) === undefined
+  return called._tag === "Value"
     ? (reach) =>
         (...args) =>
-          Effect.flatMap(answer(reach, args), answered)
+          Effect.flatten(
+            reached(reach, args, (call, sent) => called.method(call)(...sent))
+          )
     : (reach) =>
         (...args) =>
-          elementsOf(answer(reach, args));
+          Stream.unwrap(
+            reached(reach, args, (call, sent) => called.method(call)(...sent))
+          );
 };
 
 export const methodsOf = (
@@ -709,12 +741,12 @@ const sendingAnswer = (
 
 const sendingElements = (
   element: Codec,
-  run: ErasedHandler<unknown>
+  run: ErasedStreamHandler<unknown>
 ): Sending => {
   const encode = Schema.encodeUnknownEffect(Schema.toCodecJson(element));
 
   return (input, reporting, send) =>
-    Stream.runForEach(elementsOf(run(input, reporting)), (each) =>
+    Stream.runForEach(run(input, reporting), (each) =>
       Effect.flatMap(encode(each), (value) => send({ _tag: "Element", value }))
     );
 };
@@ -894,20 +926,32 @@ export const handlersOf = Effect.fnUntraced(function* (
 
   const handlerFor = (
     action: Action.Any,
-    unchecked: ErasedHandler<unknown>,
+    dispatched: Dispatched,
     steps: readonly Step[],
     error: Schema.Union<Action.Errors>
   ) => {
-    const run: ErasedHandler<unknown> = (input, reporting) =>
-      Effect.andThen(check(action, input), () => unchecked(input, reporting));
-
     const streaming = (sending: Sending) =>
       streamingHandlerOf(action, sending, steps, error);
 
-    return Answering.$match(answeringOf(action), {
-      Value: () => handlerOf(action, run, steps, error),
-      Progressed: ({ success }) => streaming(sendingAnswer(success, run)),
-      Elements: ({ element }) => streaming(sendingElements(element, run)),
+    return Dispatched.$match(dispatched, {
+      Value: ({ run: unchecked }) => {
+        const run: ErasedHandler<unknown> = (input, reporting) =>
+          Effect.andThen(check(action, input), () =>
+            unchecked(input, reporting)
+          );
+
+        return action.progress === undefined
+          ? handlerOf(action, run, steps, error)
+          : streaming(sendingAnswer(action.success, run));
+      },
+      Elements: ({ element, run }) =>
+        streaming(
+          sendingElements(element, (input, reporting) =>
+            Stream.unwrap(
+              Effect.map(check(action, input), () => run(input, reporting))
+            )
+          )
+        ),
     });
   };
 

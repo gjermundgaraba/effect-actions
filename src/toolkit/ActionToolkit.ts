@@ -10,10 +10,10 @@ import { hintsOf } from "../contract/hints.js";
 import {
   acquire,
   actionKind,
-  answeringWhole,
   Implementation,
   select,
   toList,
+  wholeOf,
 } from "../contract/implementation.js";
 import type {
   ActionOf,
@@ -332,8 +332,8 @@ export function make(
   const layer = toolkit.toLayer(
     Effect.map(acquire(served, undefined), (bound) =>
       Object.fromEntries(
-        bound.map(([action, handler]) => {
-          const run = answeringWhole(action, handler);
+        bound.map(([action, dispatched]) => {
+          const run = wholeOf(dispatched);
 
           return [
             action.name,
