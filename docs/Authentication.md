@@ -38,7 +38,7 @@ export const WhoAmI = Action.make("whoAmI", {
 });
 ```
 
-Name it in every binding and MCP endpoint that serves a protected action: an HTTP binding ([notes-service/src/Api.ts](../examples/notes-service/src/Api.ts)), an MCP endpoint ([notes-service/src/routes.ts](../examples/notes-service/src/routes.ts)) and an RPC binding ([live-rpc/src/Rpc.ts](../examples/live-rpc/src/Rpc.ts)); a local surface takes none ([Action.md](Action.md#say-who-may-call-an-action)). The name's rules are on `Authentication.make`, the scheme's on `Authentication.Options.security`; several credentials for one identity, one record of schemes, are in [kitchen-sink/src/identity/Identity.ts](../examples/kitchen-sink/src/identity/Identity.ts). Its `principal` names the stable id of an identity, which a surface keys each caller's [event](Event.md) subscriptions and idempotency keys by; what it must tell apart is on `Authentication.Options.principal`. A descriptor of protected events delivered by webhook may also give a `schema`, which keeps an identity past a restart, on `Authentication.Options.schema`: [build-events/src/identity/Identity.ts](../examples/build-events/src/identity/Identity.ts).
+Name it in every binding and MCP endpoint that serves a protected action: an HTTP binding ([notes-service/src/Api.ts](../examples/notes-service/src/Api.ts)), an MCP endpoint ([notes-service/src/routes.ts](../examples/notes-service/src/routes.ts)) and an RPC binding ([live-rpc/src/Rpc.ts](../examples/live-rpc/src/Rpc.ts)); a local surface takes none ([Action.md](Action.md#say-who-may-call-an-action)). The name's rules are on `Authentication.make`, the scheme's on `Authentication.Options.security`; several credentials for one identity, more entries of the same record, are in [kitchen-sink/src/identity/Identity.ts](../examples/kitchen-sink/src/identity/Identity.ts). Its `principal` names the stable id of an identity, which a surface keys each caller's [event](Event.md) subscriptions and idempotency keys by; what it must tell apart is on `Authentication.Options.principal`. A descriptor of protected events delivered by webhook may also give a `schema`, which keeps an identity past a restart, on `Authentication.Options.schema`: [build-events/src/identity/Identity.ts](../examples/build-events/src/identity/Identity.ts).
 
 - **Protecting an action that tests already call breaks them**, at compile time ([Testing-failures.md](Testing-failures.md), [Authentication-failures.md](Authentication-failures.md#types-and-startup)), and a call over HTTP without a credential gets `Unauthenticated` at run time.
 
@@ -57,7 +57,11 @@ import { demoUsers } from "./users.js";
 const isToken = (token: string): token is keyof typeof demoUsers =>
   Object.hasOwn(demoUsers, token);
 
-const verify = (token: Redacted.Redacted) => {
+const verify = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}) => {
   const name = Redacted.value(token);
 
   return isToken(name)

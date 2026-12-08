@@ -109,7 +109,12 @@ const MismatchedCookie = Authentication.make(
   Identity,
   {
     principal: (identity) => identity.id,
-    security: HttpApiSecurity.apiKey({ in: "cookie", key: "__Secure-session" }),
+    security: {
+      session: HttpApiSecurity.apiKey({
+        in: "cookie",
+        key: "__Secure-session",
+      }),
+    },
   }
 );
 
@@ -131,7 +136,11 @@ const request = (authorization?: string) => {
   return sent;
 };
 
-const verify = (token: Redacted.Redacted) =>
+const verify = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}) =>
   Redacted.value(token) === "denied"
     ? Effect.fail(new Action.Forbidden({ message: "Denied token" }))
     : Effect.succeed({ id: Redacted.value(token) });
@@ -147,7 +156,11 @@ const rpcMessage = (id: string) =>
     headers: [],
   });
 
-const renewing = (token: Redacted.Redacted) =>
+const renewing = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}) =>
   Effect.andThen(
     HttpEffect.appendPreResponseHandler((_request, response) =>
       Effect.succeed(
@@ -157,7 +170,7 @@ const renewing = (token: Redacted.Redacted) =>
         )
       )
     ),
-    verify(token)
+    verify({ credential: token })
   );
 
 describe("Authentication.make", () => {
@@ -375,7 +388,7 @@ describe("Authentication.layer", () => {
       caller: Identity,
     });
 
-    const own = Authentication.layer(Checked, (token: Redacted.Redacted) =>
+    const own = Authentication.layer(Checked, ({ credential: token }) =>
       Redacted.value(token) === "expired"
         ? Effect.fail(new Expired())
         : Effect.succeed({ id: Redacted.value(token) })
@@ -994,7 +1007,9 @@ describe("Authentication.protect", () => {
   it("authenticates under another scheme, as its actions are", async () => {
     const Session = Authentication.make("test.ProtectSession", Identity, {
       principal: (identity) => identity.id,
-      security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      security: {
+        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      },
     });
 
     const web = serve(
@@ -1010,7 +1025,7 @@ describe("Authentication.protect", () => {
         ).pipe(Layer.provide(Authentication.protect(Session).layer))
       ).pipe(
         Layer.provide(
-          Authentication.layer(Session, (session) =>
+          Authentication.layer(Session, ({ credential: session }) =>
             Redacted.value(session) === "s1"
               ? Effect.succeed({ id: "alice" })
               : Effect.fail(new Action.Unauthenticated())
@@ -1063,7 +1078,11 @@ describe("an error a descriptor declares", () => {
     retryAfter: 30,
   });
 
-  const unavailableForDown = (token: Redacted.Redacted) =>
+  const unavailableForDown = ({
+    credential: token,
+  }: {
+    readonly credential: Redacted.Redacted;
+  }) =>
     Redacted.value(token) === "down"
       ? Effect.fail(unavailable)
       : Effect.succeed({ id: Redacted.value(token) });
@@ -1147,7 +1166,7 @@ describe("an error a descriptor declares", () => {
       HttpServerResponse.toWeb(
         Authentication.refusalResponse(unavailable, {
           authentication: Checked,
-          authorization: "Bearer down",
+          scheme: "bearer",
         })
       )
     );
@@ -1244,12 +1263,14 @@ const withSession = (sending: Request, session: string) => {
 describe("a scheme other than Bearer", () => {
   const Session = Authentication.make("test.Session", Identity, {
     principal: (identity) => identity.id,
-    security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+    },
   });
 
   const verified: string[] = [];
 
-  const sessions = Authentication.layer(Session, (session) => {
+  const sessions = Authentication.layer(Session, ({ credential: session }) => {
     verified.push(Redacted.value(session));
 
     if (Redacted.value(session) === "s1") {
@@ -1353,7 +1374,7 @@ describe("a scheme other than Bearer", () => {
         Layer.provide(
           Authentication.layer(
             Session,
-            (session) =>
+            ({ credential: session }) =>
               Redacted.value(session) === "s1"
                 ? Effect.succeed({ id: "alice" })
                 : Effect.fail(new Action.Unauthenticated()),
@@ -1436,10 +1457,12 @@ describe("a scheme other than Bearer", () => {
             Authentication.layer(
               Authentication.make("test.MismatchedCookie", Identity, {
                 principal: (identity) => identity.id,
-                security: HttpApiSecurity.apiKey({
-                  in: "cookie",
-                  key: "session",
-                }),
+                security: {
+                  session: HttpApiSecurity.apiKey({
+                    in: "cookie",
+                    key: "session",
+                  }),
+                },
               }),
               () => Effect.succeed({ id: "alice" })
             )
@@ -1473,7 +1496,7 @@ describe("a record of schemes", () => {
     principal: (identity) => identity.id,
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-      token: HttpApiSecurity.bearer,
+      bearer: HttpApiSecurity.bearer,
     },
   });
 
@@ -1572,8 +1595,8 @@ describe("a record of schemes", () => {
       await expect(sent({ token: "t1" })).resolves.toStrictEqual({
         status: 200,
         challenge: null,
-        identity: "token:t1",
-        verified: ["token:t1"],
+        identity: "bearer:t1",
+        verified: ["bearer:t1"],
       });
       await expect(sent({ session: "s1", token: "t1" })).resolves.toStrictEqual(
         {
@@ -1595,7 +1618,7 @@ describe("a record of schemes", () => {
         status: 401,
         challenge: 'Bearer error="invalid_token"',
         identity: "",
-        verified: ["token:denied"],
+        verified: ["bearer:denied"],
       });
       await expect(sent({})).resolves.toStrictEqual({
         status: 401,
@@ -1613,11 +1636,11 @@ describe("a record of schemes", () => {
 
     expect(document.paths["/api/identify"]?.post?.security).toStrictEqual([
       { "test.Either.session": [] },
-      { "test.Either.token": [] },
+      { "test.Either.bearer": [] },
     ]);
     expect(document.components.securitySchemes).toStrictEqual({
       "test.Either.session": { type: "apiKey", name: "session", in: "cookie" },
-      "test.Either.token": { type: "http", scheme: "Bearer" },
+      "test.Either.bearer": { type: "http", scheme: "Bearer" },
     });
   });
 });
@@ -1625,13 +1648,15 @@ describe("a record of schemes", () => {
 describe("Basic", () => {
   const Basic = Authentication.make("test.Basic", Identity, {
     principal: (identity) => identity.id,
-    security: HttpApiSecurity.basic,
+    security: { basic: HttpApiSecurity.basic },
   });
 
-  const basic = Authentication.layer(Basic, ({ username, password }) =>
-    username === "" && Redacted.value(password) === "token"
-      ? Effect.succeed({ id: "service" })
-      : Effect.fail(new Action.Unauthenticated())
+  const basic = Authentication.layer(
+    Basic,
+    ({ credential: { username, password } }) =>
+      username === "" && Redacted.value(password) === "token"
+        ? Effect.succeed({ id: "service" })
+        : Effect.fail(new Action.Unauthenticated())
   );
 
   it("verifies a token sent as the password, and challenges with its realm", async () => {
@@ -1766,7 +1791,7 @@ describe("a public action beside protected ones", () => {
         mixed
       ).pipe(
         Layer.provide(
-          Authentication.layer(Login, (token) => {
+          Authentication.layer(Login, ({ credential: token }) => {
             seen.push(Redacted.value(token));
 
             return Effect.fail(new Action.Unauthenticated());
@@ -1800,7 +1825,9 @@ describe("a public action beside protected ones", () => {
   it("verifies a public MCP call's cookie only when it presents one", async () => {
     const Cookie = Authentication.make("test.Cookie", Identity, {
       principal: (identity) => identity.id,
-      security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      security: {
+        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      },
     });
 
     const seen: string[] = [];
@@ -1813,7 +1840,7 @@ describe("a public action beside protected ones", () => {
         authentication: Cookie,
       }).pipe(
         Layer.provide(
-          Authentication.layer(Cookie, (session) =>
+          Authentication.layer(Cookie, ({ credential: session }) =>
             verifyRecording(Redacted.value(session))
           )
         )
@@ -1831,7 +1858,7 @@ describe("a public action beside protected ones", () => {
   it("verifies a public MCP call's Basic credentials only when it presents some", async () => {
     const Basic = Authentication.make("test.Basic", Identity, {
       principal: (identity) => identity.id,
-      security: HttpApiSecurity.basic,
+      security: { basic: HttpApiSecurity.basic },
     });
 
     const seen: string[] = [];
@@ -1844,7 +1871,7 @@ describe("a public action beside protected ones", () => {
         authentication: Basic,
       }).pipe(
         Layer.provide(
-          Authentication.layer(Basic, ({ password }) =>
+          Authentication.layer(Basic, ({ credential: { password } }) =>
             verifyRecording(Redacted.value(password))
           )
         )
@@ -1870,7 +1897,7 @@ describe("an empty credential", () => {
     const web = serve(
       ActionHttp.layer(IdentifyHttp, identify).pipe(
         Layer.provide(
-          Authentication.layer(Login, (token) =>
+          Authentication.layer(Login, ({ credential: token }) =>
             Effect.sync(() => {
               seen.push(Redacted.value(token));
 
@@ -1941,8 +1968,11 @@ describe("authentication around a surface", () => {
 
           const { prefix } = yield* Tokens;
 
-          return (token: Redacted.Redacted) =>
-            Effect.succeed({ id: `${prefix}${Redacted.value(token)}` });
+          return ({
+            credential: token,
+          }: {
+            readonly credential: Redacted.Redacted;
+          }) => Effect.succeed({ id: `${prefix}${Redacted.value(token)}` });
         })
       );
 
@@ -2088,13 +2118,13 @@ describe("authentication around a surface", () => {
     const example = OpenApi.fromApi(ExampleHttp.api);
     expect(example.paths["/api/status"]?.post?.security).toStrictEqual([]);
     expect(example.paths["/api/renameUser"]?.post?.security).toStrictEqual([
-      { "example.Login": [] },
+      { "example.Login.bearer": [] },
     ]);
     expect(example.paths["/api/double"]?.post?.security).toStrictEqual([
-      { "example.Login": [] },
+      { "example.Login.bearer": [] },
     ]);
     expect(example.components.securitySchemes).toMatchObject({
-      "example.Login": { type: "http", scheme: "Bearer" },
+      "example.Login.bearer": { type: "http", scheme: "Bearer" },
     });
   });
 
@@ -2229,7 +2259,11 @@ describe("Authentication.layer beside other middleware", () => {
   const buildVerifier = Effect.gen(function* () {
     const { verify: check } = yield* Verifier;
 
-    return (token: Redacted.Redacted) =>
+    return ({
+      credential: token,
+    }: {
+      readonly credential: Redacted.Redacted;
+    }) =>
       Effect.flatMap(Tenant, (tenant) => check(tenant, Redacted.value(token)));
   });
 

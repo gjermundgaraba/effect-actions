@@ -281,7 +281,7 @@ describe("an HTTP layer's middleware", () => {
 
     const Editing = ActionHttp.make([Edit], { authentication: Login });
 
-    const verify = Authentication.layer(Login, (token) =>
+    const verify = Authentication.layer(Login, ({ credential: token }) =>
       Effect.succeed(Redacted.value(token))
     );
 

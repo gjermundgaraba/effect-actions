@@ -171,7 +171,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | Export or option | File |
 | --- | --- |
 | `make`, Bearer, with a declared `error` (503) | `src/identity/Identity.ts` (`Login`, `IssuerUnavailable`) |
-| `make`: `security`, a record of a token and a cookie | `src/identity/Identity.ts` (`Login`) |
+| `make`: `security`, a record of a Bearer token and a cookie | `src/identity/Identity.ts` (`Login`) |
 | `make`: `security`, an API key in a header | `src/admin/Admin.ts` (`OperatorKey`) |
 | `layer`, a verifier built from startup services | `src/identity/authenticate.ts` |
 | `layer`, a plain verifier | `src/admin/authenticate.ts` |

@@ -55,7 +55,7 @@ const SignedIn = Authentication.make("entity-types.SignedIn", Actor, {
   principal: (actor) => actor,
 });
 
-const signIn = Authentication.layer(SignedIn, (token) =>
+const signIn = Authentication.layer(SignedIn, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))
 );
 

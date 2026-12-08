@@ -25,7 +25,9 @@ export const OperatorKey = Authentication.make(
   Operator,
   {
     principal: (operator) => operator.id,
-    security: HttpApiSecurity.apiKey({ in: "header", key: "x-operator-key" }),
+    security: {
+      key: HttpApiSecurity.apiKey({ in: "header", key: "x-operator-key" }),
+    },
   }
 );
 

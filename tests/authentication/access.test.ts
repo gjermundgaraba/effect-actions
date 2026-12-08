@@ -45,7 +45,7 @@ const TokenScopesLogin = Authentication.make(
 
 const grantTokenListedScopes = Authentication.layer(
   TokenScopesLogin,
-  (token: Redacted.Redacted) =>
+  ({ credential: token }) =>
     Effect.succeed(
       Redacted.value(token) === "none" ? [] : Redacted.value(token).split(",")
     )

@@ -54,7 +54,7 @@ const instance = betterAuth({
 class Auth extends BetterAuth.Service<Auth>()("test/OAuth", instance) {}
 
 const Login = Authentication.make("test.OAuth", CurrentUser, {
-  security: HttpApiSecurity.bearer,
+  security: { bearer: HttpApiSecurity.bearer },
   principal: (user) => user.id,
 });
 

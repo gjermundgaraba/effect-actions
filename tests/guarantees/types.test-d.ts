@@ -1164,9 +1164,8 @@ export const builtAuthorizerTypes = () => {
     principal: (actor) => actor,
   });
 
-  const verified = Authentication.layer(
-    ActorLogin,
-    (token: Redacted.Redacted) => Effect.succeed(Redacted.value(token))
+  const verified = Authentication.layer(ActorLogin, ({ credential: token }) =>
+    Effect.succeed(Redacted.value(token))
   );
 
   const Lookup = Action.make("lookup", {
@@ -1623,8 +1622,11 @@ export const authenticationTypes = () => {
   >().toEqualTypeOf<CurrentActor>();
 };
 
-const bearer = (token: Redacted.Redacted) =>
-  Effect.succeed({ id: Redacted.value(token) });
+const bearer = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}) => Effect.succeed({ id: Redacted.value(token) });
 
 export const authenticationLayerTypes = () => {
   class Identity extends Context.Service<Identity, { readonly id: string }>()(
@@ -1677,7 +1679,11 @@ export const authenticationLayerTypes = () => {
       const { verify } = yield* Verifier;
       yield* Effect.addFinalizer(() => Effect.void);
 
-      return (token: Redacted.Redacted) =>
+      return ({
+        credential: token,
+      }: {
+        readonly credential: Redacted.Redacted;
+      }) =>
         Effect.gen(function* () {
           const tenant = yield* Tenant;
           yield* HttpServerRequest.HttpServerRequest;
@@ -1704,12 +1710,10 @@ export const authenticationLayerTypes = () => {
 
   expectTypeOf<RequestServices<typeof beside>>().toEqualTypeOf<Tenant>();
 
-  const unbuilt = Authentication.layer(
-    IdentityLogin,
-    (token: Redacted.Redacted) =>
-      Effect.flatMap(Verifier, ({ verify }) =>
-        verify("acme", Redacted.value(token))
-      )
+  const unbuilt = Authentication.layer(IdentityLogin, ({ credential: token }) =>
+    Effect.flatMap(Verifier, ({ verify }) =>
+      verify("acme", Redacted.value(token))
+    )
   );
 
   expectTypeOf<Layer.Services<typeof unbuilt>>().toEqualTypeOf<
@@ -2123,9 +2127,11 @@ export const unionOptionTypes = (
 const authorizeDouble: Action.Authorize<typeof Double> = (action) =>
   action.readOnly ? Effect.void : Effect.fail(new Action.Forbidden());
 
-const verifiers: Authentication.Verify<string, typeof Login.security, never> = (
-  token
-) => Effect.succeed(Redacted.value(token));
+const verifiers: Authentication.Verify<
+  string,
+  typeof Login.security,
+  never
+> = ({ credential }) => Effect.succeed(Redacted.value(credential));
 
 const readActorId = () => Effect.map(CurrentActor, ({ id }) => id);
 

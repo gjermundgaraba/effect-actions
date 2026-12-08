@@ -173,7 +173,7 @@ const Login = Authentication.make("consumer.Login", Identity, {
   principal: (identity) => identity,
 });
 
-const authenticate = Authentication.layer(Login, (token: Redacted.Redacted) =>
+const authenticate = Authentication.layer(Login, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))
 );
 

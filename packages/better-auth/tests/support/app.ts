@@ -100,7 +100,7 @@ export const app = <A extends Tested, R = never>(
         in: "cookie",
         key: "better-auth.session_token",
       }),
-      token: HttpApiSecurity.bearer,
+      bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
     principal: (user) => user.id,

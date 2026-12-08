@@ -157,7 +157,7 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
   const { Auth } = pluggedApp;
 
   const Tokens = Authentication.make("test.Tokens", CurrentUser, {
-    security: HttpApiSecurity.bearer,
+    security: { bearer: HttpApiSecurity.bearer },
     principal: (user) => user.id,
   });
 

@@ -39,7 +39,7 @@ export const Http = ActionHttp.make([Who, Public], { authentication: Login });
 
 export const authenticate = Authentication.layer(
   Login,
-  (token: Redacted.Redacted) =>
+  ({ credential: token }) =>
     Effect.map(Tenant, (tenant) => `${tenant}:${Redacted.value(token)}`)
 );
 

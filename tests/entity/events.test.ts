@@ -195,13 +195,16 @@ const makeTicker = ({
     Layer.provide(Testing.layer(receiver))
   );
 
-  const entitySignIn = Authentication.layer(Principal, (token) => {
-    counted.verified += 1;
+  const entitySignIn = Authentication.layer(
+    Principal,
+    ({ credential: token }) => {
+      counted.verified += 1;
 
-    return entityUnavailable(counted.verified)
-      ? Effect.fail(new Offline({ issuer: "auth.example.com" }))
-      : verify(token);
-  });
+      return entityUnavailable(counted.verified)
+        ? Effect.fail(new Offline({ issuer: "auth.example.com" }))
+        : verify({ credential: token });
+    }
+  );
 
   const entities = ActionEntity.layer(Ticker, ticking, {
     services: entityWebhooks

@@ -9,9 +9,11 @@ import { Login } from "./binding.js";
 const isActorToken = (token: string): token is keyof typeof actors =>
   Object.hasOwn(actors, token);
 
-export const verify = (
-  token: Redacted.Redacted
-): Effect.Effect<Actor, Action.Unauthenticated> => {
+export const verify = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}): Effect.Effect<Actor, Action.Unauthenticated> => {
   const name = Redacted.value(token);
 
   return isActorToken(name)

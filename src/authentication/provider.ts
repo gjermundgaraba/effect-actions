@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate } from "effect";
+import { Effect, Option } from "effect";
 import type { Context } from "effect";
 import type { HttpRouter, HttpServerResponse } from "effect/http";
 import type { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
@@ -19,45 +19,33 @@ import type {
 
 export type Security = HttpApiSecurity.HttpApiSecurity;
 
-export type Schemes = Security | { readonly [scheme: string]: Security };
+export interface Schemes {
+  readonly [scheme: string]: Security;
+}
 
 export type Credential = HttpApiSecurity.HttpApiSecurity.Type<Security>;
 
-export type Presented<S extends Schemes> = [S] extends [Security]
-  ? HttpApiSecurity.HttpApiSecurity.Type<S>
-  : {
-      readonly [K in keyof S & string]: {
-        readonly scheme: K;
-        readonly credential: HttpApiSecurity.HttpApiSecurity.Type<
-          S[K] & Security
-        >;
-      };
-    }[keyof S & string];
+export type Presented<S extends Schemes> = {
+  readonly [K in keyof S & string]: {
+    readonly scheme: K;
+    readonly credential: HttpApiSecurity.HttpApiSecurity.Type<S[K]>;
+  };
+}[keyof S & string];
 
 export interface Scheme {
   readonly key: string;
-  readonly name: string | undefined;
+  readonly name: string;
   readonly security: Security;
 }
 
-const isScheme = (security: Schemes): security is Security =>
-  Predicate.isTagged(security, "Http") ||
-  Predicate.isTagged(security, "ApiKey") ||
-  Predicate.isTagged(security, "Basic");
-
 export const schemesOf = (
   authentication: Pick<Any, "name" | "security">
-): readonly Scheme[] => {
-  const { name, security } = authentication;
-
-  return isScheme(security)
-    ? [{ key: name, name: undefined, security }]
-    : Object.entries(security).map(([scheme, entry]) => ({
-        key: `${name}.${scheme}`,
-        name: scheme,
-        security: entry,
-      }));
-};
+): readonly Scheme[] =>
+  Object.entries(authentication.security).map(([name, security]) => ({
+    key: `${authentication.name}.${name}`,
+    name,
+    security,
+  }));
 
 /** The provider of a descriptor's verifier: a type of its own, apart from the actor. */
 export interface Provider<I, Name extends string = string> {

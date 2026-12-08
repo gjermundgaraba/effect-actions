@@ -384,7 +384,7 @@ describe("ActionRpc native rpcs", () => {
             })
           ),
           Layer.provide(
-            Authentication.layer(Down, (token: Redacted.Redacted) => {
+            Authentication.layer(Down, ({ credential: token }) => {
               const supplied = Redacted.value(token);
 
               if (supplied === "down") {
@@ -398,7 +398,7 @@ describe("ActionRpc native rpcs", () => {
                       scopes: ["account:read", "profile:read"],
                     })
                   )
-                : verify(token);
+                : verify({ credential: token });
             })
           )
         );
@@ -433,10 +433,10 @@ describe("ActionRpc native rpcs", () => {
         const server = ActionRpc.layer(Protected, [status, userActions]).pipe(
           Layer.provide(signedIn),
           Layer.provide(
-            Authentication.layer(Login, (token: Redacted.Redacted) =>
+            Authentication.layer(Login, ({ credential: token }) =>
               Redacted.value(token) === "dying"
                 ? Effect.die(new Error("verifier secret"))
-                : verify(token)
+                : verify({ credential: token })
             )
           ),
           Layer.provide(ErrorReporter.layer([recorder(reported)]))

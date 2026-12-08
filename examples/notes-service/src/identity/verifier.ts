@@ -8,7 +8,11 @@ import { demoUsers } from "./users.js";
 const isToken = (token: string): token is keyof typeof demoUsers =>
   Object.hasOwn(demoUsers, token);
 
-const verify = (token: Redacted.Redacted) => {
+const verify = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}) => {
   const name = Redacted.value(token);
 
   return isToken(name)

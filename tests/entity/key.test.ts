@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { Redacted } from "effect";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { TestRunner } from "effect/cluster";
 
@@ -114,12 +113,12 @@ describe("ActionEntity's key check", () => {
       ]).pipe(
         Layer.provideMerge(TestRunner.layer),
         Layer.provide([
-          Authentication.layer(Login, (token: Redacted.Redacted) =>
+          Authentication.layer(Login, ({ credential: token }) =>
             Effect.andThen(
               Effect.sync(() => {
                 steps.push("verified");
               }),
-              verify(token)
+              verify({ credential: token })
             )
           ),
           Event.layerMemory,

@@ -269,14 +269,14 @@ const serving = (
 const keyedIn = (place: "query" | "header") =>
   Authentication.make("rpc.Keyed", CurrentActor, {
     principal: (actor) => actor.id,
-    security: HttpApiSecurity.apiKey({ in: place, key: "api_key" }),
+    security: { key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }) },
   });
 
 const keyedInRecord = (place: "query" | "header") =>
   Authentication.make("rpc.Keys", CurrentActor, {
     principal: (actor) => actor.id,
     security: {
-      token: HttpApiSecurity.bearer,
+      bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }),
     },
   });
@@ -429,11 +429,17 @@ describe("ActionRpc internal errors", () => {
               ? effect
               : Effect.die(new Error("middleware secret"));
           }),
-          // @ts-expect-error -- The failure under test: a verifier failing with an error it does not declare.
-          Authentication.layer(Login, (token: Redacted.Redacted) =>
-            Redacted.value(token) === "broken"
-              ? Effect.fail(new UserNotFound({ id: "verifier secret" }))
-              : verify(token)
+          Authentication.layer(
+            Login,
+            // @ts-expect-error -- The failure under test: a verifier failing with an error it does not declare.
+            ({
+              credential: token,
+            }: {
+              readonly credential: Redacted.Redacted;
+            }) =>
+              Redacted.value(token) === "broken"
+                ? Effect.fail(new UserNotFound({ id: "verifier secret" }))
+                : verify({ credential: token })
           ),
         ])
       );
@@ -885,8 +891,11 @@ describe("ActionRpc layer middleware", () => {
             Layer.succeed(Outer, (effect) =>
               Effect.andThen(note("outer"), effect)
             ),
-            Authentication.layer(Login, (token: Redacted.Redacted) =>
-              Effect.andThen(note("authenticate"), verify(token))
+            Authentication.layer(Login, ({ credential: token }) =>
+              Effect.andThen(
+                note("authenticate"),
+                verify({ credential: token })
+              )
             ),
           ])
         );
@@ -1075,9 +1084,9 @@ describe("ActionRpc over a socket server", () => {
           Layer.provide(RpcServer.layerProtocolSocketServer),
           Layer.provide(RpcSerialization.layerNdjson),
           Layer.provide(
-            Authentication.layer(Login, (token: Redacted.Redacted) =>
+            Authentication.layer(Login, ({ credential: token }) =>
               Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-                Effect.map(verify(token), (actor) => ({
+                Effect.map(verify({ credential: token }), (actor) => ({
                   ...actor,
                   tenantId: request.headers["x-tenant"] ?? "none",
                 }))

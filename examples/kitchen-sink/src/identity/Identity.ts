@@ -33,7 +33,7 @@ export const Login = Authentication.make("tracker.Login", CurrentMember, {
   error: IssuerUnavailable,
   principal,
   security: {
-    token: HttpApiSecurity.bearer,
+    bearer: HttpApiSecurity.bearer,
     session: HttpApiSecurity.apiKey({ in: "cookie", key: "tracker_session" }),
   },
 });

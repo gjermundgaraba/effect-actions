@@ -6,9 +6,11 @@ import { OperatorKey } from "./Admin.js";
 import type { KeyOperator } from "./Admin.js";
 import { demoOperatorKeys } from "./keys.js";
 
-const verify = (
-  key: Redacted.Redacted
-): Effect.Effect<KeyOperator, Action.Unauthenticated> =>
+const verify = ({
+  credential: key,
+}: {
+  readonly credential: Redacted.Redacted;
+}): Effect.Effect<KeyOperator, Action.Unauthenticated> =>
   Effect.fromNullishOr(demoOperatorKeys.get(Redacted.value(key))).pipe(
     Effect.mapError(
       () => new Action.Unauthenticated({ message: "Unknown operator key." })
