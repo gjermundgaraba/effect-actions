@@ -603,19 +603,12 @@ export class EventImplementation<
   EAX = never,
   RAX = never,
 > {
-  /** Tells an event implementation from an action implementation among what a surface is given. */
   readonly _tag = "EventImplementation";
-  /** Type-only: what its sources read per subscription, by event name. */
   declare readonly "~eventRequest": R;
-  /** Type-only: what building its sources fails with. */
   declare readonly "~eventBuildError": EX;
-  /** Type-only: what building its sources needs. */
   declare readonly "~eventBuildServices": RX;
-  /** Type-only: what its authorizer reads per subscription. */
   declare readonly "~eventAuthorizeRequest": RA;
-  /** Type-only: what building its authorizer fails with. */
   declare readonly "~eventAuthorizeBuildError": EAX;
-  /** Type-only: what building its authorizer needs. */
   declare readonly "~eventAuthorizeBuildServices": RAX;
 
   /** The event types this implementation answers. */
