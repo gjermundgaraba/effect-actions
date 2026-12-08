@@ -61,9 +61,9 @@ export const notes = Action.implement(
         }),
       getNote: ({ id }) =>
         Effect.flatMap(CurrentUser, (user) => store.get(user.id, id)),
-      createNote: ({ requestId, title, body }) =>
+      createNote: ({ title, body }) =>
         Effect.flatMap(CurrentUser, (user) =>
-          store.create(user.id, title, body, requestId)
+          store.create(user.id, title, body)
         ),
       updateNote: ({ id, body, revision }) =>
         Effect.flatMap(CurrentUser, (user) =>
@@ -128,7 +128,7 @@ A handler fails with the errors its action lists in `error`, and with the four b
 
 ## Answer a retried call once
 
-A write a caller may send again, after a dropped connection or a timeout, names a string field of its input as its `idempotencyKey`. The caller makes the key at random for the call and sends it again on each retry: a repeat with the same input is answered as the first call was, its handler run once, on every surface, since the key travels with the input. An implementation of such an action requires `Action.Idempotency` at startup, where the answers are kept: provide `Action.layerIdempotency` around the surfaces, as `Event.layerMemory` is provided, or `Stored.layerIdempotency` over the `SqlClient` `Stored.layerEvents` uses, to keep answers across restarts, such as in a cluster entity's `services`. What is kept, whose a key is, and what a repeat with another input answers, are on the option; why a crash after the handler's write runs a repeat again is on `Action.Idempotency`.
+A write a caller may send again, after a dropped connection or a timeout, names a string field of its input as its `idempotencyKey`, as `CreateNote` names `requestId` in [notes-service/src/notes/Notes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts). The caller makes the key at random for the call and sends it again on each retry: a repeat with the same input is answered as the first call was, its handler run once, on every surface, since the key travels with the input. An implementation of such an action requires `Action.Idempotency` at startup, where the answers are kept: provide `Action.layerIdempotency` around the surfaces, as `Event.layerMemory` is provided, or `Stored.layerIdempotency` over the `SqlClient` `Stored.layerEvents` uses, to keep answers across restarts, such as in a cluster entity's `services`. What is kept, whose a key is, and what a repeat with another input answers, are on the option; why a crash after the handler's write runs a repeat again is on `Action.Idempotency`.
 
 ## Call actions in process
 

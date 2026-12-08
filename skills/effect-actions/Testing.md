@@ -53,7 +53,7 @@ describe("notes, in process", () => {
       expect(
         yield* client.getNote({ id: note.id }).pipe(as("ada"))
       ).toStrictEqual(note);
-    }).pipe(Effect.provide(NoteStore.layerMemory))
+    }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
   );
 
   it.effect("refuses a write from a caller holding the read scope alone", () =>
@@ -64,7 +64,7 @@ describe("notes, in process", () => {
 
       expect(refusal).toBeInstanceOf(Action.Forbidden);
       expect(refusal.message).toBe("Requires notes:write.");
-    }).pipe(Effect.provide(NoteStore.layerMemory))
+    }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
   );
 });
 ```

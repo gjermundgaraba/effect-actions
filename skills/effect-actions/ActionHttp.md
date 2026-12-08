@@ -81,6 +81,7 @@ The entrypoint serves the routes, with a request body limit; what that limit cov
 import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import { ByteSize, Config, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 
@@ -100,7 +101,7 @@ const server = Layer.unwrap(
       Layer.provide(
         Layer.succeed(HttpServerRequest.MaxBodySize, ByteSize.mebibytes(1))
       ),
-      Layer.provide(NoteStore.layerMemory)
+      Layer.provide([NoteStore.layerMemory, Action.layerIdempotency])
     );
   })
 );

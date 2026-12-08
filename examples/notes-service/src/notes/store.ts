@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 
-import { NoteChanged, NoteNotFound, RequestConflict } from "./Notes.js";
+import { NoteChanged, NoteNotFound } from "./Notes.js";
 import type { Note } from "./Notes.js";
 
 export class NoteStore extends Context.Service<
@@ -14,9 +14,8 @@ export class NoteStore extends Context.Service<
     readonly create: (
       owner: string,
       title: string,
-      body: string,
-      requestId?: string
-    ) => Effect.Effect<Note, RequestConflict>;
+      body: string
+    ) => Effect.Effect<Note>;
     readonly createAll: (
       owner: string,
       notes: ReadonlyArray<{ readonly title: string; readonly body: string }>
@@ -37,8 +36,6 @@ export class NoteStore extends Context.Service<
   static readonly layerMemory = Layer.sync(NoteStore, () => {
     const notes = new Map<string, Map<string, Note>>();
 
-    const creations = new Map<string, Map<string, Note>>();
-
     const ownedBy = (owner: string) =>
       notes.get(owner) ?? new Map<string, Note>();
 
@@ -48,37 +45,8 @@ export class NoteStore extends Context.Service<
       return note;
     };
 
-    const createdAtomically = (
-      owner: string,
-      title: string,
-      body: string,
-      requestId: string | undefined
-    ): Note | RequestConflict => {
-      if (requestId !== undefined) {
-        const recorded = creations.get(owner)?.get(requestId);
-
-        if (recorded !== undefined) {
-          return recorded.title === title && recorded.body === body
-            ? recorded
-            : new RequestConflict({ requestId });
-        }
-      }
-
-      const note = save(owner, {
-        id: crypto.randomUUID(),
-        title,
-        body,
-        revision: 1,
-      });
-
-      if (requestId !== undefined) {
-        const requests = creations.get(owner) ?? new Map<string, Note>();
-        requests.set(requestId, note);
-        creations.set(owner, requests);
-      }
-
-      return note;
-    };
+    const created = (owner: string, title: string, body: string) =>
+      save(owner, { id: crypto.randomUUID(), title, body, revision: 1 });
 
     const updatedAtomically = (
       owner: string,
@@ -115,22 +83,11 @@ export class NoteStore extends Context.Service<
     return NoteStore.of({
       list: (owner) => Effect.sync(() => [...ownedBy(owner).values()]),
       get,
-      create: Effect.fn("NoteStore.create")(
-        function* (owner, title, body, requestId) {
-          const created = createdAtomically(owner, title, body, requestId);
-
-          if (created instanceof RequestConflict) {
-            return yield* created;
-          }
-
-          return created;
-        }
-      ),
+      create: (owner, title, body) =>
+        Effect.sync(() => created(owner, title, body)),
       createAll: (owner, all) =>
         Effect.sync(() =>
-          all.map(({ title, body }) =>
-            save(owner, { id: crypto.randomUUID(), title, body, revision: 1 })
-          )
+          all.map(({ title, body }) => created(owner, title, body))
         ),
       update: Effect.fn("NoteStore.update")(
         function* (owner, id, body, revision) {
