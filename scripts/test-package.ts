@@ -19,10 +19,6 @@ import manifest from "../package.json" with { type: "json" };
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-const decodeInstalled = Schema.decodeUnknownSync(
-  Schema.Struct({ version: Schema.String })
-);
-
 const decodeManifest = Schema.decodeUnknownSync(
   Schema.Struct({
     name: Schema.String,
@@ -49,21 +45,25 @@ const packages = [
 
 const workspaceNames = new Set(packages.map(({ name }) => name));
 
-const extensions = packages.flatMap(({ directory }) =>
-  directory === root
-    ? []
-    : [{ directory, checked: path.relative(root, directory) }]
-);
+const peers = new Map<string, string>();
 
-const versionIn = (directory: string, name: string) =>
-  decodeInstalled(
-    JSON.parse(
-      readFileSync(
-        path.join(directory, "node_modules", name, "package.json"),
-        "utf-8"
-      )
-    )
-  ).version;
+for (const { name, peerDependencies = {} } of packages) {
+  for (const [peer, range] of Object.entries(peerDependencies)) {
+    if (workspaceNames.has(peer)) {
+      continue;
+    }
+
+    const declared = peers.get(peer);
+
+    if (declared !== undefined && declared !== range) {
+      throw new Error(
+        `${name} declares ${peer} ${range} where another package declares ${declared}: declare one range for a peer in every package`
+      );
+    }
+
+    peers.set(peer, range);
+  }
+}
 
 const compilerOptions = {
   target: "es2023",
@@ -198,12 +198,6 @@ try {
     return [name, `file:${tarball}`];
   });
 
-  const peers = packages.flatMap(({ directory, peerDependencies = {} }) =>
-    Object.keys(peerDependencies)
-      .filter((peer) => !workspaceNames.has(peer))
-      .map((peer): [string, string] => [peer, versionIn(directory, peer)])
-  );
-
   writeFileSync(
     path.join(consumer, "package.json"),
     JSON.stringify({
@@ -221,40 +215,8 @@ try {
 
   writeFileSync(
     path.join(consumer, "pnpm-workspace.yaml"),
-    "strictPeerDependencies: true\n"
+    "strictPeerDependencies: true\nresolutionMode: lowest-direct\n"
   );
-
-  const consumerOptions = {
-    ...compilerOptions,
-    skipLibCheck: false,
-    lib: ["es2023", "esnext.disposable", "dom", "dom.iterable"],
-  };
-
-  writeFileSync(
-    path.join(consumer, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: { ...consumerOptions, types: [] },
-      include: ["*.ts", "quickstart/**/*.ts"],
-    })
-  );
-  cpSync(path.join(root, "scripts/package-consumer"), consumer, {
-    recursive: true,
-  });
-
-  for (const { directory, checked } of extensions) {
-    cpSync(
-      path.join(directory, "scripts/package-consumer"),
-      path.join(consumer, checked),
-      { recursive: true }
-    );
-    writeFileSync(
-      path.join(consumer, checked, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: { ...consumerOptions, types: ["node"] },
-        include: ["*.ts"],
-      })
-    );
-  }
 
   run("vp", ["install", "--ignore-scripts", "--no-frozen-lockfile"]);
 
@@ -272,43 +234,50 @@ try {
     )
   );
 
-  const installed = installedOf(manifest.name);
-
-  const quickstart = path.join(installed, "examples", "quickstart", "src");
-
-  for (const file of [
-    "Api.ts",
-    "routes.ts",
-    "greeting/Greeting.ts",
-    "greeting/handlers.ts",
-  ]) {
-    cpSync(
-      path.join(quickstart, file),
-      path.join(consumer, "quickstart", file)
-    );
-  }
-
-  writeFileSync(
-    path.join(consumer, "quickstart.ts"),
-    'export { Http } from "./quickstart/Api.js";\nexport { Greet } from "./quickstart/greeting/Greeting.js";\n'
-  );
-
-  writeFileSync(
-    path.join(consumer, "quickstart-server.ts"),
-    'export { routes } from "./quickstart/routes.js";\n'
-  );
-
   const tsc = path.join(consumer, "node_modules/typescript/bin/tsc");
 
-  run(process.execPath, [tsc]);
+  for (const { directory, name } of packages) {
+    const mirrored = path.join(consumer, path.relative(root, directory));
+    const checks = path.join(mirrored, "scripts/package-consumer");
+    const emitted = path.join(mirrored, "out");
 
-  refuseInternalKeys(path.join(consumer, "declarations.d.ts"));
+    cpSync(
+      path.join(installedOf(name), "examples"),
+      path.join(mirrored, "examples"),
+      { recursive: true }
+    );
+    cpSync(path.join(directory, "scripts/package-consumer"), checks, {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(checks, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          ...compilerOptions,
+          skipLibCheck: false,
+          lib: ["es2023", "esnext.disposable", "dom", "dom.iterable"],
+          types: [],
+          rootDir: mirrored,
+          outDir: emitted,
+        },
+        include: ["*.ts"],
+      })
+    );
 
-  run(process.execPath, ["index.js"]);
+    run(process.execPath, [tsc, "-p", checks]);
 
-  for (const { checked } of extensions) {
-    run(process.execPath, [tsc, "-p", checked]);
-    run(process.execPath, [path.join(checked, "index.js")]);
+    for (const file of readdirSync(emitted, {
+      recursive: true,
+      encoding: "utf-8",
+    })) {
+      if (file.endsWith(".d.ts")) {
+        refuseInternalKeys(path.join(emitted, file));
+      }
+    }
+
+    run(process.execPath, [
+      path.join(emitted, "scripts/package-consumer/index.js"),
+    ]);
   }
 } finally {
   rmSync(consumer, { recursive: true, force: true });

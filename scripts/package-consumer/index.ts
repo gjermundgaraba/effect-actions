@@ -11,8 +11,9 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { OpenApi } from "effect/http-api";
 import type { HttpApiClient } from "effect/http-api";
 
-import { routes } from "./quickstart-server.js";
-import { Greet, Http } from "./quickstart.js";
+import { Http } from "../../examples/quickstart/src/Api.js";
+import { Greet } from "../../examples/quickstart/src/greeting/Greeting.js";
+import { routes } from "../../examples/quickstart/src/routes.js";
 
 const packageRoot = "@gjermundgaraba/effect-actions";
 

@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as AuthTesting from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";

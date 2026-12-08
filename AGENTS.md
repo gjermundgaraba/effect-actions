@@ -49,7 +49,7 @@ The owner's design preferences are in [`.agents/principles.md`](.agents/principl
 Vite+ (`vp`) selects the pinned Node and pnpm toolchain; `.agents/setup` installs it. Run `vp install` before starting and after pulling dependency changes.
 
 - `vp check` runs formatting, lint and type checks.
-- `vp test` runs the tests, and `vp run test:package` builds and packs every workspace package, installs them together in a fresh consumer with their peers' workspace versions, and type-checks and runs them there.
+- `vp test` runs the tests, and `vp run test:package` builds and packs every workspace package, installs them together in a fresh consumer with each peer at its range's lowest version, and type-checks and runs them there.
 - `vp run ready` runs all three, as CI's `check` job does.
 
 Run `vp run ready` before handing off changes. Check a change by hand with the `verify-effect-actions` skill. effect-actions has no deployed service (it releases on `v*` tags to npm), so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-effect-actions` true to the library.
@@ -221,6 +221,7 @@ Recheck these on an upgrade of the dependency named.
   - `runWithTransaction` (`@better-auth/core`'s `context/transaction.mjs`) runs its work as given, opening no transaction, when its adapter store holds `isTransactionActive`, and `queueAfterTransactionHook` pushes to that store's `pendingHooks`, functions or `{ run, handled }` by the copy of core that queued them; `getCurrentDBAdapterAsyncLocalStorage` exposes the store for internal use only, so `BetterAuth.ts` runs a call through `api` inside the caller's transaction in a store of its own and hands the hooks to `sql.afterCommit`. `tests/better-auth/database.test.ts`'s after-hook test fails if this moves.
   - An endpoint joins the request state it is called in (`hasRequestState() ? run() : runWithRequestState(new WeakMap(), run)` in `api/to-auth-endpoints.mjs`), and `@better-auth/core`'s copies share that state through a global, so `BetterAuth.ts` runs each call the package makes inside one holding the caller's Effect context, which `callback` reads; `tests/better-auth/callback.test.ts` fails if a hook stops seeing the request.
   - `@better-auth/oauth-provider`'s resource client derives the issuer from `jwt()`'s options or `baseURL`, and reads the JWKS in process, so `accessToken` passes only the audience and `typ`; a client is linked only to the resources it registered with or `clientRegistrationDefaultResources` names, which better-auth-notes sets.
+  - `@better-auth/core`'s `init-options.d.mts` imports `bun:sqlite` without depending on Bun's types, so `packages/better-auth/scripts/package-consumer/bun-sqlite.d.ts` declares that module for `vp run test:package`'s consumer, whose type check fails without it.
 - MCP and SEP-3415:
   - SEP-3415's error codes are provisional, pinned to its PR head `2ec39b9c49c583411b73cb460dea5f52b5c541a6`; it names the category `reason`, which `Event.CallbackFailed` calls `category`.
   - SEP-3415 keys a webhook subscription by its subscriber's principal, has a 410 abandon one delivery alone, an absent cursor be `null`, and a stream silent for twice its 30-second heartbeat be dead.
