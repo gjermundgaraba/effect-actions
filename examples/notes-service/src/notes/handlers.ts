@@ -21,9 +21,9 @@ export const notes = Action.implement(
         }),
       getNote: ({ id }) =>
         Effect.flatMap(CurrentUser, (user) => store.get(user.id, id)),
-      createNote: ({ requestId, title, body }) =>
+      createNote: ({ title, body }) =>
         Effect.flatMap(CurrentUser, (user) =>
-          store.create(user.id, title, body, requestId)
+          store.create(user.id, title, body)
         ),
       updateNote: ({ id, body, revision }) =>
         Effect.flatMap(CurrentUser, (user) =>

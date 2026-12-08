@@ -1,5 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import {
@@ -22,7 +23,9 @@ import { ImportNotes, Note, NoteNotFound } from "../src/notes/Notes.js";
 import { NoteStore } from "../src/notes/store.js";
 import { routes } from "../src/routes.js";
 
-const served = Testing.layer(routes).pipe(Layer.provide(NoteStore.layerMemory));
+const served = Testing.layer(routes).pipe(
+  Layer.provide([NoteStore.layerMemory, Action.layerIdempotency])
+);
 
 const connected = (
   environment: Record<string, string>,

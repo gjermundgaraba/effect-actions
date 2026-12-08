@@ -26,11 +26,6 @@ export class NoteChanged extends Schema.TaggedError<
   { httpApiStatus: 409 }
 ) {}
 
-export class RequestConflict extends Schema.TaggedError<
-  RequestConflict,
-  { readonly brand: unique symbol }
->()("RequestConflict", { requestId: Schema.String }, { httpApiStatus: 409 }) {}
-
 const Id = Schema.String.annotate({
   description: "The note's id, as the list of your notes shows it.",
 });
@@ -74,13 +69,13 @@ export const CreateNote = Action.make("createNote", {
   input: {
     requestId: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
-        "An optional key for this creation. Keep it for retries; without one, every call creates a note.",
+        "An optional key for this creation, made at random. Keep it for retries; without one, every call creates a note.",
     }),
     ...Content.fields,
   },
   success: Note,
-  error: RequestConflict,
   readOnly: false,
+  idempotencyKey: "requestId",
   caller: CurrentUser,
   mcp: { destructiveHint: false },
 });

@@ -1,4 +1,5 @@
 import { NodeRuntime, NodeStdio } from "@effect/platform-node";
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionCli from "@gjermundgaraba/effect-actions/ActionCli";
 import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import { Effect } from "effect";
@@ -15,7 +16,11 @@ ActionMcp.runStdio([status, notes, identity], {
   version: "1.0.0",
 }).pipe(
   Effect.provideService(CurrentUser, demoUsers.ada),
-  Effect.provide([NodeStdio.layer, NoteStore.layerMemory]),
+  Effect.provide([
+    NodeStdio.layer,
+    NoteStore.layerMemory,
+    Action.layerIdempotency,
+  ]),
   ActionCli.logToStderr,
   NodeRuntime.runMain()
 );

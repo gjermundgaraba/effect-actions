@@ -21,7 +21,7 @@ describe("notes, in process", () => {
       expect(
         yield* Effect.flip(client.getNote({ id: note.id }).pipe(as("ada")))
       ).toStrictEqual(new NoteNotFound({ id: note.id }));
-    }).pipe(Effect.provide(NoteStore.layerMemory))
+    }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
   );
 
   it.effect("refuses an update of a revision that is no longer current", () =>
@@ -40,7 +40,7 @@ describe("notes, in process", () => {
       expect(
         yield* Effect.flip(client.updateNote(update).pipe(as("ada")))
       ).toStrictEqual(new NoteChanged({ id: note.id, revision: 2 }));
-    }).pipe(Effect.provide(NoteStore.layerMemory))
+    }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
   );
 
   it.effect(
@@ -71,6 +71,6 @@ describe("notes, in process", () => {
         );
 
         expect(succeeded).toStrictEqual(Array.range(3, 60).map(() => 1));
-      }).pipe(Effect.provide(NoteStore.layerMemory))
+      }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
   );
 });

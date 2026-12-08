@@ -12,7 +12,9 @@ import { NoteStore } from "../src/notes/store.js";
 import { routes } from "../src/routes.js";
 import { GetStatus } from "../src/status/Status.js";
 
-const served = Testing.layer(routes).pipe(Layer.provide(NoteStore.layerMemory));
+const served = Testing.layer(routes).pipe(
+  Layer.provide([NoteStore.layerMemory, Action.layerIdempotency])
+);
 
 const as = (token: string) => ({
   transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
