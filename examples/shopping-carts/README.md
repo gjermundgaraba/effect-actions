@@ -19,6 +19,7 @@ Each trap below is shown in the code of the files it names.
 
 - **A cart is its entity's id, and its shopper's own**: the handlers and their rule read `CurrentCart`, which `routes.ts` builds from `Entity.CurrentAddress`, so another shopper's call reaches that cart and is refused: `src/cart/handlers.ts`, `src/routes.ts`.
 - **A cart's limit needs no lock**: an entity id runs one call at a time, so reading the items and adding one never interleave: `src/cart/handlers.ts`.
+- **A cart's watch reads its table's ids**: `Event.appended` pages the rows after a watch's cursor, the id of the last it read, so the entity keeps no log: `src/cart/handlers.ts`, `src/platform/sql-carts.ts`.
 - **The items live in the database, not in the entity**: the cluster stops an idle entity and builds it again for its next call: `src/platform/sql-carts.ts`.
 - **One process, one runner**: a cluster of several processes uses Effect's other runners in place of `layerSingleRunner`: `src/platform/cluster.ts`, `src/server.ts`.
 
@@ -27,10 +28,10 @@ Each trap below is shown in the code of the files it names.
 ```text
 src/
 ├── cart/
-│   ├── Cart.ts        contract: the actions and CartFull
+│   ├── Cart.ts        contract: the actions, CartFull and the ItemAdded event
 │   ├── held.ts        CurrentCart, the cart an entity holds: a startup service
 │   ├── store.ts       CartStore, the service the handlers call
-│   └── handlers.ts    Action.implement: contract to store, and the one authorization rule
+│   └── handlers.ts    Action.implement and Event.implement: contract to store, and the one authorization rule
 ├── identity/
 │   ├── Identity.ts    contract: CurrentShopper and the Login descriptor
 │   ├── shoppers.ts    the demo shoppers

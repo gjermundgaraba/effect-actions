@@ -110,26 +110,6 @@ expectTypeOf(
 
 expectTypeOf(Rpc.error).toEqualTypeOf<[]>();
 
-type NativeClientOfGroup = RpcClient.FromGroup<
-  typeof Rpc.group,
-  RpcClientError.RpcClientError
->;
-
-expectTypeOf<Parameters<NativeClientOfGroup["get"]>[0]>().toEqualTypeOf<{
-  readonly id: string;
-}>();
-
-expectTypeOf<
-  Effect.Error<ReturnType<NativeClientOfGroup["get"]>>
->().toEqualTypeOf<
-  | Missing
-  | Action.InvalidInput
-  | Action.Unauthenticated
-  | Action.Forbidden
-  | Action.Unavailable
-  | RpcClientError.RpcClientError
->();
-
 type EveryCallFailure =
   | Action.InvalidInput
   | Action.Unauthenticated
@@ -437,8 +417,6 @@ export const fullyProvidedOverHostProtocol = ActionRpc.layer(Rpc, app, {
 expectTypeOf<
   Layer.Services<typeof fullyProvidedOverHostProtocol>
 >().toEqualTypeOf<HttpRouter.HttpRouter>();
-
-export const nativeClientOfGroup = RpcClient.make(Rpc.group);
 
 const Follow = NativeRpc.make("follow", {
   payload: { after: Schema.Int },

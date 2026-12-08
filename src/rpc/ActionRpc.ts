@@ -10,14 +10,13 @@ import {
 import type { Context, Scope, Stream, Types } from "effect";
 import type { HttpRouter, HttpServerRequest } from "effect/http";
 import {
-  Rpc,
   RpcClient,
   RpcGroup,
   RpcMiddleware,
   RpcSerialization,
   RpcServer,
 } from "effect/rpc";
-import type { RpcClientError, RpcSchema } from "effect/rpc";
+import type { RpcClientError, Rpc } from "effect/rpc";
 import { Socket } from "effect/socket";
 
 import { schemesOf } from "../authentication/provider.js";
@@ -39,8 +38,7 @@ import type {
 import type * as Action from "../contract/Action.js";
 import type { Call } from "../contract/call.js";
 import type { Anyone } from "../contract/caller.js";
-import type { Codec } from "../contract/codec.js";
-import { bindingErrors, bindingOf, eventErrors } from "../contract/declared.js";
+import { bindingOf } from "../contract/declared.js";
 import type { Certain, ErrorsOf } from "../contract/declared.js";
 import { Forbidden, Unauthenticated, Unavailable } from "../contract/errors.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
@@ -65,9 +63,8 @@ import type {
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
 import { reservedList, reservedNames } from "../contract/names.js";
-import { PushedOf, SubscriptionOf } from "../contract/push.js";
 import { provideServed, servingOf } from "../contract/serving.js";
-import type { Answer, StreamOf } from "../contract/stream.js";
+import type { Answer } from "../contract/stream.js";
 import type { WatchArgs } from "../contract/watch.js";
 import {
   erasedCallOf,
@@ -76,11 +73,9 @@ import {
   methodsOf,
   nativeOf,
   polledTransport,
-  streamedOf,
   streamedTransport,
   verifyingNative,
 } from "./erased.js";
-import type { ProgressedOf } from "./erased.js";
 import { isApplicationCode, isRpcTransient } from "./watch.js";
 
 export { AnyPage as Page } from "../contract/pages.js";
@@ -88,57 +83,6 @@ export { AnyPage as Page } from "../contract/pages.js";
 export { Poll, pollTag } from "./erased.js";
 
 type BindingError = Action.Errors[number];
-
-type ErrorOf<A extends Action.Any, E extends Action.Errors, D> = Schema.Union<
-  ReadonlyArray<A["error"][number] | E[number] | VerifierError<A, D> | BuiltIns>
->;
-
-type ElementedOf<Element extends Schema.Constraint, P> = Schema.Union<
-  readonly [
-    Schema.TaggedStruct<"Element", { readonly value: Element }>,
-    ...(P extends Codec
-      ? [Schema.TaggedStruct<"Progress", { readonly value: P }>]
-      : []),
-  ]
->;
-
-type RpcOf<
-  A extends Action.Any,
-  E extends Action.Errors,
-  D,
-> = A extends Action.Any
-  ? A["success"] extends StreamOf<infer Element>
-    ? Rpc.Rpc<
-        A["name"],
-        A["input"],
-        RpcSchema.Stream<ElementedOf<Element, A["progress"]>, ErrorOf<A, E, D>>
-      >
-    : A["progress"] extends Codec
-      ? Rpc.Rpc<
-          A["name"],
-          A["input"],
-          RpcSchema.Stream<
-            ReturnType<typeof ProgressedOf<A["progress"], A["success"]>>,
-            ErrorOf<A, E, D>
-          >
-        >
-      : Rpc.Rpc<A["name"], A["input"], A["success"], ErrorOf<A, E, D>>
-  : never;
-
-type EventRpcOf<
-  V extends Event.Any,
-  E extends Action.Errors,
-  D,
-> = V extends Event.Any
-  ? Rpc.Rpc<
-      V["name"],
-      ReturnType<typeof SubscriptionOf<V>>,
-      RpcSchema.Stream<
-        ReturnType<typeof PushedOf<V>>,
-        Schema.Union<ReadonlyArray<E[number] | VerifierError<V, D> | BuiltIns>>
-      >
-    >
-  : never;
 
 const authenticatedKey = "effect-actions/ActionRpc/Authenticated";
 
@@ -202,25 +146,10 @@ export interface Binding<
    * implements them with `rpcs.toLayer`.
    */
   readonly rpcs: RpcGroup.RpcGroup<NativeOf<N, D>>;
-  /**
-   * The typed native group of one rpc per action, named after it, one stream rpc per event
-   * type, taking `{ input, cursor }`, `cursor: null` reading from now, and `rpcs`:
-   * `RpcClient.make(Rpc.group)` is a native client of them.
-   *
-   * **Gotchas**
-   *
-   * - It holds no event's `<event>/poll`, which `layer` serves beside its stream rpc: a native client of it watches by stream alone; poll through `client`, whose watch takes `mode: "poll"`.
-   * - `layer` hands the protocol an action's and an event type's values as their JSON, the native `rpcs`' as they are: under a codec other than a JSON serialization's, such as schema-binary's or a protocol passing values, `RpcClient.make(Rpc.group)` decodes an action's answer or an event's occurrence by its own schema and fails; call actions and watch events through `client`, which hands them over as JSON too.
-   */
-  readonly group: RpcGroup.RpcGroup<
-    | RpcOf<Actions[number], E, D>
-    | EventRpcOf<Events[number], E, D>
-    | NativeOf<N, D>
-  >;
 }
 
 /**
- * Any RPC binding. Its groups are any native groups here, since native groups are invariant in
+ * Any RPC binding. Its rpcs are any native group here, since native groups are invariant in
  * their rpcs; `actions` carries the types.
  */
 export interface Any {
@@ -229,7 +158,6 @@ export interface Any {
   readonly events: readonly Event.Any[];
   readonly error: Action.Errors;
   readonly rpcs: RpcGroup.Any;
-  readonly group: RpcGroup.Any;
 }
 
 /** Contract-level configuration shared by servers and clients. */
@@ -353,17 +281,6 @@ export function make(
     }
   }
 
-  const rpcOf = (action: Action.Any) => {
-    const streamed = streamedOf(action);
-
-    return Rpc.make(action.name, {
-      payload: action.input,
-      success: streamed ?? action.success,
-      error: Schema.Union(bindingErrors(action, bound)),
-      stream: streamed !== undefined,
-    });
-  };
-
   const given =
     options.rpcs === undefined ? RpcGroup.make() : nativeOf(options.rpcs);
 
@@ -382,19 +299,7 @@ export function make(
       ? given
       : given.middleware(authenticatedOf(bound.authentication));
 
-  const group = RpcGroup.make(
-    ...actions.map(rpcOf),
-    ...events.map((event) =>
-      Rpc.make(event.name, {
-        payload: SubscriptionOf(event),
-        success: PushedOf(event),
-        error: Schema.Union(eventErrors(event, bound)),
-        stream: true,
-      })
-    )
-  ).merge(rpcs);
-
-  return { actions, events, ...bound, rpcs, group };
+  return { actions, events, ...bound, rpcs };
 }
 
 type Middleware = readonly RpcMiddleware.AnyService[];
@@ -566,7 +471,7 @@ export function layer(
   served: Served,
   options: LayerOptions<Middleware> = {}
 ): Layer.Layer<never, unknown, unknown> {
-  const selected = servingOf("RPC binding", binding, served, options);
+  const selected = servingOf(binding, served, options);
   const { apps, actions, events, eventTypes } = selected;
 
   const middleware = options.middleware ?? [];
@@ -701,8 +606,7 @@ export const pollResentAfter = Duration.minutes(4);
  * directly: `client.greet({ name })`, as `ActionHttp.client`'s, the argument omitted when `{}`
  * is a valid input, each call failing with its `MethodError`. Requires the native client
  * `Protocol` and a `Scope`, as `RpcClient.make` does; headers set with `RpcClient.withHeaders`
- * around a call go with its message, and the binding's native `rpcs` are its methods too. The
- * native client stays available under a JSON serialization: `RpcClient.make(Rpc.group)`.
+ * around a call go with its message, and the binding's native `rpcs` are its methods too.
  *
  * **Gotchas**
  *

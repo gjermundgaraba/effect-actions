@@ -2,7 +2,7 @@
 
 Install the package, import its modules, write the smallest program, lay out an application and bundle a browser client.
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [setup-failures.md](setup-failures.md).
+Failures: [setup-failures.md](setup-failures.md).
 
 ## Install
 
@@ -42,7 +42,7 @@ Node `>=26.13.1` per the package's `engines`; the repository's `.node-version` s
 
 ## Entry points
 
-There is no package root. Import one module per subpath, as a namespace, `import * as Action from "@gjermundgaraba/effect-actions/Action"`. The modules: `RequestPolicy`, `Action`, `Event`, `ActionHttp`, `ActionMcp`, `ActionRpc`, `ActionEntity`, `ActionToolkit`, `ActionCli`, `Authentication`, `Webhook`, `Stored`, `Testing`.
+There is no package root. Import one module per subpath, as a namespace, `import * as Action from "@gjermundgaraba/effect-actions/Action"`. The package's `exports` list the modules.
 
 Effect's own modules are subpaths of `effect` too: `effect/http` (`HttpRouter`, `HttpClient`, `FetchHttpClient`), `effect/http-api` (`OpenApi`, `HttpApiMiddleware`), `effect/rpc` (`RpcServer`, `RpcClient`), `effect/ai` (`LanguageModel`, `Chat`), `effect/cli` (`Command`) and `effect/socket` (`Socket`).
 

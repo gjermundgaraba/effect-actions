@@ -2,7 +2,7 @@
 
 `Action.make` defines a contract: what an action takes and answers, whether it changes anything, and who may call it. `Action.implement` binds contracts to handlers, behind an authorizer. Every surface takes the implementation it returns, or a list of them, and `Action.client` calls one in process.
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [Action-failures.md](Action-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and this page only what an example cannot show. An action reporting progress or answering a stream is on [Action-streams.md](Action-streams.md); what happens apart from a call, which a subscriber watches, is an event type, on [Event.md](Event.md).
+Failures: [Action-failures.md](Action-failures.md). An action reporting progress or answering a stream is on [Action-streams.md](Action-streams.md); what happens apart from a call, which a subscriber watches, is an event type, on [Event.md](Event.md).
 
 ## Define a contract
 
@@ -87,7 +87,7 @@ export const notes = Action.implement(
 A plain handler, no builder, is [quickstart/src/greeting/handlers.ts](../examples/quickstart/src/greeting/handlers.ts). The builder's rules, once per layer graph, a scope per call, passing the builder to `implement` itself, calling through `Action.client` and never the function you passed, are on `Action.implement`.
 
 - **One implementation may hold public and protected actions**, and actions only some surfaces serve: group by domain.
-- **Leave a handler's `Effect.fn` unnamed** unless you need handler-only timing. The span named after the action covers authorization, the handler and call cleanup, carrying `action.name` and `action.read_only` on it and its logs. A declared error, `Action.Unauthenticated` and `Action.Forbidden` included, is an answer, not a fault: the action span ends without failing and names the error's `_tag` in `error.type` (`_OTHER` for an error without one), so a backend can still find declared answers, while the caller still receives the error; a defect or an interruption fails it. A span the error passes through on its way out, such as a named `Effect.fn` or an `ActionRpc` server span, still fails. Credential verification and input decoding run before it, so a request they reject has no action span; response encoding runs after it, so it can fail after a successful one.
+- **Leave a handler's `Effect.fn` unnamed** unless you need handler-only timing: each call already runs in a span named after the action, whose attributes and failure rules are on `Action.implement`.
 
 ## Authorize calls
 

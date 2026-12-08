@@ -60,7 +60,6 @@ test/
 | Running that client from Node, two callers on one socket | `src/client.ts` |
 | Testing handlers and authorization with no transport | `test/chat/chat.test.ts` |
 | Testing rpcs, authentication and middleware in memory | `test/routes.test.ts` |
-| The binding's native `RpcGroup` called by Effect's own client | `test/routes.test.ts` |
 | Testing the client's handling of each error and refusal | `test/browser.test.ts` |
 | Testing over a real WebSocket, and a message over `maxPayload` | `test/server.test.ts` |
 | An event read from the store, its `key` the room a header names | `src/chat/events.ts` |

@@ -640,7 +640,9 @@ export const allowAll: Authorize<Any> = () => Effect.void;
  * actions and a record of handlers keyed by action name, given directly or built by an Effect
  * whose services are startup requirements, while what a handler yields is a request-time
  * requirement. `authorize` is required when the list holds a protected contract and runs only
- * for those.
+ * for those. Each call runs in a span named after the action, covering authorization, the
+ * handler and call cleanup, with `action.name` and `action.read_only` on it and its logs;
+ * credential verification and input decoding run before it, response encoding after it.
  *
  * **Gotchas**
  *
@@ -652,6 +654,7 @@ export const allowAll: Authorize<Any> = () => Effect.void;
  * - Calling the function you passed to `implement` skips authorization and the codecs: call the implementation through `Action.client`.
  * - What a plain `authorize` yields is a request-time requirement of every surface; to read a store once, make `authorize` an Effect that yields it and returns the function.
  * - An authorizer fails only with `Unauthenticated` or `Forbidden`; a limit callers should see, such as a rate limit, is the handler's, declared in the action's `error`.
+ * - A declared error, `Unauthenticated` and `Forbidden` included, ends the action span without failing it and names its `_tag` in `error.type` (`_OTHER` without one); a defect or an interruption fails it, as does a span the error passes through on its way out, such as a named `Effect.fn` or an `ActionRpc` server span.
  */
 export function implement<
   const T extends Target,

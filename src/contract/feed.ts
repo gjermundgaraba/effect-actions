@@ -32,7 +32,6 @@ import type {
 import { makeLeases } from "./lease.js";
 import type { Leases } from "./lease.js";
 import type { Entry, Log, Logged, Read } from "./log.js";
-import { assertKnown } from "./names.js";
 import { AnyOccurrence, Gap } from "./occurrence.js";
 import { fedOf, pagedFrom } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
@@ -459,84 +458,27 @@ const runOf = (
     );
   });
 
-const isSource = (source: ErasedValue): source is ErasedSource => {
-  const log: ErasedValue = Predicate.hasProperty(source, "log")
-    ? source.log
-    : undefined;
-
-  const logged =
-    Predicate.isObject(log) &&
-    (!Predicate.hasProperty(log, "emit") ||
-      log.emit === undefined ||
-      Stream.isStream(log.emit));
-
-  const given = [
-    Predicate.isFunction(
-      Predicate.hasProperty(source, "check") ? source.check : undefined
-    ),
-    Predicate.isFunction(
-      Predicate.hasProperty(source, "current") ? source.current : undefined
-    ),
-    logged,
-  ];
-
-  return given.filter(Boolean).length === 1;
-};
-
-const assertSource = (event: Event.Any, source: ErasedValue): ErasedSource => {
-  if (!isSource(source)) {
-    throw new Error(
-      `Event "${event.name}": its source needs exactly one of check, current or log (give check or current a function, or log its options, {} or { emit: stream })`
-    );
-  }
-
-  return source;
-};
-
 export const sourcesOf = (
   events: readonly Event.Any[],
   single: boolean,
   sources: ErasedValue
 ): Running => {
-  const names = events.map((event) => event.name);
+  const sourceOf = (built: ErasedValue, name: string) => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const record = built as Readonly<Record<string, ErasedValue>>;
 
-  const checked = (
-    built: ErasedValue
-  ): Readonly<Record<string, ErasedValue>> => {
-    const keyed: Readonly<Record<string, ErasedValue>> = single
-      ? Object.fromEntries(names.map((name) => [name, built]))
-      : Object.fromEntries(
-          Predicate.isObject(built) ? Object.entries(built) : []
-        );
-
-    assertKnown(
-      "sources",
-      Object.keys(keyed),
-      names,
-      "remove it, or list its event"
-    );
-
-    const missing = names.filter((name) => !Object.hasOwn(keyed, name));
-
-    if (missing.length > 0) {
-      throw new Error(
-        `Missing sources: ${missing.join(", ")} (give the source of one event, or a record with an own source per listed event)`
-      );
-    }
-
-    return keyed;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return (single ? built : record[name]) as ErasedSource;
   };
 
   const built = memoized(
-    Effect.isEffect(sources)
-      ? Effect.map(sources, checked)
-      : Effect.sync(() => checked(sources))
+    Effect.isEffect(sources) ? sources : Effect.succeed(sources)
   );
 
   return events.map((event) => {
     const run = memoized(
-      Effect.flatMap(Effect.service(built.key), (keyed) =>
-        runOf(event, assertSource(event, keyed[event.name]))
+      Effect.flatMap(Effect.service(built.key), (value) =>
+        runOf(event, sourceOf(value, event.name))
       )
     );
 

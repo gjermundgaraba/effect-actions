@@ -93,14 +93,6 @@ describe("ActionEntity on Entity.makeTestClient", () => {
   );
 });
 
-const Probe = Action.make("probe", {
-  description: "Answer the entity it reached.",
-  input: {},
-  success: Schema.String,
-  readOnly: true,
-  caller: Action.Anyone,
-});
-
 describe("ActionEntity's log sources on Entity.makeTestClient", () => {
   it.effect(
     "dies as it builds an entity whose log source has an emit stream, naming Events.publish",
@@ -263,95 +255,7 @@ describe("ActionEntity under Action.layer", () => {
   );
 });
 
-interface Owner {
-  id: string | undefined;
-}
-
-describe("ActionEntity's key", () => {
-  it.effect(
-    "refuses with Forbidden a key that answers no string, its handler never running",
-    () => {
-      let ran = 0;
-      const owner = { id: "lobby" };
-      const unset: Owner = owner;
-
-      const Prober = ActionEntity.make("Prober", [Probe], {
-        key: () => owner.id,
-      });
-
-      const probing = Action.implement(Probe, () =>
-        Effect.sync(() => {
-          ran += 1;
-
-          return "reached";
-        })
-      );
-
-      return Effect.gen(function* () {
-        const clientFor = yield* Entity.makeTestClient(
-          Prober,
-          ActionEntity.layer(Prober, probing)
-        );
-
-        const { probe } = yield* clientFor("lobby");
-        const keyed = unaryOf(probe?.({}), "probe");
-
-        expect(yield* keyed).toBe("reached");
-
-        unset.id = undefined;
-
-        const refused = yield* Effect.flip(keyed);
-
-        expect(refused).toMatchObject({ json: { _tag: "Forbidden" } });
-        expect(ran).toBe(1);
-      }).pipe(Effect.scoped, Effect.provide(ShardingConfig.layer()));
-    }
-  );
-});
-
 describe("ActionEntity.client's key", () => {
-  it.live(
-    "fails a call whose key answers no string with Forbidden, sending nothing",
-    () => {
-      let ran = 0;
-      const owner = { id: "lobby" };
-      const unset: Owner = owner;
-
-      const Prober = ActionEntity.make("Prober", [Probe], {
-        key: () => owner.id,
-      });
-
-      const probing = Action.implement(Probe, () =>
-        Effect.sync(() => {
-          ran += 1;
-
-          return "reached";
-        })
-      );
-
-      return Effect.gen(function* () {
-        const client = yield* ActionEntity.client(Prober);
-
-        expect(yield* client.probe()).toBe("reached");
-
-        unset.id = undefined;
-
-        const refused = yield* Effect.flip(client.probe());
-
-        expect(refused).toBeInstanceOf(Action.Forbidden);
-        expect(refused.message).toContain("names no entity of Prober");
-        expect(ran).toBe(1);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          ActionEntity.layer(Prober, probing).pipe(
-            Layer.provideMerge(TestRunner.layer)
-          )
-        )
-      );
-    }
-  );
-
   it.live(
     "routes a call on its decoded input, a key field's decoding default included",
     () => {

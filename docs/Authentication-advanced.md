@@ -2,7 +2,7 @@
 
 A verifier reading the request, an API key or a cookie, a route of your own, a policy before authentication, and a refusal outside the router.
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [Authentication-failures.md](Authentication-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and this page only what an example cannot show.
+Failures: [Authentication-failures.md](Authentication-failures.md).
 
 ## Read request context in a verifier
 

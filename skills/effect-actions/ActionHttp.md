@@ -2,7 +2,7 @@
 
 JSON `POST` routes on Effect's `HttpApi`, one per action. `ActionHttp.make` binds actions to a mount path; the server mounts that one binding, every client calls it and the OpenAPI document is generated from it.
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [ActionHttp-failures.md](ActionHttp-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and this page only what an example cannot show.
+Failures: [ActionHttp-failures.md](ActionHttp-failures.md).
 
 ## Bind actions to routes
 

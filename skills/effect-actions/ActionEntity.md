@@ -2,7 +2,7 @@
 
 `ActionEntity` serves actions and event types as an Effect Cluster entity. An entity type is a kind of stateful object, such as a chat room, and an entity id names one of them, such as the room `lobby`. The cluster's `Sharding` runs each entity id in one place at a time, on whatever runtime provides it: a Node or SQL cluster, `TestRunner` in a test, or a host that runs one entity per object. Each call reaches the entity its input names, and that entity builds its own handlers.
 
-The example is [shopping-carts](node_modules/@gjermundgaraba/effect-actions/examples/shopping-carts/), carts on one process over SQLite. A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [ActionEntity-failures.md](ActionEntity-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`.
+The example is [shopping-carts](node_modules/@gjermundgaraba/effect-actions/examples/shopping-carts/), carts on one process over SQLite. Failures: [ActionEntity-failures.md](ActionEntity-failures.md).
 
 ## Define an entity
 
@@ -11,10 +11,10 @@ Give `ActionEntity.make` the entity type's name, its contracts, actions and even
 ```ts example=shopping-carts/src/entities.ts
 import * as ActionEntity from "@gjermundgaraba/effect-actions/ActionEntity";
 
-import { Carts } from "./cart/Cart.js";
+import { Carts, ItemAdded } from "./cart/Cart.js";
 import { Login } from "./identity/Identity.js";
 
-export const Cart = ActionEntity.make("Cart", Carts, {
+export const Cart = ActionEntity.make("Cart", [...Carts, ItemAdded], {
   authentication: Login,
   key: ({ cart }) => cart,
 });
@@ -43,7 +43,7 @@ import { Effect, Layer } from "effect";
 import { Entity } from "effect/cluster";
 
 import { CartHttp } from "./Api.js";
-import { carts } from "./cart/handlers.js";
+import { carts, itemsAdded } from "./cart/handlers.js";
 import { CurrentCart } from "./cart/held.js";
 import { Cart } from "./entities.js";
 import { authenticate } from "./identity/verifier.js";
@@ -52,7 +52,7 @@ const cartOfAddress = Layer.effect(CurrentCart)(
   Effect.map(Entity.CurrentAddress, ({ entityId }) => entityId)
 );
 
-export const entities = ActionEntity.layer(Cart, carts, {
+export const entities = ActionEntity.layer(Cart, [carts, itemsAdded], {
   services: cartOfAddress,
 }).pipe(Layer.provide(authenticate));
 
@@ -106,19 +106,20 @@ Provide the layer with `TestRunner.layer`, the in-memory cluster, and call it th
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { expect, it } from "@effect/vitest";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
+import * as Event from "@gjermundgaraba/effect-actions/Event";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, Stream } from "effect";
 import { TestRunner } from "effect/cluster";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { CartHttp } from "../src/Api.js";
-import { cartLimit } from "../src/cart/Cart.js";
+import { cartLimit, ItemAdded } from "../src/cart/Cart.js";
 import { layerSqlCarts } from "../src/platform/sql-carts.js";
 import { entities, routes } from "../src/routes.js";
 
 const server = Testing.layer(routes).pipe(
   Layer.provideMerge(entities),
-  Layer.provide([TestRunner.layer, layerSqlCarts]),
+  Layer.provide([TestRunner.layer, layerSqlCarts, Event.layerMemory]),
   Layer.provide(Layer.orDie(SqliteClient.layer({ filename: ":memory:" })))
 );
 
@@ -171,5 +172,26 @@ it.live(
         cartLimit
       );
     }).pipe(Effect.provide(server))
+);
+
+it.live("sends a watch of a cart the items added to it since its cursor", () =>
+  Effect.gen(function* () {
+    const ada = yield* shopperAs("ada");
+    const grace = yield* shopperAs("grace");
+
+    yield* ada.addItem({ cart: "ada", item: "tea" });
+    yield* grace.addItem({ cart: "grace", item: "milk" });
+    yield* ada.addItem({ cart: "ada", item: "salt" });
+
+    const added = yield* ada
+      .watch(ItemAdded, { cart: "ada" }, { cursor: "0" })
+      .pipe(Stream.take(2), Stream.runCollect);
+
+    expect(
+      added.map((received) =>
+        received._tag === "Occurrence" ? received.data.item : received._tag
+      )
+    ).toStrictEqual(["tea", "salt"]);
+  }).pipe(Effect.provide(server))
 );
 ```

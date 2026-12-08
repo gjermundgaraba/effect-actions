@@ -270,7 +270,7 @@ export const erasedCallOf = (
   },
 });
 
-export const ProgressedOf = <P extends Codec, S extends Codec>(
+const ProgressedOf = <P extends Codec, S extends Codec>(
   progress: P,
   success: S
 ) =>
@@ -287,9 +287,7 @@ const elementedOf = (element: Codec, progress: Codec | undefined) =>
       : [Schema.TaggedStruct("Progress", { value: progress })]),
   ]);
 
-export const streamedOf = (
-  action: Action.Any
-): Schema.Codec<Progressed> | undefined =>
+const streamedOf = (action: Action.Any): Schema.Codec<Progressed> | undefined =>
   Answering.$match(answeringOf(action), {
     Value: () => undefined,
     Progressed: ({ success, progress }) => ProgressedOf(progress, success),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Layer, Schema, Stream } from "effect";
+import { Deferred, Effect, Exit, Layer, Schema } from "effect";
 import { RpcClient, RpcMiddleware } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
@@ -95,24 +95,6 @@ describe("RPC progress", () => {
         imported: 3,
       });
     }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect(
-    "streams each value as a Progress, then the answer as a Final, to a native client",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* RpcClient.make(Rpc.group);
-
-        const elements = yield* Stream.runCollect(
-          client.importAll({ count: 2 })
-        );
-
-        expect(elements).toStrictEqual([
-          { _tag: "Progress", value: { done: 1, total: 2 } },
-          { _tag: "Progress", value: { done: 2, total: 2 } },
-          { _tag: "Final", value: { imported: 2 } },
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(served))
   );
 
   it.effect("fails with a declared failure after its progress, as typed", () =>

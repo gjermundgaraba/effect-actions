@@ -7,7 +7,6 @@ import {
   Function,
   Layer,
   Option,
-  Predicate,
   Schema,
   Stream,
 } from "effect";
@@ -163,14 +162,6 @@ export interface Any {
     Sharding.Sharding
   >;
 }
-
-const namedBy =
-  (key: (input: Action.Any["input"]["Type"]) => string) =>
-  (input: Action.Any["input"]["Type"]): string | undefined => {
-    const named: unknown = key(input);
-
-    return Predicate.isString(named) ? named : undefined;
-  };
 
 const bindingOf: (
   contracts: ReadonlyArray<Action.Any | Event.Any>,
@@ -607,14 +598,10 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
   > = {}
 ): Layer.Layer<never, never, unknown> {
   const { binding } = entity;
-  const named = namedBy(entity.key);
 
-  const { apps, events, authentication } = servingOf(
-    "ActionEntity binding",
-    binding,
-    served,
-    { actions: [...binding.actions, ...binding.events] }
-  );
+  const { apps, events, authentication } = servingOf(binding, served, {
+    actions: [...binding.actions, ...binding.events],
+  });
 
   const [first, ...rest] = buildersOf(apps, events);
 
@@ -678,13 +665,13 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
     );
 
     const check: InputCheck = (contract, input) => {
-      const entityId = named(input);
+      const entityId = entity.key(input);
 
       return entityId === address.entityId
         ? Effect.void
         : Effect.fail(
             new Action.Forbidden({
-              message: `This entity is ${address.entityType}/${address.entityId}, and the input of ${contract.name} names ${entityId ?? "none"}`,
+              message: `This entity is ${address.entityType}/${address.entityId}, and the input of ${contract.name} names ${entityId}`,
             })
           );
     };
@@ -908,30 +895,17 @@ const reachOf =
   (
     clientFor: Effect.Success<Cluster.Entity<string, ErasedRpc>["client"]>
   ): Reach => {
-    const named = namedBy(entity.key);
     const sending = sendingWithin(entity.type, options);
 
-    return (contract, input) => {
-      const entityId = named(input);
+    return (_contract, input) =>
+      Effect.map(headers, (sent) => {
+        const entityId = entity.key(input);
+        const send = sending(entityId, clientFor(entityId));
 
-      return entityId === undefined
-        ? Effect.fail(
-            new Action.Forbidden({
-              message: `The input of ${contract.name} names no entity of ${entity.type}`,
-            })
-          )
-        : Effect.map(headers, (sent) => {
-            const send = sending(entityId, clientFor(entityId));
-
-            return erasedCallOf((tag, payload) =>
-              send(
-                tag,
-                payload,
-                sent === undefined ? undefined : { headers: sent }
-              )
-            );
-          });
-    };
+        return erasedCallOf((tag, payload) =>
+          send(tag, payload, sent === undefined ? undefined : { headers: sent })
+        );
+      });
   };
 
 /**
@@ -945,7 +919,6 @@ const reachOf =
  *
  * **Gotchas**
  *
- * - An input whose key names no entity, such as one missing the key's field, fails with `Forbidden`, sending nothing.
  * - Headers set with `RpcClient.withHeaders` around a call go with its envelope, which is how a protected call sends its credential; a call without them fails `Unauthenticated`.
  * - What `Entity.client` fails with, `MailboxFull`, `AlreadyProcessingMessage`, `PersistenceError` or `EntityNotAssignedToRunner`, is the call's `Action.Unavailable`, its message naming that failure and saying the outcome is unknown, as the entity may still run the call.
  * - A watch polls, its only `mode` `"poll"`, at the page's `nextPollMs`, each poll bounded by `timeout`, its polls holding the subscription hook of the caller's principal in the entity until its source's `lease` lapses after the last, whichever watch sent it.

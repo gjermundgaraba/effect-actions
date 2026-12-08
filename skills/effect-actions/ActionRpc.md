@@ -2,7 +2,7 @@
 
 Actions as Effect RPC, on Effect's own `RpcServer` and `RpcClient`: one rpc per action, a stream rpc per event type, and native rpcs of your own beside them.
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [ActionRpc-failures.md](ActionRpc-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and this page only what an example cannot show.
+Failures: [ActionRpc-failures.md](ActionRpc-failures.md).
 
 ## Bind actions to rpcs
 

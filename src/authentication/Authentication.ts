@@ -33,7 +33,7 @@ import {
 } from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
 import type { Known } from "../contract/implementation.js";
-import { isScheme, providerOf, schemesOf } from "./provider.js";
+import { providerOf, schemesOf } from "./provider.js";
 import type {
   Any,
   Credential,
@@ -491,15 +491,6 @@ export const make = <
     SchemaOf<O, A> &
     NonEmptyOf<O>
 ): Descriptor<I, A, SecurityOf<O>, Name, ErrorsOf<O>> => {
-  if (
-    !Predicate.hasProperty(options, "principal") ||
-    !Predicate.isFunction(options.principal)
-  ) {
-    throw new TypeError(
-      `Authentication "${name}" has no principal: give it the stable id of an identity, such as (user) => user.id`
-    );
-  }
-
   const security: Schemes = options.security ?? HttpApiSecurity.bearer;
   const error = errorList(options.error);
   const { principal, schema } = options;
@@ -511,17 +502,6 @@ export const make = <
   }
 
   assertDistinctTags(`Authentication "${name}"`, [...builtIns, ...error]);
-
-  if (
-    !isScheme(security) &&
-    (!Predicate.isObject(security) ||
-      Object.keys(security).length === 0 ||
-      !Object.values(security).every(isScheme))
-  ) {
-    throw new Error(
-      "Authentication takes a native HttpApiSecurity scheme as `security`, or a non-empty record of them: omit it for Bearer, or give schemes such as `HttpApiSecurity.basic`"
-    );
-  }
 
   const schemes = schemesOf({ name, security });
 
@@ -728,14 +708,6 @@ export function layer(
       );
 
       const verifier = Effect.isEffect(verify) ? yield* verify : verify;
-
-      if (!Predicate.isFunction(verifier)) {
-        return yield* Effect.die(
-          new Error(
-            "Missing verify: pass a verify function, or an Effect building one"
-          )
-        );
-      }
 
       const decode = Effect.gen(function* () {
         for (const [scheme, security] of reading) {
