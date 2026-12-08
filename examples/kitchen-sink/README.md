@@ -92,7 +92,8 @@ src/
 ├── Api.ts                 the two HTTP bindings
 ├── Rpc.ts                 the RPC binding
 ├── config.ts              what a deployment sets
-├── request-policy.ts      each port's Host and Origin policy, and CORS
+├── request-policy.ts      each port's Host and Origin policy
+├── cors.ts                CORS for the browser clients
 ├── routes.ts              every surface of both ports, and the builders they share
 ├── memory.ts              DEMO ONLY: the services in memory
 ├── server.ts              entrypoint: both ports, the rpcs over a WebSocket
@@ -234,9 +235,9 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `layerHttp`, public and protected tools together | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `authentication`, `instructions` | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `actions`, one action left off | `src/routes.ts` (`mcp`), `src/Actions.ts` (`Tools`) |
-| `layerHttp`: `allowedOrigins` | `src/routes.ts` (`mcp`), `test/routes.test.ts` |
+| `layerHttp`: `allowedOrigins` | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `features`, a resource and a prompt | `src/issues/guide.ts` |
-| CORS for a browser MCP client | `src/request-policy.ts` (`cors`) |
+| CORS for a browser MCP client | `src/cors.ts` |
 | `runStdio`, the host naming the caller | `src/stdio.ts` |
 | An image block from a media field | `src/attachments/Attachments.ts` (`GetAttachment`) |
 | `client`: `transformClient` | `test/routes.test.ts` |

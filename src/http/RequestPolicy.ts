@@ -43,7 +43,8 @@ const forbidden = HttpServerResponse.text("Forbidden", { status: 403 });
  * The middleware answers refused requests with status 403 and text `Forbidden`.
  *
  * **Gotchas**
- * - It covers only the route layers `middleware.layer` is provided to, as it is not global middleware: provide it to every route layer to protect, and leave out a health probe a load balancer calls by the server's own address, which it would refuse. An `allows` caller checks its probe's path before calling it.
+ * - `middleware.layer` covers only the route layers it is provided to, as it is not global middleware: a route merged beside them, such as a health probe a load balancer calls by the server's own address, is unchecked.
+ * - `allows` checks every path, a probe's included: a raw handler answers its probe before calling it.
  * - This checks browser request headers, not caller identity; access control belongs to the application or its network.
  * - A request sending no Host header is judged by its absolute target's host, as a Worker's in-process `fetch` sends one; a Node server's path-only target has none, and is refused.
  */

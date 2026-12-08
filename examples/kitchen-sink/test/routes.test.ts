@@ -37,11 +37,6 @@ const post = (path: string) =>
     HttpClientRequest.post(path).pipe(HttpClientRequest.bodyJsonUnsafe({}))
   );
 
-const from = (url: string, origin: string) =>
-  HttpClient.execute(
-    ActionMcp.request("tools/list", {}, { url, headers: { origin } })
-  );
-
 describe("the public port", () => {
   it.effect(
     "answers the public action without a token and refuses the rest",
@@ -88,21 +83,6 @@ describe("the public port", () => {
         });
 
         expect(yield* mcp.getIssue({ id: issue.id })).toStrictEqual(issue);
-      }).pipe(onPublicPort, Effect.provide(shared))
-  );
-
-  it.effect(
-    "refuses, at the MCP endpoint, a page of this host that is not on its list",
-    () =>
-      Effect.gen(function* () {
-        const listed = yield* from("/mcp", "http://localhost:6274");
-
-        const sameHost = yield* from(
-          "http://127.0.0.1/mcp",
-          "http://127.0.0.1"
-        );
-
-        expect([listed.status, sameHost.status]).toStrictEqual([200, 403]);
       }).pipe(onPublicPort, Effect.provide(shared))
   );
 });

@@ -113,15 +113,13 @@ Layer.launch(server).pipe(NodeRuntime.runMain());
 
 ### Check Host and Origin
 
-Import `@gjermundgaraba/effect-actions/RequestPolicy` to check incoming browser requests against the application's public URL. `RequestPolicy.make` returns `allows` for raw requests or WebSocket upgrades and `middleware` for Effect routes; `RequestPolicy.Options` defines the header comparisons. Access control remains the application's or network's responsibility. A proxy must preserve the public Host header.
+Import `@gjermundgaraba/effect-actions/RequestPolicy` to check incoming browser requests against the application's public URL. `RequestPolicy.make` returns `allows` for raw requests or WebSocket upgrades and `middleware` for Effect routes; its JSDoc holds what each covers, and `RequestPolicy.Options` the header comparisons. Access control remains the application's or network's responsibility. A proxy must preserve the public Host header.
 
-Build the policy from the deployment's configuration, one for each public address the host serves:
+Build a policy from the deployment's configuration for each public address the host serves:
 
 ```ts example=kitchen-sink/src/request-policy.ts
-import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import * as RequestPolicy from "@gjermundgaraba/effect-actions/RequestPolicy";
 import { Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
 
 import { adminUrl, allowedOrigins, publicUrl } from "./config.js";
 
@@ -137,25 +135,15 @@ export const requestPolicy = Layer.unwrap(
 );
 
 export const adminPolicy = Layer.unwrap(
-  Effect.map(
-    adminUrl,
-    (url) => RequestPolicy.make({ publicUrl: new URL(url) }).middleware.layer
-  )
-);
+  Effect.gen(function* () {
+    const policy = RequestPolicy.make({ publicUrl: new URL(yield* adminUrl) });
 
-export const cors = Layer.unwrap(
-  Effect.map(allowedOrigins, (origins) =>
-    HttpRouter.cors({
-      allowedOrigins: origins,
-      allowedMethods: ["POST", "DELETE"],
-      allowedHeaders: [...ActionMcp.allowedHeaders, "X-Workspace"],
-      exposedHeaders: ActionMcp.exposedHeaders,
-    })
-  )
+    return policy.middleware.layer;
+  })
 );
 ```
 
-The middleware covers only the route layers it is provided to, where it runs before their authentication, so provide it last to every route layer to protect, a WebSocket's included ([kitchen-sink/src/server.ts](../examples/kitchen-sink/src/server.ts)), and merge a health probe a load balancer calls by the server's own address beside them: `publicRoutes` and `adminRoutes` in [kitchen-sink/src/routes.ts](../examples/kitchen-sink/src/routes.ts). For a raw web `Request`, such as a Worker's, check the probe's path first, then pass the request to `policy.allows`, which reads its Host header, or its URL's host where it sends none, and its Origin. Allowing an additional browser origin through `RequestPolicy.Options` does not install CORS response headers; configure `HttpRouter.cors` too when the browser needs them, as `cors` above does.
+Provide its middleware last to every route layer it protects, where it runs before their authentication, a WebSocket's included ([kitchen-sink/src/server.ts](../examples/kitchen-sink/src/server.ts)), and merge the health probe beside them: `publicRoutes` and `adminRoutes` in [kitchen-sink/src/routes.ts](../examples/kitchen-sink/src/routes.ts). For a raw web `Request`, such as a Worker's, pass it to `policy.allows`. Allowing an additional browser origin through `RequestPolicy.Options` does not install CORS response headers; configure `HttpRouter.cors` too when the browser needs them ([kitchen-sink/src/cors.ts](../examples/kitchen-sink/src/cors.ts)).
 
 ### Split a binding across layers, and add middleware
 
