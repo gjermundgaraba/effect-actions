@@ -314,17 +314,11 @@ export class Implementation<
   EAX = never,
   RAX = never,
 > {
-  /** Type-only: each action's handler's request-time requirements. */
   declare readonly "~request": RequestServices;
-  /** Type-only: what building its handlers fails with. */
   declare readonly "~buildError": EX;
-  /** Type-only: what building its handlers needs. */
   declare readonly "~buildServices": RX;
-  /** Type-only: what its authorizer reads per request. */
   declare readonly "~authorizeRequest": RA;
-  /** Type-only: what building its authorizer fails with. */
   declare readonly "~authorizeBuildError": EAX;
-  /** Type-only: what building its authorizer needs. */
   declare readonly "~authorizeBuildServices": RAX;
 
   /** The contracts this implementation answers. */
