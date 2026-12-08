@@ -39,7 +39,8 @@ The server reads `HOST` (default `127.0.0.1`), `PORT` (default 3000) and `PUBLIC
 `createNote({ title, body })` creates a new note on every call. To retry safely, add the optional `requestId`, `CreateNote`'s `idempotencyKey`. Generate it once for a new creation, for example with `crypto.randomUUID()`, and keep it with the pending operation outside any retry loop. After a lost response, send the same key and content again, on any surface: the first answer comes back, and no second note is made. For the CLI, pass `--request-id` and keep it when repeating the command:
 
 ```sh
-echo "First draft" | node --import tsx examples/notes-service/src/cli.ts create-note --request-id plan-1 --title Plan
+key=$(node -p "crypto.randomUUID()")                            # once, kept for every retry
+echo "First draft" | node --import tsx examples/notes-service/src/cli.ts create-note --request-id "$key" --title Plan
 ```
 
 Each entrypoint keeps the answers with `Action.layerIdempotency`, in memory as the notes are. What a key promises, such as whose it is and what reusing it with other content answers, is on `Action.Options.idempotencyKey`; [test/routes.test.ts](test/routes.test.ts) retries over MCP a creation whose HTTP response was lost.
