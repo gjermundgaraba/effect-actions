@@ -85,6 +85,12 @@ These are the project's own hard boundaries: reasons to keep handling for a corn
 - **Request identity comes from the request, never from server startup.** A caller provided at startup is every request's caller, so each call would run as that one identity.
 - **A webhook never POSTs to an address that is not globally reachable unless `allowedCallbacks` trusts it.** A subscriber names the callback, so without that check any caller makes the server send requests into its own private network.
 
+## Standing rules
+
+Go-aheads and limits people set for agents in this project, such as a release that needs no go-ahead or who reviews what. Each is in the words of the person who set it, with who and when, and wins over the skills. When a person sets one, add it here in a PR.
+
+- "<their words>", <who>, <date>.
+
 ## Enforced rules
 
 Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a lint rule or a test where one can, and drop the row once the mistake can't happen. An exception lives where the "Lint" section says, with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
