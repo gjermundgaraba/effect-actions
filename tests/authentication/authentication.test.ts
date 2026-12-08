@@ -25,11 +25,13 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api";
+import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
+import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { routes as tenantRoutes } from "../support/app/authentication-tenant.js";
@@ -135,6 +137,15 @@ const verify = (token: Redacted.Redacted) =>
     : Effect.succeed({ id: Redacted.value(token) });
 
 const authenticate = Authentication.layer(Login, verify);
+
+const rpcMessage = (id: string) =>
+  JSON.stringify({
+    _tag: "Request",
+    id,
+    tag: "identify",
+    payload: {},
+    headers: [],
+  });
 
 const renewing = (token: Redacted.Redacted) =>
   Effect.andThen(
@@ -323,7 +334,7 @@ describe("Authentication.layer", () => {
     expect(calls).toBe(2);
   });
 
-  it("sends the cookies its verifier appends with the answer, on the action route, the MCP endpoint and a protect route, whether the call succeeds, its handler refuses it or the verifier does", async () => {
+  it("sends the cookies its verifier appends with the answer, on the action route, the MCP endpoint and a protect route, whether the call succeeds, its handler refuses it or the verifier does, and none with an rpc batch", async () => {
     const refusingFor = Effect.flatMap(Identity, ({ id }) =>
       id === "refused"
         ? Effect.fail(new Action.Forbidden({ message: "Refused by handler" }))
@@ -348,7 +359,14 @@ describe("Authentication.layer", () => {
           "GET",
           "/own",
           Effect.map(refusingFor, (id) => HttpServerResponse.text(id))
-        ).pipe(Layer.provide(Authentication.protect(Login).layer))
+        ).pipe(Layer.provide(Authentication.protect(Login).layer)),
+        ActionRpc.layer(
+          ActionRpc.make([Identify], { authentication: Login }),
+          apps
+        ).pipe(
+          Layer.provide(RpcServer.layerProtocolHttp({ path: "/rpc" })),
+          Layer.provide(RpcSerialization.layerNdjson)
+        )
       ).pipe(Layer.provide(Authentication.layer(Login, renewing)))
     );
 
@@ -365,6 +383,13 @@ describe("Authentication.layer", () => {
           })
         ),
         web.handler(new Request("http://localhost/own", { headers })),
+        web.handler(
+          new Request("http://localhost/rpc", {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/ndjson" },
+            body: `${rpcMessage("0")}\n${rpcMessage("1")}\n`,
+          })
+        ),
       ]);
 
       return responses.map((response) => [
@@ -377,16 +402,19 @@ describe("Authentication.layer", () => {
       [200, ["session=alice-renewed"]],
       [200, ["session=alice-renewed"]],
       [200, ["session=alice-renewed"]],
+      [200, []],
     ]);
     await expect(answers("refused")).resolves.toStrictEqual([
       [403, ["session=refused-renewed"]],
       [200, ["session=refused-renewed"]],
       [403, ["session=refused-renewed"]],
+      [200, []],
     ]);
     await expect(answers("denied")).resolves.toStrictEqual([
       [403, ["session=denied-renewed"]],
       [403, ["session=denied-renewed"]],
       [403, ["session=denied-renewed"]],
+      [200, []],
     ]);
   });
 

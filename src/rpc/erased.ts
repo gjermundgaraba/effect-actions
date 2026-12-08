@@ -1,5 +1,6 @@
 import {
   Cause,
+  Context,
   Effect,
   ErrorReporter,
   Option,
@@ -66,10 +67,14 @@ import { isUnknownTag, polledTransportOf, streamingOf } from "./watch.js";
 const streams = (action: Action.Any) =>
   !Answering.$is("Value")(answeringOf(action));
 
+class OuterRequestState extends Context.Service<OuterRequestState, unknown>()(
+  "effect/http/HttpEffect/CurrentRequestState"
+) {}
+
 const withSyntheticRequestFromHeaders =
   (headers: Headers.Headers) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
+    Effect.updateContext(effect, Context.omit(OuterRequestState)).pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
         HttpServerRequest.fromClientRequest(

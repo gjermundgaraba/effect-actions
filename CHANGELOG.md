@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- A response header or cookie appended with `HttpEffect.appendPreResponseHandler` while an `ActionRpc` message is authenticated or its action runs ends with the message, as on an entity call: an HTTP batch's answer no longer carries it, and a socket no longer holds one for every renewing message on its upgrade request for the socket's life.
 - An event implementation typed `Event.AnyImplementation` counts as serving whatever event types are listed, as one typed `Action.AnyImplementation` serves every listed action, since the erased type cannot say which it holds. `Action.client` given one beside an `actions` list naming an event type now has `watch`, where it had none, and a surface given one owes `unknown`.
 
 ## 0.42.0

@@ -575,7 +575,7 @@ export type { Any, Descriptor, Provider } from "./provider.js";
  * **Gotchas**
  *
  * - `HttpServerResponse.setHeader(response, "set-cookie", …)` keeps one cookie: a response holds one value per header name and its cookies apart, so merge them.
- * - Over `ActionRpc` append none: a socket's upgrade was answered before any message, so each message's handler is never sent and is held for the socket's life, and a batch over HTTP sends only what its first answer saw; a session it renews reaches the client through `ActionHttp`, `ActionMcp` and `protect`.
+ * - A cookie it renews never reaches an `ActionRpc` client: each rpc message's append ends with the message, so the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  * - The library reads no token: its signature, expiry and audience are the verifier's to check, with your authorization server's library; fail a token issued for another resource with `Unauthenticated`.
  * - Only a missing or empty credential is refused before it runs; Basic's reaches it when its username or its password is non-empty, so it may receive an empty username.
  */
