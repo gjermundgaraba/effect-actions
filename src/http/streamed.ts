@@ -13,8 +13,11 @@ import { HttpApiSchema } from "effect/http-api";
 
 import type * as Action from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
-import { elementsOf } from "../contract/implementation.js";
-import type { ErasedHandler, ErasedValue } from "../contract/implementation.js";
+import type {
+  ErasedHandler,
+  ErasedStreamHandler,
+  ErasedValue,
+} from "../contract/implementation.js";
 import { answerFrom, elementsFrom, Progressed } from "../contract/progress.js";
 import type { CallOptions, Reporting } from "../contract/progress.js";
 import { concealed } from "../contract/reported.js";
@@ -203,13 +206,13 @@ export const answeringWithProgress = (
 
 export const answeringElements = (
   element: Codec,
-  run: ErasedHandler<unknown>
+  run: ErasedStreamHandler<unknown>
 ) => {
   const check = checkedBy(element);
 
   return (payload: ErasedValue) =>
     streamed((reporting, send) =>
-      Stream.runForEach(elementsOf(run(payload, reporting)), (data) =>
+      Stream.runForEach(run(payload, reporting), (data) =>
         Effect.andThen(check(data), send({ event: "element", data }))
       )
     );

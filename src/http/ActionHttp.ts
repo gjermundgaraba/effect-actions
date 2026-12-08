@@ -55,10 +55,9 @@ import type {
   HoldingEvents,
   ServingEvents,
 } from "../contract/feed.js";
-import { acquire } from "../contract/implementation.js";
+import { acquire, Dispatched } from "../contract/implementation.js";
 import type {
   BuildError,
-  ErasedHandler,
   ErasedValue,
   Known,
   Member,
@@ -394,11 +393,13 @@ const endpointOf = (
     error: errors.map(declared),
   });
 
-const answerOf = (action: Action.Any, run: ErasedHandler<unknown>) =>
-  Answering.$match(answeringOf(action), {
-    Value: () => run,
-    Progressed: ({ success }) => answeringWithProgress(success, run),
-    Elements: ({ element }) => answeringElements(element, run),
+const answerOf = (action: Action.Any, dispatched: Dispatched) =>
+  Dispatched.$match(dispatched, {
+    Value: ({ run }) =>
+      action.progress === undefined
+        ? run
+        : answeringWithProgress(action.success, run),
+    Elements: ({ element, run }) => answeringElements(element, run),
   });
 
 type Route = HttpApiEndpoint.HttpApiEndpoint<

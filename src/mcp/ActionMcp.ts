@@ -40,7 +40,7 @@ import type {
   HoldingEvents,
 } from "../contract/feed.js";
 import { hintsOf } from "../contract/hints.js";
-import { acquire, answeringWhole } from "../contract/implementation.js";
+import { acquire, wholeOf } from "../contract/implementation.js";
 import type {
   Protected,
   ActionOf,
@@ -403,10 +403,10 @@ const registerTools = Effect.fnUntraced(function* (
   const bound = yield* acquire(apps, authentication);
   const built = yield* Effect.context<unknown>();
 
-  for (const [action, handler] of bound) {
+  for (const [action, dispatched] of bound) {
     const toolSuccess = toolSuccessOf(action.success);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const run = answeringWhole(action, handler) as ErasedHandler<never>;
+    const run = wholeOf(dispatched) as ErasedHandler<never>;
     const lift = liftOf(toolSuccess);
 
     const structuredSuccess = structuredOf(lift);
