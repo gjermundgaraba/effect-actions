@@ -17,7 +17,7 @@ import { canonicalInput } from "./canonical.js";
 import { projectedErrors } from "./declared.js";
 import { sha256Hex } from "./digest.js";
 import { InvalidInput } from "./errors.js";
-import type { ErasedHandler, ErasedValue } from "./implementation.js";
+import type { ErasedValue, Keeping } from "./implementation.js";
 import { declaredStatus, isTransientStatus } from "./status.js";
 
 export const Kept = Schema.Struct({
@@ -82,13 +82,12 @@ export const layerIdempotency: Layer.Layer<Idempotency> = Layer.sync(
 
 export const keepingAnswers = (
   action: Action.Any,
-  store: Idempotency["Service"],
-  handle: ErasedHandler<unknown>
-): ErasedHandler<unknown> => {
+  store: Idempotency["Service"]
+): Keeping => {
   const field = action.idempotencyKey;
 
   if (field === undefined) {
-    return handle;
+    return (handle) => handle;
   }
 
   const Outcome = Schema.fromJsonString(
@@ -183,7 +182,7 @@ export const keepingAnswers = (
       }).pipe(Effect.ensuring(release));
     });
 
-  return (input, reporting) => {
+  return (handle) => (input, reporting) => {
     const key = Predicate.hasProperty(input, field) ? input[field] : undefined;
 
     if (!Predicate.isString(key)) {

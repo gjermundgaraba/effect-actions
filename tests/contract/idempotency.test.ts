@@ -52,19 +52,22 @@ const holdingFirst = Effect.gen(function* () {
   const waiting = Deferred.makeUnsafe<undefined>();
   let posted = 0;
 
-  const client = yield* Action.client(
-    Action.implement(Post, () =>
-      Effect.gen(function* () {
-        posted += 1;
+  const implementation = Action.implement(Post, () =>
+    Effect.gen(function* () {
+      posted += 1;
 
-        const run = posted;
+      const run = posted;
 
-        yield* Deferred.succeed(run === 1 ? entered : again, undefined);
-        yield* Deferred.await(gate);
+      yield* Deferred.succeed(run === 1 ? entered : again, undefined);
+      yield* Deferred.await(gate);
 
-        return { id: run };
-      })
-    )
+      return { id: run };
+    })
+  );
+
+  const [client, otherSurface] = yield* Effect.provide(
+    Effect.all([Action.client(implementation), Action.client(implementation)]),
+    Action.layer(implementation)
   );
 
   const first = yield* Effect.forkChild(
@@ -76,7 +79,7 @@ const holdingFirst = Effect.gen(function* () {
   return {
     posted: () => posted,
     repeat: (input: typeof Post.input.Type) =>
-      Effect.forkChild(client.post(input)).pipe(
+      Effect.forkChild(otherSurface.post(input)).pipe(
         Effect.provideService(
           Tracer.Tracer,
           Tracer.make({

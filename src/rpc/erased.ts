@@ -1,6 +1,7 @@
 import {
   Cause,
   Context,
+  Data,
   Effect,
   ErrorReporter,
   Option,
@@ -52,7 +53,7 @@ import { answerFrom, elementsFrom } from "../contract/progress.js";
 import type { Reporting, Progressed } from "../contract/progress.js";
 import { PushedOf, queuedPush, SubscriptionOf } from "../contract/push.js";
 import { concealed, reported } from "../contract/reported.js";
-import { answeringOf, Answering, elementOf } from "../contract/stream.js";
+import { answeringOf, Answering } from "../contract/stream.js";
 import {
   deliveryUnsupported,
   Subscribed,
@@ -292,13 +293,6 @@ const elementedOf = (element: Codec, progress: Codec | undefined) =>
       : [Schema.TaggedStruct("Progress", { value: progress })]),
   ]);
 
-const streamedOf = (action: Action.Any): Schema.Codec<Progressed> | undefined =>
-  Answering.$match(answeringOf(action), {
-    Value: () => undefined,
-    Progressed: ({ success, progress }) => ProgressedOf(progress, success),
-    Elements: ({ element, progress }) => elementedOf(element, progress),
-  });
-
 export const nativeOf = (group: RpcGroup.Any) =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   group as RpcGroup.RpcGroup<Rpc.AnyWithProps>;
@@ -313,67 +307,70 @@ const failedOf = (error: Schema.Union<Action.Errors>) => {
     Effect.flatMap(Effect.orDie(decode(failure.json)), Effect.fail);
 };
 
-type CalledMethod =
-  | {
-      readonly _tag: "Value";
-      readonly method: (call: ErasedCall) => ErasedMethod;
-    }
-  | {
-      readonly _tag: "Elements";
-      readonly method: (call: ErasedCall) => ErasedStreamMethod;
-    };
+type CalledMethod = Data.TaggedEnum<{
+  readonly Value: { readonly method: (call: ErasedCall) => ErasedMethod };
+  readonly Elements: {
+    readonly method: (call: ErasedCall) => ErasedStreamMethod;
+  };
+}>;
+
+const CalledMethod = Data.taggedEnum<CalledMethod>();
 
 const calledMethodOf = (
   action: Action.Any,
   binding: Declaring
 ): CalledMethod => {
   const failed = failedOf(Schema.Union(bindingErrors(action, binding)));
-  const streamed = streamedOf(action);
   const encode = sendingJson(action);
   const sending = () => encode;
 
-  if (streamed === undefined) {
-    const decode = Schema.decodeUnknownEffect(
-      Schema.toCodecJson(action.success)
-    );
+  const progressedBy = (streamed: Schema.Codec<Progressed>) => {
+    const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(streamed));
 
-    return {
-      _tag: "Value",
-      method: (call) =>
-        checked(action, sending, (json) =>
-          call.unary(action.name, json).pipe(
-            Effect.catchIf(isDeclared, failed),
-            Effect.flatMap((sent) => Effect.orDie(decode(sent)))
-          )
+    return (call: ErasedCall, json: Schema.Json) =>
+      call.stream(action.name, json).pipe(
+        Stream.catchIf(isDeclared, (failure) =>
+          Stream.fromEffect(failed(failure))
         ),
-    };
-  }
+        Stream.mapEffect((sent) => Effect.orDie(decode(sent)))
+      );
+  };
 
-  const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(streamed));
+  return Answering.$match(answeringOf(action), {
+    Value: ({ success }) => {
+      const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
 
-  const progressed = (call: ErasedCall, json: Schema.Json) =>
-    call.stream(action.name, json).pipe(
-      Stream.catchIf(isDeclared, (failure) =>
-        Stream.fromEffect(failed(failure))
-      ),
-      Stream.mapEffect((sent) => Effect.orDie(decode(sent)))
-    );
+      return CalledMethod.Value({
+        method: (call) =>
+          checked(action, sending, (json) =>
+            call.unary(action.name, json).pipe(
+              Effect.catchIf(isDeclared, failed),
+              Effect.flatMap((sent) => Effect.orDie(decode(sent)))
+            )
+          ),
+      });
+    },
+    Progressed: ({ success, progress }) => {
+      const progressed = progressedBy(ProgressedOf(progress, success));
 
-  return elementOf(action.success) === undefined
-    ? {
-        _tag: "Value",
+      return CalledMethod.Value({
         method: (call) =>
           checked(action, sending, (json, onProgress) =>
             answerFrom(progressed(call, json), onProgress)
           ),
-      }
-    : {
-        _tag: "Elements",
+      });
+    },
+    Elements: ({ element, progress }) => {
+      const progressed = progressedBy(elementedOf(element, progress));
+
+      return CalledMethod.Elements({
         method: (call) =>
           checkedStream(action, sending, (json, onProgress) =>
             elementsFrom(progressed(call, json), onProgress)
           ),
-      };
+      });
+    },
+  });
 };
 
 type EventTransport = (
@@ -531,28 +528,32 @@ export const actionMethodOf = (
   action: Action.Any,
   binding: Declaring
 ): ((reach: Reach) => CheckedMethod<unknown>) => {
-  const called = calledMethodOf(action, binding);
-
-  const reached = <A>(
-    reach: Reach,
-    [input, ...rest]: readonly ErasedValue[],
-    send: (call: ErasedCall, args: readonly ErasedValue[]) => A
-  ) =>
+  const reached = (reach: Reach, [input, ...rest]: readonly ErasedValue[]) =>
     Effect.flatMap(sentInput(action, input), ({ value }) =>
-      Effect.map(reach(action, value), (call) => send(call, [value, ...rest]))
+      Effect.map(
+        reach(action, value),
+        (call) => [call, [value, ...rest]] as const
+      )
     );
 
-  return called._tag === "Value"
-    ? (reach) =>
-        (...args) =>
-          Effect.flatten(
-            reached(reach, args, (call, sent) => called.method(call)(...sent))
+  return CalledMethod.$match(calledMethodOf(action, binding), {
+    Value:
+      ({ method }): ((reach: Reach) => CheckedMethod<unknown>) =>
+      (reach) =>
+      (...args) =>
+        Effect.flatMap(reached(reach, args), ([call, sent]) =>
+          method(call)(...sent)
+        ),
+    Elements:
+      ({ method }): ((reach: Reach) => CheckedMethod<unknown>) =>
+      (reach) =>
+      (...args) =>
+        Stream.unwrap(
+          Effect.map(reached(reach, args), ([call, sent]) =>
+            method(call)(...sent)
           )
-    : (reach) =>
-        (...args) =>
-          Stream.unwrap(
-            reached(reach, args, (call, sent) => called.method(call)(...sent))
-          );
+        ),
+  });
 };
 
 export const methodsOf = (

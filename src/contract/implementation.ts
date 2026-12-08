@@ -23,8 +23,6 @@ import { Unauthenticated } from "./errors.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
 import type { AnyEventImplementation, EventOf } from "./feed.js";
-import { keepingAnswers } from "./idempotency.js";
-import type { Idempotency } from "./idempotency.js";
 import { reportedTo, streamReportedTo } from "./progress.js";
 import type { Reporting } from "./progress.js";
 import { elementOf } from "./stream.js";
@@ -48,6 +46,10 @@ export type ErasedHandler<R> = (
   input: ErasedValue,
   reporting?: Reporting
 ) => Effect.Effect<ErasedValue, ErasedValue, R>;
+
+export type Keeping = (
+  handle: ErasedHandler<unknown>
+) => ErasedHandler<unknown>;
 
 export type ErasedStreamHandler<R> = (
   input: ErasedValue,
@@ -92,7 +94,7 @@ export type ErasedAuthorize<C = Action.Any> = (
 export type Bound = ReadonlyArray<readonly [Action.Any, Dispatched]>;
 
 export type Written = ReadonlyArray<
-  readonly [Action.Any, WrittenHandler<unknown>, Idempotency["Service"]?]
+  readonly [Action.Any, WrittenHandler<unknown>, Keeping?]
 >;
 
 export interface Memoized<S, E, R> {
@@ -183,7 +185,7 @@ const dispatch = (
   handle: WrittenHandler<unknown>,
   before: ErasedAuthorize,
   keyed: Keyed | undefined,
-  store: Idempotency["Service"] | undefined
+  keeping: Keeping | undefined
 ): Dispatched => {
   const actionAttributes = {
     "action.name": action.name,
@@ -272,8 +274,7 @@ const dispatch = (
     return Stream.isStream(answer) ? Effect.die(notAStream) : answer;
   };
 
-  const recorded =
-    store === undefined ? value : keepingAnswers(action, store, value);
+  const recorded = keeping === undefined ? value : keeping(value);
 
   return Dispatched.Value({
     run: (input, sink) =>
@@ -385,12 +386,12 @@ export class Implementation<
         : () => Effect.void;
 
       return actions.flatMap((action) =>
-        bound.flatMap(([held, handle, store]) =>
+        bound.flatMap(([held, handle, keeping]) =>
           held === action
             ? [
                 [
                   action,
-                  dispatch(action, handle, before, keyed, store),
+                  dispatch(action, handle, before, keyed, keeping),
                 ] as const,
               ]
             : []

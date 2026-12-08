@@ -31,7 +31,7 @@ import type {
   HoldingEvents,
   ServingEvents,
 } from "./feed.js";
-import { Idempotency } from "./idempotency.js";
+import { Idempotency, keepingAnswers } from "./idempotency.js";
 import {
   acquire,
   builtWith,
@@ -761,7 +761,10 @@ export function implement(
 
   const recorded = listed.some((action) => action.idempotencyKey !== undefined)
     ? Effect.zipWith(paired, Effect.service(Idempotency), (written, store) =>
-        written.map(([action, handle]) => [action, handle, store] as const)
+        written.map(
+          ([action, handle]) =>
+            [action, handle, keepingAnswers(action, store)] as const
+        )
       )
     : paired;
 
