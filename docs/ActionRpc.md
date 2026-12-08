@@ -221,4 +221,4 @@ export const resolveRoom = Layer.succeed(ResolveRoom, (call, { headers }) =>
 
 Why router middleware is no substitute over a WebSocket is on `ActionRpc.LayerOptions.middleware`.
 
-- **A cookie the browser attaches to the upgrade covers every message** ([kitchen-sink/src/browser.ts](../examples/kitchen-sink/src/browser.ts)). A browser attaches it from any page, so refuse a foreign `Origin` on the upgrade, with a request policy ([Authentication-advanced.md](Authentication-advanced.md#run-a-request-policy-before-authentication)).
+- **A cookie the browser attaches to the upgrade covers every message** ([kitchen-sink/src/browser.ts](../examples/kitchen-sink/src/browser.ts)). A browser attaches it from any page, so refuse a foreign `Origin` on the upgrade, with a request policy ([ActionHttp.md](ActionHttp.md#check-host-and-origin)).

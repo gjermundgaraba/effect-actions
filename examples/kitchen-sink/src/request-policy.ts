@@ -1,42 +1,26 @@
 import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
-import { Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as RequestPolicy from "@gjermundgaraba/effect-actions/RequestPolicy";
+import { Effect, Layer } from "effect";
+import { HttpRouter } from "effect/http";
 
-import { allowedOrigins, publicUrl } from "./config.js";
+import { adminUrl, allowedOrigins, publicUrl } from "./config.js";
 
-const loopback = ["localhost", "127.0.0.1"];
-
-export const requestPolicy = HttpRouter.middleware(
+export const requestPolicy = Layer.unwrap(
   Effect.gen(function* () {
-    const hosts = new Set([...loopback, new URL(yield* publicUrl).hostname]);
-    const origins = yield* allowedOrigins;
+    const policy = RequestPolicy.make({
+      publicUrl: new URL(yield* publicUrl),
+      allowedOrigins: yield* allowedOrigins,
+    });
 
-    return (httpEffect) =>
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
+    return policy.middleware.layer;
+  })
+);
 
-        const url = HttpServerRequest.toURL(
-          request.modify({ url: request.originalUrl })
-        );
-
-        if (Option.isNone(url) || !hosts.has(url.value.hostname)) {
-          return HttpServerResponse.text("Host not allowed", { status: 403 });
-        }
-
-        const { origin } = request.headers;
-
-        if (
-          origin !== undefined &&
-          origin !== url.value.origin &&
-          !origins.includes(origin)
-        ) {
-          return HttpServerResponse.text("Origin not allowed", { status: 403 });
-        }
-
-        return yield* httpEffect;
-      });
-  }),
-  { global: true }
+export const adminPolicy = Layer.unwrap(
+  Effect.map(
+    adminUrl,
+    (url) => RequestPolicy.make({ publicUrl: new URL(url) }).middleware.layer
+  )
 );
 
 export const cors = Layer.unwrap(

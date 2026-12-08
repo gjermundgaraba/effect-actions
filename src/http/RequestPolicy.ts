@@ -16,8 +16,6 @@ export interface Options {
   readonly allowedOrigins?: readonly string[];
 }
 
-const uncheckedProbePath = "/healthz";
-
 interface Seen {
   readonly target: string;
   readonly host: string | undefined;
@@ -37,20 +35,6 @@ const authorityOf = (target: string): string | undefined => {
   return stop === -1 ? rest : rest.slice(0, stop);
 };
 
-const pathOf = (target: string): string => {
-  const authority = target.indexOf("://");
-  const start = authority === -1 ? 0 : target.indexOf("/", authority + 3);
-
-  if (start === -1) {
-    return "/";
-  }
-
-  const rest = target.slice(start);
-  const stop = rest.search(/[?#]/u);
-
-  return stop === -1 ? rest : rest.slice(0, stop);
-};
-
 const forbidden = HttpServerResponse.text("Forbidden", { status: 403 });
 
 /**
@@ -59,8 +43,7 @@ const forbidden = HttpServerResponse.text("Forbidden", { status: 403 });
  * The middleware answers refused requests with status 403 and text `Forbidden`.
  *
  * **Gotchas**
- * - `/healthz` is unchecked, including its query and fragment; do not serve application data there.
- * - Provide `middleware.layer` to every route layer to protect; it is not global middleware.
+ * - It covers only the route layers `middleware.layer` is provided to, as it is not global middleware: provide it to every route layer to protect, and leave out a health probe a load balancer calls by the server's own address, which it would refuse. An `allows` caller checks its probe's path before calling it.
  * - This checks browser request headers, not caller identity; access control belongs to the application or its network.
  * - A request sending no Host header is judged by its absolute target's host, as a Worker's in-process `fetch` sends one; a Node server's path-only target has none, and is refused.
  */
@@ -73,10 +56,6 @@ export const make = (options: Options) => {
   ]);
 
   const decide = (request: Seen): boolean => {
-    if (pathOf(request.target) === uncheckedProbePath) {
-      return true;
-    }
-
     if ((request.host ?? authorityOf(request.target)) !== host) {
       return false;
     }

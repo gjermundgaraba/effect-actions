@@ -26,7 +26,7 @@ import { exports } from "./issues/export.js";
 import { features } from "./issues/guide.js";
 import { issues } from "./issues/handlers.js";
 import { IssueChanged } from "./issues/Issues.js";
-import { cors, requestPolicy } from "./request-policy.js";
+import { adminPolicy, cors, requestPolicy } from "./request-policy.js";
 import { Rpc } from "./Rpc.js";
 import { status } from "./workspaces/handlers.js";
 import { GetStatus } from "./workspaces/Workspaces.js";
@@ -82,24 +82,23 @@ const documentation = Layer.mergeAll(
 const health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"));
 
 export const publicRoutes = Layer.mergeAll(
-  api,
-  mcp,
-  download,
-  documentation,
+  Layer.mergeAll(api, mcp, download, documentation).pipe(
+    Layer.provide(Webhook.layer()),
+    Layer.provide(assistantTools),
+    Layer.provide([authenticate, quota]),
+    Layer.provide(readWorkspaceHeader.layer),
+    Layer.provide(requestPolicy)
+  ),
   health
-).pipe(
-  Layer.provide(Webhook.layer()),
-  Layer.provide(assistantTools),
-  Layer.provide([authenticate, quota]),
-  Layer.provide(readWorkspaceHeader.layer),
-  Layer.provide(cors),
-  Layer.provide(requestPolicy)
-);
+).pipe(Layer.provide(cors));
 
 export const adminRoutes = Layer.mergeAll(
-  ActionHttp.layer(AdminHttp, [status, admin]),
+  ActionHttp.layer(AdminHttp, [status, admin]).pipe(
+    Layer.provide(authenticateOperator),
+    Layer.provide(adminPolicy)
+  ),
   health
-).pipe(Layer.provide(authenticateOperator), Layer.provide(requestPolicy));
+);
 
 export const builders = Action.layer([
   status,

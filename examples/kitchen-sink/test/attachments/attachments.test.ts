@@ -179,7 +179,7 @@ describe("attachments, over HTTP and MCP", () => {
           signedOut.headers["cache-control"],
         ]).toStrictEqual([401, "no-store"]);
         expect(signedOut.headers["www-authenticate"]).toBe(
-          'Bearer scope="issues:read", resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp"'
+          'Bearer scope="issues:read", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp"'
         );
         expect(withoutScope.status).toBe(403);
         expect(yield* withoutScope.json).toMatchObject({

@@ -12,8 +12,11 @@ import { AdminHttp } from "../../src/Api.js";
 import { memory } from "../../src/memory.js";
 import { adminRoutes } from "../../src/routes.js";
 import { WorkspaceRegistry } from "../../src/workspaces/registry.js";
+import { reachedAtLocalhost } from "../support/services.js";
 
-const served = Testing.layer(adminRoutes).pipe(Layer.provide(memory));
+const served = Testing.layer(adminRoutes).pipe(
+  Layer.provide([memory, reachedAtLocalhost])
+);
 
 const key = (operatorKey: string) => ({
   transformClient: HttpClient.mapRequest(
