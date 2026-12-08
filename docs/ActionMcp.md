@@ -148,7 +148,7 @@ Webhook delivery, `events/subscribe` and `events/unsubscribe`, is `Webhook.layer
 
 ## Allow browser clients
 
-A browser MCP client sends its page's `Origin`. List the origins it may come from as `allowedOrigins`, and add CORS where one is configured: [mcp-tools/src/routes.ts](../examples/mcp-tools/src/routes.ts), and [kitchen-sink/src/request-policy.ts](../examples/kitchen-sink/src/request-policy.ts) with authentication.
+A browser MCP client sends its page's `Origin`. List the origins it may come from as `allowedOrigins`, and add CORS where one is configured, allowing `ActionMcp.allowedHeaders` and exposing `ActionMcp.exposedHeaders`: [mcp-tools/src/routes.ts](../examples/mcp-tools/src/routes.ts), and [kitchen-sink/src/request-policy.ts](../examples/kitchen-sink/src/request-policy.ts) with authentication.
 
 - Authentication runs before the Origin check, so a request from an unlisted origin that must authenticate, or sends a token, gets 401 without a valid one, not 403.
 - `allowedOrigins` checks no `Host`, and a request sending no `Origin` passes. A `Host` allowlist, or an Origin check that must run first, is a request policy: [Authentication-advanced.md](Authentication-advanced.md#run-a-request-policy-before-authentication).

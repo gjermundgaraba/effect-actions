@@ -343,7 +343,7 @@ describe("discovery across origins", () => {
   const browserExampleCors = HttpRouter.cors({
     allowedOrigins: [origin],
     allowedMethods: ["POST"],
-    allowedHeaders: ["Content-Type", "Authorization", "MCP-Protocol-Version"],
+    allowedHeaders: ActionMcp.allowedHeaders,
   });
 
   const mcpVersionPreflightFrom = (from: string) =>

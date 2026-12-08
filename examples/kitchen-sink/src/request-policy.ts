@@ -1,3 +1,4 @@
+import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -43,20 +44,8 @@ export const cors = Layer.unwrap(
     HttpRouter.cors({
       allowedOrigins: origins,
       allowedMethods: ["POST", "DELETE"],
-      allowedHeaders: [
-        "Content-Type",
-        "Authorization",
-        "X-Workspace",
-        "MCP-Protocol-Version",
-        "MCP-Method",
-        "MCP-Name",
-        "Mcp-Session-Id",
-      ],
-      exposedHeaders: [
-        "WWW-Authenticate",
-        "MCP-Protocol-Version",
-        "Mcp-Session-Id",
-      ],
+      allowedHeaders: [...ActionMcp.allowedHeaders, "X-Workspace"],
+      exposedHeaders: ActionMcp.exposedHeaders,
     })
   )
 );
