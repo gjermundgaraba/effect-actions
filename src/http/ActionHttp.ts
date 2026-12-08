@@ -393,14 +393,11 @@ const endpointOf = (
     error: errors.map(declared),
   });
 
-const answerOf = (action: Action.Any, dispatched: Dispatched) =>
-  Dispatched.$match(dispatched, {
-    Value: ({ run }) =>
-      action.progress === undefined
-        ? run
-        : answeringWithProgress(action.success, run),
-    Elements: ({ element, run }) => answeringElements(element, run),
-  });
+const answerOf = Dispatched.$match({
+  Value: ({ run }) => run,
+  Progressed: ({ success, run }) => answeringWithProgress(success, run),
+  Elements: ({ element, run }) => answeringElements(element, run),
+});
 
 type Route = HttpApiEndpoint.HttpApiEndpoint<
   string,
@@ -716,8 +713,8 @@ export function layer(
 
       const byName = {
         ...Object.fromEntries(
-          bound.map(([action, run]) => {
-            const answer = answerOf(action, run);
+          bound.map(([action, dispatched]) => {
+            const answer = answerOf(dispatched);
 
             return [
               action.name,
