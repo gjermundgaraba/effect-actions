@@ -12,7 +12,7 @@ The ticket's agent starts the spec reviewer as `ticket-spec` says. Its brief hol
 - the requester's words, quoted, as the ticket brief gave them;
 - the neighbouring tickets.
 
-The deslop review brief is in `landing-a-change`.
+The briefs for reviews of a built branch are in `landing-a-change`.
 
 ## When to report
 

@@ -6,7 +6,7 @@ You were started to review a spec, a change or the whole repository, and to repo
 
 - **Read only.** Don't edit the spec, the code, the issue or the PR.
 - **Do the review yourself** and start no other agents.
-- **Load the skill your brief names** before you start: `spec-review` for a spec, `deslop` and `architecture` for a change or the repository.
+- **Load the skills your brief names** before you start.
 - **Resolve the scope exactly.** For a branch, review its diff from the merge base with the latest origin main, and say which base you used.
 
 ## What you report

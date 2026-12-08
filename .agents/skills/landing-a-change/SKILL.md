@@ -1,6 +1,6 @@
 ---
 name: landing-a-change
-description: "The order a change follows from finished code to a merged pull request: a no-comments pass, verify, push, a deslop review, the PR, a person's review, the bot review loop and merging once it is fully ready. Load it once a change is built, when told to ship, and for \"Ready to merge\" when a PR you own gets new comments."
+description: "The order a change follows from finished code to a merged pull request: a no-comments pass, verify, push, the review subagents, the PR, a person's review, the bot review loop and merging once it is fully ready. Load it once a change is built, when told to ship, and for \"Ready to merge\" when a PR you own gets new comments."
 ---
 
 # Landing a change
@@ -16,7 +16,11 @@ Load the `review-findings` skill with this one.
 
    > Use the deslop and architecture skills to review SCOPE/DIFF for correctness and worthwhile simplifications in code and architecture. The change exists to reach this outcome: OUTCOME. Judge the branch against that outcome, not against its own mechanism, and question every part of it: could less reach the outcome, by dropping pieces, or with no code at all, such as a setting in config, the tracker or a platform? Identify concrete opportunities to improve maintainability, reduce hand-rolled solutions, cut special handling for unlikely corner cases, and remove product or code constraints that are unnecessarily restrictive (including agent behavior better left to prompts or skills). Do not assume all requirements and special cases need to be maintained, especially if removing them opens up opportunities. Do not edit files.
 
-5. Handle its findings with the `review-findings` skill, and push again.
+   Unless the change is small as `ticket-spec` says, start a second subagent in the same turn, so both run at once, with this prompt, filled the same way and followed by the spec's link when there is one and the requester's words, quoted:
+
+   > Use the long-term-review and architecture skills to review SCOPE/DIFF. The change exists to reach this outcome: OUTCOME. Do not edit files.
+
+5. Handle their findings with the `review-findings` skill, and push again.
 6. Open the PR as "The pull request" says, set the issue In Review as `issue-tracking` says, and ask for a person's review of the PR as the `asking-the-owner` skill's "Reviews by a person" says. An approval on the PR counts as their yes. Wait for the PR's checks, comments and that review, with whatever your host offers to wake you on them.
 
 When a PR was opened without steps 1 to 5, run them now. New comments on a PR don't restart them: handle those as "Ready to merge" says.
