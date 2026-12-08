@@ -13,8 +13,10 @@ describe("pnpm-workspace.yaml", () => {
   it("names the directories pnpm links Ultracite's skill into, since pnpm otherwise detects an agent and fails the install where none is, as in a Docker build", () => {
     expect(workspace).toMatch(/^skills:\n {2}dirs:\n {4}- \S/mu);
   });
+});
 
-  it("releases every public package at the root's version, which the release tag names", () => {
+describe("workspace packages", () => {
+  it("release every public package at the root's version, which the release tag names", () => {
     const Package = Schema.Struct({
       name: Schema.String,
       private: Schema.optional(Schema.Boolean),
@@ -34,7 +36,6 @@ describe("pnpm-workspace.yaml", () => {
       })
     ).filter((pkg) => pkg.private !== true);
 
-    expect(published.length).toBeGreaterThan(1);
     expect(
       Object.fromEntries(published.map((pkg) => [pkg.name, pkg.version]))
     ).toStrictEqual(

@@ -20,7 +20,7 @@ jobs:
       - run: vp install --frozen-lockfile
       - name: Check that the tag names the root version
         if: startsWith(github.ref, 'refs/tags/v')
-        run: test "$(jq -r .version package.json)" = "${GITHUB_REF_NAME#v}" || { echo "package.json is not at ${GITHUB_REF_NAME#v}"; exit 1; }
+        run: test "$(jq -r .version package.json)" = "${GITHUB_REF_NAME#v}"
       - if: startsWith(github.ref, 'refs/tags/v')
         run: vp pm publish -r --no-git-checks
       - name: Pack without publishing (dispatch dry run)
