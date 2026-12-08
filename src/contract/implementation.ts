@@ -58,6 +58,10 @@ export type ErasedStreamHandler<R> = (
 
 export type Dispatched = Data.TaggedEnum<{
   readonly Value: { readonly run: ErasedHandler<unknown> };
+  readonly Progressed: {
+    readonly success: Codec;
+    readonly run: ErasedHandler<unknown>;
+  };
   readonly Elements: {
     readonly element: Codec;
     readonly run: ErasedStreamHandler<unknown>;
@@ -69,6 +73,7 @@ export const Dispatched = Data.taggedEnum<Dispatched>();
 export const wholeOf: (dispatched: Dispatched) => ErasedHandler<unknown> =
   Dispatched.$match({
     Value: ({ run }) => run,
+    Progressed: ({ run }) => run,
     Elements:
       ({ run }): ErasedHandler<unknown> =>
       (input, reporting) =>
@@ -276,40 +281,42 @@ const dispatch = (
 
   const recorded = keeping === undefined ? value : keeping(value);
 
-  return Dispatched.Value({
-    run: (input, sink) =>
-      Effect.suspend(() => {
-        let answer: Cause.Cause<ErasedValue> | undefined;
+  const run: ErasedHandler<unknown> = (input, sink) =>
+    Effect.suspend(() => {
+      let answer: Cause.Cause<ErasedValue> | undefined;
 
-        return Effect.scoped(
-          admitted.pipe(
-            Effect.andThen(
-              Effect.suspend(() =>
-                reportedTo(action.progress, sink, (reporting) =>
-                  recorded(input, reporting)
-                )
+      return Effect.scoped(
+        admitted.pipe(
+          Effect.andThen(
+            Effect.suspend(() =>
+              reportedTo(action.progress, sink, (reporting) =>
+                recorded(input, reporting)
               )
-            ),
-            Effect.provideService(CallerKeyed, keyed),
-            Effect.catchCause(declaredOrDefect)
-          )
-        ).pipe(
-          Effect.annotateLogs(actionAttributes),
-          Effect.catchCauseIf(failsOnly, (cause) =>
-            Effect.andThen(
-              noteAnswer(cause),
-              Effect.sync(() => {
-                answer = cause;
-              })
             )
           ),
-          Effect.withSpan(action.name, span, trace),
-          Effect.tap(() =>
-            answer === undefined ? Effect.void : Effect.failCause(answer)
+          Effect.provideService(CallerKeyed, keyed),
+          Effect.catchCause(declaredOrDefect)
+        )
+      ).pipe(
+        Effect.annotateLogs(actionAttributes),
+        Effect.catchCauseIf(failsOnly, (cause) =>
+          Effect.andThen(
+            noteAnswer(cause),
+            Effect.sync(() => {
+              answer = cause;
+            })
           )
-        );
-      }),
-  });
+        ),
+        Effect.withSpan(action.name, span, trace),
+        Effect.tap(() =>
+          answer === undefined ? Effect.void : Effect.failCause(answer)
+        )
+      );
+    });
+
+  return action.progress === undefined
+    ? Dispatched.Value({ run })
+    : Dispatched.Progressed({ success: action.success, run });
 };
 
 /**

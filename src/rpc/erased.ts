@@ -934,17 +934,15 @@ export const handlersOf = Effect.fnUntraced(function* (
     const streaming = (sending: Sending) =>
       streamingHandlerOf(action, sending, steps, error);
 
-    return Dispatched.$match(dispatched, {
-      Value: ({ run: unchecked }) => {
-        const run: ErasedHandler<unknown> = (input, reporting) =>
-          Effect.andThen(check(action, input), () =>
-            unchecked(input, reporting)
-          );
+    const checking =
+      (unchecked: ErasedHandler<unknown>): ErasedHandler<unknown> =>
+      (input, reporting) =>
+        Effect.andThen(check(action, input), () => unchecked(input, reporting));
 
-        return action.progress === undefined
-          ? handlerOf(action, run, steps, error)
-          : streaming(sendingAnswer(action.success, run));
-      },
+    return Dispatched.$match(dispatched, {
+      Value: ({ run }) => handlerOf(action, checking(run), steps, error),
+      Progressed: ({ success, run }) =>
+        streaming(sendingAnswer(success, checking(run))),
       Elements: ({ element, run }) =>
         streaming(
           sendingElements(element, (input, reporting) =>

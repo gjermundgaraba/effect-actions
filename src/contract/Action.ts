@@ -47,6 +47,7 @@ import type {
   BuildServices,
   BuildError,
   ErasedValue,
+  ErasedHandler,
   Handlers as ErasedHandlers,
   Member,
   RequestOf,
@@ -890,16 +891,19 @@ const methodOf = (
   const declared = (cause: Cause.Cause<ErasedValue>) =>
     Effect.flatMap(mapFailuresInPlace(cause, failure), Effect.failCause);
 
-  return Dispatched.$match(dispatched, {
-    Value: ({ run }) => {
-      const success = received(action.success);
+  const answering = ({ run }: { readonly run: ErasedHandler<unknown> }) => {
+    const success = received(action.success);
 
-      return checked(action, receivedInput, (input, onProgress) =>
-        Effect.catchCause(run(input, progressSink(onProgress)), declared).pipe(
-          Effect.flatMap((value) => Effect.orDie(success(value)))
-        )
-      );
-    },
+    return checked(action, receivedInput, (input, onProgress) =>
+      Effect.catchCause(run(input, progressSink(onProgress)), declared).pipe(
+        Effect.flatMap((value) => Effect.orDie(success(value)))
+      )
+    );
+  };
+
+  return Dispatched.$match(dispatched, {
+    Value: answering,
+    Progressed: answering,
     Elements: ({ element, run }) => {
       const success = received(element);
 

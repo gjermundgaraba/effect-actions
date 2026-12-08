@@ -200,19 +200,14 @@ const runWithBuildOfItsOwn = (
   const thisActionOnly = Implementation.share([action], app);
   const sink = progressSink(onProgress);
 
-  const answers = Effect.map(
-    acquire([thisActionOnly], undefined),
-    (bound): Stream.Stream<ErasedValue, unknown, unknown> => {
-      const [, dispatched] =
-        bound.find(([candidate]) => candidate === action) ?? [];
-
-      return dispatched === undefined
-        ? Stream.die(new Error(`No handler for ${action.name}`))
-        : Dispatched.$match(dispatched, {
-            Value: ({ run }) => Stream.fromEffect(run(input, sink)),
-            Elements: ({ run }) => run(input, sink),
-          });
-    }
+  const answers = Effect.map(acquire([thisActionOnly], undefined), (bound) =>
+    Stream.flatMap(
+      Stream.fromIterable(bound),
+      ([, dispatched]): Stream.Stream<ErasedValue, unknown, unknown> =>
+        Dispatched.$is("Elements")(dispatched)
+          ? dispatched.run(input, sink)
+          : Stream.fromEffect(dispatched.run(input, sink))
+    )
   );
 
   return Stream.unwrap(answers).pipe(
