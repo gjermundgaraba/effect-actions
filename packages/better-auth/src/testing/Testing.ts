@@ -1,11 +1,9 @@
+import type { AuthContext } from "@better-auth/core";
+import { testUtils } from "better-auth/plugins";
 import type { TestCookie, TestHelpers } from "better-auth/plugins";
 import { Effect } from "effect";
 
 import type { Instance, ServiceClass } from "../better-auth/BetterAuth.js";
-
-type TestedInstance = Instance & {
-  readonly $context: Promise<{ readonly test: TestHelpers }>;
-};
 
 /** A user `signedIn` made, and the credentials their session travels as. */
 export interface SignedIn {
@@ -20,28 +18,25 @@ export interface SignedIn {
 }
 
 /**
- * Saves a user with `email` and any other `fields`, and opens a session for them through Better
- * Auth's `testUtils()` plugin, which the service's instance must run, checked by type: give a
- * client its `headers`, or its `token` as a Bearer token, in `transformClient`.
+ * Saves a user with `email` and any other `fields` in the service's instance's database, and opens
+ * a session for them with Better Auth's `testUtils()` helpers, which the instance need not run:
+ * give a client its `headers`, or its `token` as a Bearer token, in `transformClient`.
  *
  * **Gotchas**
  *
  * - Better Auth reads the wall clock, not Effect's `TestClock`: moving the `TestClock` past a session's expiry leaves it valid.
- * - `testUtils()` writes to the instance's own database: build the instance a test uses with it, never the one a deployment serves.
  */
-export const signedIn = <
-  Self,
-  Id extends string,
-  A extends TestedInstance,
-  E,
-  R,
->(
+export const signedIn = <Self, Id extends string, A extends Instance, E, R>(
   service: ServiceClass<Self, Id, A, E, R>,
   fields: { readonly email: string } & Parameters<TestHelpers["createUser"]>[0]
 ): Effect.Effect<SignedIn, never, Self> =>
   service.use(({ instance }) =>
     Effect.promise(async () => {
-      const { test } = await instance.$context;
+      const { test } = testUtils().init(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        (await instance.$context) as AuthContext
+      ).context;
+
       const user = await test.saveUser(test.createUser(fields));
 
       const { headers, cookies, token } = await test.login({

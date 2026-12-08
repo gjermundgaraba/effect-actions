@@ -8,8 +8,7 @@ import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
-import { bearer, organization, testUtils } from "better-auth/plugins";
-import type { TestHelpers } from "better-auth/plugins";
+import { bearer, organization } from "better-auth/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
@@ -57,8 +56,7 @@ const memoryDatabase = () => {
   );
 };
 
-const memory = () =>
-  betterAuth({ ...shared, database: memoryDatabase(), plugins: [testUtils()] });
+const memory = () => betterAuth({ ...shared, database: memoryDatabase() });
 
 const plugged = () =>
   betterAuth({
@@ -68,7 +66,6 @@ const plugged = () =>
       organization(),
       apiKey({ enableSessionForAPIKeys: true }),
       bearer(),
-      testUtils(),
     ],
   });
 
@@ -78,7 +75,6 @@ export interface Signed {
 
 export type Tested = BetterAuth.Instance & {
   readonly $Infer: { readonly Session: Signed };
-  readonly $context: Promise<{ readonly test: TestHelpers }>;
 };
 
 const memoryBreaking: Effect.Effect<void, never, Scope.Scope> =
@@ -155,7 +151,7 @@ const onSql = <E>(
   const { Auth, Http, routes } = app(
     name,
     Effect.map(BetterAuth.database, (database) =>
-      betterAuth({ ...shared, database, plugins: [testUtils()] })
+      betterAuth({ ...shared, database })
     )
   );
 
