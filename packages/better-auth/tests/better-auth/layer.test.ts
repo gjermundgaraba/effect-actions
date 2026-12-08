@@ -5,7 +5,7 @@ import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
-import { Cause, Effect, Exit, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import type { Scope } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
@@ -16,6 +16,7 @@ import {
   pluggedApp,
   pluggedInstance,
   postgresApp,
+  secureApp,
   sqliteApp,
   WhoAmI,
 } from "../support/app.js";
@@ -252,29 +253,20 @@ describe("BetterAuth.layer over BetterAuth.database on Postgres", () => {
 
 describe("BetterAuth.layer's cookie name", () => {
   it.effect(
-    "refuses to build for a descriptor whose cookie Better Auth never sets, which would refuse every browser",
+    "reads the descriptor's cookie under the instance's __Secure- name",
     () =>
       Effect.gen(function* () {
-        const { Auth } = memoryApp;
-
-        const Login = Authentication.make("test.Stale", CurrentUser, {
-          security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-          principal: (user) => user.id,
+        const ada = yield* Testing.signedIn(secureApp.Auth, {
+          email: "ada@example.com",
         });
 
-        const exit = yield* Layer.build(
-          BetterAuth.layer(Login, Auth, ({ user }) =>
-            Effect.succeed({ id: user.id, email: user.email })
-          ).pipe(Layer.provide(Auth.layer))
-        ).pipe(Effect.scoped, Effect.exit);
+        expect(ada.cookies[0]?.name).toBe("__Secure-better-auth.session_token");
 
-        expect(
-          Cause.squash(Exit.isFailure(exit) ? exit.cause : Cause.empty)
-        ).toStrictEqual(
-          new Error(
-            'Authentication "test.Stale" reads the cookie session, but Better Auth names its session cookie better-auth.session_token: key the server\'s cookie scheme with BetterAuth.sessionCookie(auth)'
-          )
+        const answer = yield* sent(
+          HttpClientRequest.setHeaders(whoAmI, ada.headers)
         );
-      })
+
+        expect(answer.status).toBe(200);
+      }).pipe(Effect.provide(secureApp.served))
   );
 });

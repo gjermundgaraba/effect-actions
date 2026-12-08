@@ -4,7 +4,6 @@ import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import type { BetterAuthOptions, JWTPayload } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
-import { getCookies } from "better-auth/cookies";
 import { getMigrations } from "better-auth/db/migration";
 import {
   Cause,
@@ -44,6 +43,9 @@ export interface Instance {
   readonly $context: Promise<{
     readonly baseURL: string;
     readonly adapter: unknown;
+    readonly authCookies: {
+      readonly sessionToken: { readonly name: string };
+    };
   }>;
   readonly $Infer: { readonly Session: unknown };
 }
@@ -162,17 +164,9 @@ export interface Auth<A extends Instance> {
    * `returnHeaders: true` the headers Better Auth answers with, such as a renewed cookie.
    */
   readonly api: Api<A>;
-  /** The session cookie's name in this deployment, as Better Auth sets it. */
+  /** The session cookie's name in this deployment, as Better Auth resolves it, `__Secure-` first over HTTPS. */
   readonly cookie: string;
 }
-
-/**
- * The name the instance `auth` gives its session cookie: `better-auth.session_token`, after
- * `advanced.cookiePrefix` or `advanced.cookies.session_token.name`, with `__Secure-` first over
- * HTTPS. A server keys the cookie scheme of the descriptor it serves with it.
- */
-export const sessionCookie = (auth: Pick<Instance, "options">): string =>
-  getCookies(auth.options).sessionToken.name;
 
 type Endpoint = (context?: unknown) => Promise<unknown>;
 
@@ -185,7 +179,7 @@ const make = <A extends Instance>(instance: A) =>
           await getCurrentDBAdapterAsyncLocalStorage(),
         ] as const
     ),
-    ([{ adapter }, storage]): Auth<A> => ({
+    ([{ adapter, authCookies }, storage]): Auth<A> => ({
       instance,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       api: Object.fromEntries(
@@ -221,7 +215,7 @@ const make = <A extends Instance>(instance: A) =>
           },
         ])
       ) as Api<A>,
-      cookie: sessionCookie(instance),
+      cookie: authCookies.sessionToken.name,
     })
   );
 
@@ -511,10 +505,13 @@ type Published<
   S extends Authentication.Any["security"],
   E extends Action.Errors,
   P extends Authentication.LayerOptions<unknown, unknown>["protectedResource"],
-> = NonNullable<
-  Parameters<
-    typeof Authentication.layer<Name, I, Id, S, E, never, never, never, P>
-  >[2]
+> = Omit<
+  NonNullable<
+    Parameters<
+      typeof Authentication.layer<Name, I, Id, S, E, never, never, never, P>
+    >[2]
+  >,
+  "cookie"
 >;
 
 type GetSession = (context: {
@@ -594,23 +591,18 @@ const withChosenAlone = (
   });
 };
 
-const cookiesOf = (security: Authentication.Any["security"]) =>
-  Object.values(isScheme(security) ? { security } : security).flatMap(
-    (scheme) =>
-      scheme._tag === "ApiKey" && scheme.in === "cookie" ? [scheme.key] : []
-  );
-
 /**
  * The provider of `descriptor`, from Better Auth: each request's headers go to the `service`'s
  * instance, whose plugins decide which credential, a cookie, a `bearer()` token or an API key in
  * the header its API key plugin reads, `x-api-key` by default, resolves the session, and
  * `identity` turns that session into the caller, or refuses it. The cookies Better Auth answers
  * with, such as a renewed session's, reach the response. A lookup failing for any reason but the
- * credential, such as the database, is `Action.Unavailable`, a 503.
+ * credential, such as the database, is `Action.Unavailable`, a 503. The descriptor's cookie
+ * scheme is read under the name the instance gives its session cookie, `__Secure-` first over
+ * HTTPS, so one descriptor serves the server and its clients.
  *
  * **Gotchas**
  *
- * - A cookie scheme of the descriptor named otherwise than the instance's session cookie dies at build, its message naming `sessionCookie`: key the server's cookie scheme with `BetterAuth.sessionCookie(auth)`.
  * - Better Auth sees the request without the credentials the descriptor did not choose, the chosen being the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  */
@@ -643,22 +635,21 @@ export const layer = <
 ) => {
   const lookup = options?.lookup ?? defaultLookup;
 
-  return Authentication.layer(
+  return Authentication.layer<
+    Name,
+    I,
+    Id,
+    S,
+    E,
+    R | HttpServerRequest.HttpServerRequest,
+    never,
+    Self,
+    P,
+    Effect.Effect<string, never, Self>
+  >(
     descriptor,
     Effect.gen(function* () {
-      const { instance, cookie } = yield* service;
-
-      const strange = cookiesOf(descriptor.security).filter(
-        (name) => name !== cookie
-      );
-
-      if (strange.length > 0) {
-        return yield* Effect.die(
-          new Error(
-            `Authentication "${descriptor.name}" reads the cookie ${strange.join(", ")}, but Better Auth names its session cookie ${cookie}: key the server's cookie scheme with BetterAuth.sessionCookie(auth)`
-          )
-        );
-      }
+      const { instance } = yield* service;
 
       return (presented: unknown) =>
         Effect.gen(function* () {
@@ -689,6 +680,23 @@ export const layer = <
           return yield* identity(found.response);
         });
     }),
-    options
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    {
+      ...options,
+      cookie: Effect.map(service, ({ cookie }) => cookie),
+    } as Parameters<
+      typeof Authentication.layer<
+        Name,
+        I,
+        Id,
+        S,
+        E,
+        never,
+        never,
+        never,
+        P,
+        Effect.Effect<string, never, Self>
+      >
+    >[2]
   );
 };
