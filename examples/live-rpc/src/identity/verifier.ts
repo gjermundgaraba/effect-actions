@@ -8,11 +8,7 @@ import { demoMembers } from "./members.js";
 const isToken = (token: string): token is keyof typeof demoMembers =>
   Object.hasOwn(demoMembers, token);
 
-const demoVerify = ({
-  credential: token,
-}: {
-  readonly credential: Redacted.Redacted;
-}) => {
+const demoVerify = (token: Redacted.Redacted) => {
   const name = Redacted.value(token);
 
   return isToken(name)
@@ -22,4 +18,6 @@ const demoVerify = ({
       );
 };
 
-export const authenticate = Authentication.layer(Login, demoVerify);
+export const authenticate = Authentication.layer(Login, ({ credential }) =>
+  demoVerify(credential)
+);

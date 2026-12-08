@@ -672,7 +672,7 @@ export const layer = <
     Effect.gen(function* () {
       const { instance } = yield* service;
 
-      return ({ scheme }: { readonly scheme: string }) =>
+      return ({ scheme }: { readonly scheme: keyof S & string }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -680,11 +680,7 @@ export const layer = <
             Effect.mapError(() => new Action.Unauthenticated())
           );
 
-          const chosen = descriptor.security[scheme];
-
-          if (chosen === undefined) {
-            return yield* new Action.Unauthenticated();
-          }
+          const chosen: S[keyof S & string] = descriptor.security[scheme];
 
           const found = yield* called(
             instance,

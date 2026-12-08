@@ -629,7 +629,7 @@ const readFrom =
 /**
  * The provider of `authentication`: `verify`, or an Effect building it once per layer graph, run on
  * each remote request a protected action receives, and on every request presenting a credential
- * to an MCP endpoint that serves one, with the credential the descriptor's scheme decodes. A
+ * to an MCP endpoint that serves one, with the scheme the request chose and its credential. A
  * Bearer scheme may publish the OAuth protected resource `protectedResource`, on the
  * `HttpRouter` it then requires.
  *
@@ -828,7 +828,7 @@ export type Protection<I, Name extends string> = HttpRouter.Middleware<{
 
 /**
  * Native router middleware authenticating a route of the host's own, such as an export, a page
- * frame or a WebSocket upgrade, as its actions' routes are: the credential its scheme decodes,
+ * frame or a WebSocket upgrade, as its actions' routes are: the credential the chosen scheme decodes,
  * verified by `authentication`'s provider, which its layer requires, and the identity provided
  * to the route. A missing or invalid credential, and a refusal the route fails with, such as a
  * scope check's `Forbidden`, are answered as on an action route: status, JSON and challenge,
