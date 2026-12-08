@@ -175,7 +175,7 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 
 ## Which credential wins
 
-effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request without the credentials the descriptor did not choose, its other cookies and headers kept: a descriptor of Bearer alone never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
+effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request with only the header carrying the credential the descriptor chose, a cookie scheme's being the whole `cookie` header, so Better Auth's other cookies such as `dont_remember` still reach it: a descriptor of Bearer alone never signs a browser's cookie or an API key in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
 
 A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRpc` no renewed cookie reaches the client.
 

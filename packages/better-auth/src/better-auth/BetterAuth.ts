@@ -460,7 +460,7 @@ export interface LayerOptions<A extends Instance, L> {
    *
    * **Gotchas**
    *
-   * - Its `request` carries no body, and no credential header the descriptor didn't choose: the body stays the action's to read.
+   * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth.
    */
   readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
 }
@@ -475,8 +475,7 @@ export interface AccessTokenOptions {
  * A `lookup` for OAuth access tokens the instance issued for `resource`, through `jwt()` with
  * `@better-auth/oauth-provider` or `@better-auth/mcp`, in place of a session: `identity` takes the
  * token's claims, `sub` its user. Better Auth's resource client verifies the token, with the
- * issuer and keys it reads from the instance, its type `at+jwt` and its audience `resource`; a
- * DPoP-bound token needs its proof.
+ * issuer and keys it reads from the instance, its type `at+jwt` and its audience `resource`.
  *
  * **Gotchas**
  *
@@ -559,34 +558,21 @@ const withChosenAlone = (
   presented: unknown,
   request: Request
 ) => {
-  const schemes: ReadonlyArray<
-    readonly [string, HttpApiSecurity.HttpApiSecurity]
-  > = isScheme(security) ? [["", security]] : Object.entries(security);
-
   const chosen = isScheme(security)
     ? security
-    : schemes.find(
+    : Object.entries(security).find(
         ([name]) =>
           Predicate.hasProperty(presented, "scheme") &&
           presented.scheme === name
       )?.[1];
 
-  const kept = chosen === undefined ? undefined : carrierOf(chosen);
-  const headers = new Headers(request.headers);
-
-  for (const carrier of [
-    "cookie",
-    "authorization",
-    ...schemes.map(([, scheme]) => carrierOf(scheme)),
-  ]) {
-    if (carrier !== kept) {
-      headers.delete(carrier);
-    }
-  }
+  const carrier = chosen === undefined ? undefined : carrierOf(chosen);
+  const value = carrier === undefined ? null : request.headers.get(carrier);
 
   return new Request(request.url, {
     method: request.method,
-    headers,
+    headers:
+      carrier === undefined || value === null ? {} : { [carrier]: value },
     signal: request.signal,
   });
 };
@@ -603,7 +589,7 @@ const withChosenAlone = (
  *
  * **Gotchas**
  *
- * - Better Auth sees the request without the credentials the descriptor did not choose, the chosen being the first of its schemes the request presents: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
+ * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - Over `ActionRpc` no cookie Better Auth renews reaches the client, as `Authentication.Verify` says: the session slides through `ActionHttp`, `ActionMcp` and `protect` alone.
  */
 export const layer = <
