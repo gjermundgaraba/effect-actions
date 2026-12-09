@@ -4,7 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
@@ -80,7 +80,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const { api } = yield* Schemed;
 
-      expect(yield* Schemed.pending).toBe("");
+      expect(yield* Schemed.pending).toStrictEqual(Option.none());
 
       const exit = yield* sql
         .withTransaction(
@@ -175,12 +175,14 @@ describe("Service.migrate", () => {
       Effect.gen(function* () {
         const before = yield* Auth.pending.pipe(Effect.provide(Auth.layer));
 
-        expect(before).toContain('create table "session"');
+        expect(Option.getOrThrow(before)).toContain('create table "session"');
         expect((yield* tables).map(({ name }) => name)).toStrictEqual([]);
 
         yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
 
-        expect(yield* Auth.pending.pipe(Effect.provide(Auth.layer))).toBe("");
+        expect(
+          yield* Auth.pending.pipe(Effect.provide(Auth.layer))
+        ).toStrictEqual(Option.none());
 
         expect((yield* tables).map(({ name }) => name)).toStrictEqual([
           "account",
@@ -226,7 +228,9 @@ describe("Service.migrate", () => {
 
       yield* sql`DROP INDEX ${sql(index?.name ?? "")}`;
 
-      expect(yield* Indexed.pending).toContain(`create index "${index?.name}"`);
+      expect(Option.getOrThrow(yield* Indexed.pending)).toContain(
+        `create index "${index?.name}"`
+      );
     }).pipe(
       Effect.provide(
         Indexed.layer.pipe(
