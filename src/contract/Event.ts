@@ -28,8 +28,6 @@ export { Events, layerMemory } from "./hub.js";
 
 export type { KeyOptions } from "./hub.js";
 
-export type { Listed } from "./log.js";
-
 export type { AnyEventImplementation as AnyImplementation } from "./feed.js";
 
 const TypeId = "~@gjermundgaraba/effect-actions/Event";
@@ -124,12 +122,6 @@ export function make(name: string, options: Options): Any {
   const { caller } = options;
 
   assertCaller(caller);
-
-  if (options.payload === undefined) {
-    throw new Error(
-      `Missing payload: event "${name}" (declare what each occurrence carries)`
-    );
-  }
 
   return {
     [TypeId]: TypeId,

@@ -4,6 +4,7 @@ import type { CliError } from "effect/cli";
 import type { HttpClient } from "effect/http";
 
 import * as Action from "../contract/Action.js";
+import type { CheckedMethod } from "../contract/call.js";
 import {
   projectedErrors,
   bindingErrors,
@@ -276,14 +277,8 @@ const overHttp = <A extends Action.Any>(
     action,
     (input, onProgress) =>
       Effect.flatMap(client ?? httpClient(binding), (methods) => {
-        const method = methods[action.name];
-
-        if (method === undefined) {
-          throw new Error(
-            `No client method for ${action.name} (give \`client\` a method for this action)`
-          );
-        }
-
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        const method = methods[action.name] as CheckedMethod<unknown>;
         const answer = method(input, { onProgress });
 
         return Stream.isStream(answer) ? Effect.succeed(answer) : answer;
@@ -449,6 +444,7 @@ const checkedCommandsOf = (
  * - Provide services with `Command.provide` on the command, built when an action runs: provided around `Command.run`, they are built before parsing, so `--help` and a mistyped flag open the database.
  * - Each run builds the action's implementation, its builder and an authorizer an Effect builds, and releases them after the call, even where the host already built them; implementations passed beside it are not built.
  * - A field named like a global flag (`help`, `version`, `log-level`) is no clash: its flag shadows the global one on this command.
+ * - `--help` adds to a flag's description what the field's kind implies: `Repeat for each value.` on a repeated flag, `--no-<flag> sends false.` on an optional switch, `Left out, it sends false.` on a required one, and `A JSON array.` or `A JSON object.` on a value that is one, an array of objects naming its fields: `A JSON array of {id, approved?}.`
  */
 export const command = <
   const Apps extends ServedActions,

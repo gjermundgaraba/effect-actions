@@ -1,10 +1,11 @@
 import { expect, it } from "@effect/vitest";
+import * as Action from "@gjermundgaraba/effect-actions/Action";
+import * as ActionToolkit from "@gjermundgaraba/effect-actions/ActionToolkit";
 import { Arbitrary, Effect, Match, Ref, Schema, Stream } from "effect";
 import { Chat, LanguageModel } from "effect/ai";
 import type { Response } from "effect/ai";
 
-import * as Action from "../../src/contract/Action.js";
-import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
+import { openApprovals } from "../../src/assistant/approvals.js";
 
 const Erase = Action.make("erase", {
   description: "Erase",
@@ -174,9 +175,7 @@ it.effect.prop(
         );
       }
 
-      expect(
-        ActionToolkit.openApprovals(yield* Ref.get(chat.history))
-      ).toStrictEqual(
+      expect(openApprovals(yield* Ref.get(chat.history))).toStrictEqual(
         open().map(({ approvalId, toolCallId }) => ({
           approvalId,
           toolCallId,
@@ -291,7 +290,7 @@ it.effect(
         },
       ]);
 
-      const listed = ActionToolkit.openApprovals(yield* Ref.get(chat.history));
+      const listed = openApprovals(yield* Ref.get(chat.history));
 
       yield* chat
         .generateText({
@@ -316,8 +315,6 @@ it.effect(
         erased.map((id) => ({ id }))
       );
       expect(erased).toStrictEqual(["plain", "replaced", "second of two"]);
-      expect(
-        ActionToolkit.openApprovals(yield* Ref.get(chat.history))
-      ).toStrictEqual([]);
+      expect(openApprovals(yield* Ref.get(chat.history))).toStrictEqual([]);
     })
 );

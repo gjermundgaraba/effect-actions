@@ -519,7 +519,7 @@ export const notHeld = {
   },
 } as const;
 
-export const markingOthers = (
+const markingOthers = (
   actions: ReadonlyArray<Pick<Action.Any, "name">>,
   names: ReadonlySet<string>
 ) =>

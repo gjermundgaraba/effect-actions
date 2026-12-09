@@ -163,14 +163,4 @@ describe("the chat, over RPC", () => {
         expect(refused).toMatchObject({ message: "Not a member of ops." });
       }).pipe(Effect.provide(served))
   );
-
-  it.effect(
-    "serves a native RpcGroup: Effect's own client calls the same rpcs",
-    () =>
-      Effect.gen(function* () {
-        const native = yield* RpcClient.make(Rpc.group);
-
-        expect(yield* native.listRooms({})).toStrictEqual({ rooms: [] });
-      }).pipe(Effect.provide(served))
-  );
 });

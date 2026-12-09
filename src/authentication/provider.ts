@@ -40,7 +40,7 @@ export interface Scheme {
   readonly security: Security;
 }
 
-export const isScheme = (security: Schemes): security is Security =>
+const isScheme = (security: Schemes): security is Security =>
   Predicate.isTagged(security, "Http") ||
   Predicate.isTagged(security, "ApiKey") ||
   Predicate.isTagged(security, "Basic");

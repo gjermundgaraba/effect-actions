@@ -66,7 +66,7 @@ Effect.gen(function* () {
 ## Why
 
 - Input, success and errors are declared once. Routes, tools, CLI flags, clients and the OpenAPI document are derived from that declaration, so they cannot disagree.
-- A handler can fail only with the errors its action declares and three built-in ones (400, 401, 403), and every client decodes them as typed values.
+- A handler can fail only with the errors its action declares and four built-in ones (400, 401, 403, 503), and every client decodes them as typed values.
 - Every contract states who may call it: `caller: Action.Anyone`, or the identity service a caller must have. A surface authenticates a protected action's request before decoding its input, with the provider the application builds from its own token verifier.
 - Authorization is written once, on the implementation: `Action.implement(actions, handlers, { authorize })`, required for protected actions. Every surface runs it before each handler, and the rule reads the contract's `readOnly` instead of a hand-maintained list of mutation names.
 - Public and protected routes share one binding, one OpenAPI document and one client, and a handler's startup services are built once per [layer graph](docs/Action.md#share-one-build-across-servers), however many surfaces serve it.
@@ -124,7 +124,7 @@ The skill is generated from `docs/` on the main branch, which can be ahead of th
 
 ## Status
 
-The `effect` peer range is in [docs/setup.md](docs/setup.md#install). Actions are unary JSON over HTTP, MCP and Effect RPC, whose protocols speak JSON alone: no streaming or uploads. Token verification and the authorization rule belong to the application; the library supplies the authentication descriptor and provider, runs the rule, and answers the refusals. See [what the library leaves to you](docs/README.md#what-the-library-leaves-to-you).
+The `effect` peer range is in [docs/setup.md](docs/setup.md#install). Actions are JSON over HTTP, MCP and Effect RPC, whose protocols speak JSON alone: an action answers a value or, with `Action.Stream`, a stream of values ([Action-streams.md](docs/Action-streams.md)), and takes no uploads. Token verification and the authorization rule belong to the application; the library supplies the authentication descriptor and provider, runs the rule, and answers the refusals. See [what the library leaves to you](docs/README.md#what-the-library-leaves-to-you).
 
 ## Acknowledgements
 
@@ -136,6 +136,6 @@ Set up with [Vite+](https://viteplus.dev/guide/): `vp install`, then `vp run rea
 
 ## Releasing
 
-Bump the version in `package.json`, commit, tag `v<version>` and push the tag. `.github/workflows/npm.yml` then publishes that version, unless npm has it already, through npm trusted publishing.
+The release steps are in [AGENTS.md](https://github.com/gjermundgaraba/effect-actions/blob/main/AGENTS.md#release).
 
 `.github/workflows/effect-latest.yml` runs the full check weekly against the newest Effect 4.x, so a minor release that passes can be admitted to the `effect` peer range.

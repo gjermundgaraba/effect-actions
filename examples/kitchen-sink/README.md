@@ -260,7 +260,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `layer`, and the caller per turn | `src/agent.ts` |
 | `toolkit` and the model yielded in a builder | `src/assistant/handlers.ts` |
 | `layer` provided to the routes | `src/routes.ts` (`assistantTools`) |
-| An approval answered in a later request (`openApprovals`) | `src/assistant/handlers.ts` |
+| An approval answered in a later request | `src/assistant/approvals.ts`, `src/assistant/handlers.ts` |
 | `tools.handle`, a call made by hand | `test/issues/assistant.test.ts` |
 
 ### ActionCli
@@ -298,7 +298,7 @@ Left out because this application has no honest place for them:
 - A descriptor with `HttpApiSecurity.basic`, and an API key in the query.
 - `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.actions`. `mcp._meta`.
 - `ActionCli.command` and `remoteCommand`, one action as one command; `make`'s and `remote`'s `actions`. Both CLIs here are aggregates of every action, and the remote one reads its client from `Config`. `subcommands` and `toUserError`, a command written by hand: [notes-service](../notes-service/) has two.
-- `ActionRpc.layer`'s `actions`, `Rpc.group`, and `ActionRpc.client`'s options.
+- `ActionRpc.layer`'s `actions` and `ActionRpc.client`'s options.
 - A binding's other fields, `Http.actions`, `Http.error` and `Http.authentication`.
 - `ActionMcp`'s `path`, `description`, `websiteUrl`, `icons`, `extensions`, `allowSubscriptions` and `requestScoped` ([notes-service](../notes-service/) has it), and `McpCallError`; `fetchClient`'s `fetch`.
 - `needsApproval` as an Effect reading the caller: the rule here is a boolean of the action.

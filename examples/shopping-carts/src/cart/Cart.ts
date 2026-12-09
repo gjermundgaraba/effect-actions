@@ -1,4 +1,5 @@
 import * as Action from "@gjermundgaraba/effect-actions/Action";
+import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { Schema } from "effect";
 
 import { CurrentShopper } from "../identity/Identity.js";
@@ -42,6 +43,13 @@ export const ViewCart = Action.make("viewCart", {
   input: inCart,
   success: items,
   readOnly: true,
+});
+
+export const ItemAdded = Event.make("cart.item-added", {
+  ...signedIn,
+  description: "An item added to the cart, its id the row's.",
+  input: inCart,
+  payload: { id: Schema.Int, item: Schema.String },
 });
 
 export const Carts = [AddItem, ViewCart] as const;

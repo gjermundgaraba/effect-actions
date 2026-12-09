@@ -26,7 +26,7 @@ import type { Any } from "./provider.js";
 
 type Declared = Action.Errors[number];
 
-const responseOf = (schema: Declared, error: Declared["Type"]) =>
+export const responseOf = (schema: Declared, error: Declared["Type"]) =>
   HttpServerResponse.jsonUnsafe(
     Schema.encodeUnknownSync(Schema.toCodecJson(schema))(error),
     {

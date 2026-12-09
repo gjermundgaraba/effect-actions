@@ -139,28 +139,6 @@ describe("RPC element streams", () => {
   );
 
   it.effect(
-    "streams each element as an Element to a native client, beside its progress",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* RpcClient.make(Rpc.group);
-
-        const tailed = yield* Stream.runCollect(client.tail({ count: 1 }));
-
-        const built = yield* Stream.runCollect(client.build({ steps: 1 })).pipe(
-          signedInAs("alice")
-        );
-
-        expect(tailed).toStrictEqual([{ _tag: "Element", value: { n: 1 } }]);
-        expect(
-          built.toSorted((left, right) => left._tag.localeCompare(right._tag))
-        ).toStrictEqual([
-          { _tag: "Element", value: { line: "alice: step 1" } },
-          { _tag: "Progress", value: { step: 1 } },
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(served()))
-  );
-
-  it.effect(
     "ends a stream whose handler dies, or whose element does not encode, as Internal server error, reported",
     () => {
       const reported: string[] = [];

@@ -168,6 +168,7 @@ Recheck these on an upgrade of the dependency named.
 - Effect, RPC:
   - `reconnectUntil` copies `defaultRetryPolicy` from effect 4.2.1 `src/rpc/RpcClient.ts`, which Effect does not export.
   - `Testing.layer`'s `isClientError` copies the private `isClientError` of effect 4.2.1 `src/http/HttpEffect.ts`, which skips reporting the 400 and 404 client errors.
+  - The HTTP protocol fails a call whose response is cut with an `RpcClientDefect` worded `HTTP response ended before RPC request completed` or `Received empty HTTP response from RPC server` (`RpcClient.ts`), and no tag of its own, so `rpc/watch.ts` matches those messages to retry it.
   - Only the HTTP protocol lacks chunk acknowledgement (`supportsAck: false`), so only it gets a watch's silence rule.
   - The HTTP protocol reads any status's body as frames, and the server answers an unserved tag with `Unknown request tag: <tag>`; `tests/rpc/rpc.test.ts` pins that message, `tests/rpc/events.test.ts` what the client does with both, and `ActionRpc.client`'s watch with no `mode` polls where its stream rpc is answered with it, as `tests/rpc/poll.test.ts` fails if it does not.
 - Effect, MCP (4.2.1):

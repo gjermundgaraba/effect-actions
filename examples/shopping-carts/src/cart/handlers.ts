@@ -1,8 +1,9 @@
 import * as Action from "@gjermundgaraba/effect-actions/Action";
+import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { Effect } from "effect";
 
 import { CurrentShopper } from "../identity/Identity.js";
-import { CartFull, cartLimit, Carts } from "./Cart.js";
+import { CartFull, cartLimit, Carts, ItemAdded } from "./Cart.js";
 import { CurrentCart } from "./held.js";
 import { CartStore } from "./store.js";
 
@@ -37,6 +38,22 @@ export const carts = Action.implement(
         }),
       viewCart: () => Effect.map(store.items(cart), (items) => ({ items })),
     };
+  }),
+  { authorize: ownCart }
+);
+
+export const itemsAdded = Event.implement(
+  ItemAdded,
+  Effect.gen(function* () {
+    const cart = yield* CurrentCart;
+    const store = yield* CartStore;
+
+    return Event.appended(ItemAdded, {
+      newest: () => store.newest(cart),
+      after: (_input, id) =>
+        Effect.map(store.addedAfter(cart, id), (items) => ({ items })),
+      id: ({ id }) => id,
+    });
   }),
   { authorize: ownCart }
 );

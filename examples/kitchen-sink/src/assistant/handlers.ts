@@ -1,11 +1,11 @@
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import * as ActionToolkit from "@gjermundgaraba/effect-actions/ActionToolkit";
 import { Effect, Ref, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
 import type { Chat, Prompt } from "effect/ai";
 
 import { CurrentMember } from "../identity/Identity.js";
 import { toolkit } from "../issues/assistant.js";
+import { openApprovals } from "./approvals.js";
 import { AssistantFailed, Assistant } from "./Assistant.js";
 import { Conversations } from "./conversations.js";
 
@@ -61,13 +61,13 @@ export const assistant = Action.implement(
             .filter(({ result }) => !didNotRun(result))
             .map(({ name, isFailure }) => ({ tool: name, failed: isFailure }))
             .toArray(),
-          waiting: ActionToolkit.openApprovals(
-            yield* Ref.get(chat.history)
-          ).map(({ approvalId, name, params }) => ({
-            approvalId,
-            tool: name,
-            arguments: JSON.stringify(params),
-          })),
+          waiting: openApprovals(yield* Ref.get(chat.history)).map(
+            ({ approvalId, name, params }) => ({
+              approvalId,
+              tool: name,
+              arguments: JSON.stringify(params),
+            })
+          ),
         };
       }).pipe(Effect.provideService(LanguageModel.LanguageModel, model));
 

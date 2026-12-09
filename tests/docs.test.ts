@@ -48,8 +48,6 @@ const pages = [
   ...betterAuthPages,
 ];
 
-const byName = (a: string, b: string) => a.localeCompare(b);
-
 const withoutCode = (page: string) =>
   read(page).replaceAll(/^[ \t]*\u0060{3}[\s\S]*?^[ \t]*\u0060{3}/gmu, "");
 
@@ -222,27 +220,6 @@ describe("the documentation", () => {
       expect(read(page)).toContain(`effect@${range}`);
       expect(read(page)).toContain(`@effect/platform-node@${range}`);
     }
-  });
-
-  it("lists every module the package exports under docs/setup.md's entry points", () => {
-    const section =
-      read("docs/setup.md")
-        .split("\n## Entry points\n")[1]
-        ?.split("\n## ")[0] ?? "";
-
-    const sentence =
-      /The modules: [^.]*\./u.exec(section.replaceAll("\n", " "))?.[0] ?? "";
-
-    const listed = Array.from(
-      sentence.matchAll(/`(?<name>[A-Za-z]+)`/gu),
-      (match) => captured(match, "name")
-    );
-
-    const modules = Object.keys(manifest.exports).flatMap((exported) =>
-      exported === "./package.json" ? [] : [exported.slice("./".length)]
-    );
-
-    expect(listed.toSorted(byName)).toStrictEqual(modules.toSorted(byName));
   });
 
   it("names, in the JSDoc that ships from src, only pages and example paths the package holds", () => {

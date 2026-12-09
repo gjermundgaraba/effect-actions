@@ -25,11 +25,7 @@ import type { Receiving } from "../contract/receiving.js";
 import { Answering, answeringOf } from "../contract/stream.js";
 import type { Answer, StreamOf } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
-import type {
-  Transport,
-  WatchArgs,
-  WatchRequirement,
-} from "../contract/watch.js";
+import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
 import type { sentOf } from "./events.js";
 import { readElements, readWithProgress } from "./streamed.js";
 import { transportOf } from "./watch.js";
@@ -184,7 +180,7 @@ type ErasedWatch<R> = (
   options?: Event.WatchOptions<unknown>
 ) => Stream.Stream<Event.Received<Event.Any>, unknown, R | Receiving>;
 
-export interface Methods<R> {
+interface Methods<R> {
   readonly [name: string]: CheckedMethod<R> | ErasedWatch<R>;
 }
 
@@ -247,21 +243,24 @@ const actionMethodOf = <R>(
   });
 };
 
-export interface Senders<R> {
-  readonly method: (action: Action.Any) => CheckedMethod<R>;
-  readonly transport: (
-    event: Event.Any,
-    input: ErasedValue
-  ) => Transport<unknown, R | Receiving>;
-}
-
-export const sendersWith = <E, R>(
+const methodsWith = <E, R>(
   http: AnyHttp,
   httpClient: HttpClient.HttpClient.With<E, R>,
   baseUrl: Options["baseUrl"]
-): Effect.Effect<Senders<R>> =>
+): Effect.Effect<Methods<R>> =>
   Effect.gen(function* () {
     const native = yield* nativeOf(http, acceptingStreams(httpClient), baseUrl);
+
+    const actions: Methods<R> = Object.fromEntries(
+      http.actions.map((action) => [
+        action.name,
+        actionMethodOf<R>(action, native),
+      ])
+    );
+
+    if (http.events.length === 0) {
+      return actions;
+    }
 
     const plain = yield* nativeOf(http, httpClient, baseUrl);
     const polls: NativeClient<PollMethod<R>> = plain;
@@ -278,45 +277,24 @@ export const sendersWith = <E, R>(
         : { subscribe, unsubscribe };
     };
 
-    return {
-      method: (action) => actionMethodOf<R>(action, native),
-      transport: (event, input) =>
-        transportOf(
-          event,
-          methodOf(polls, event.name, "event"),
-          methodOf(streams, event.name, "event"),
-          webhookOf(event.name),
-          input
-        ),
-    };
-  });
-
-const methodsWith = <E, R>(
-  http: AnyHttp,
-  httpClient: HttpClient.HttpClient.With<E, R>,
-  baseUrl: Options["baseUrl"]
-): Effect.Effect<Methods<R>> =>
-  Effect.map(
-    sendersWith(http, httpClient, baseUrl),
-    ({ method, transport }) => {
-      const actions: Methods<R> = Object.fromEntries(
-        http.actions.map((action) => [action.name, method(action)])
+    const watch: ErasedWatch<R> = (event, input, options) =>
+      Stream.unwrap(
+        Effect.map(sentInput(event, input), ({ value }) =>
+          watching(
+            transportOf(
+              event,
+              methodOf(polls, event.name, "event"),
+              methodOf(streams, event.name, "event"),
+              webhookOf(event.name),
+              value
+            ),
+            options
+          )
+        )
       );
 
-      if (http.events.length === 0) {
-        return actions;
-      }
-
-      const watch: ErasedWatch<R> = (event, input, options) =>
-        Stream.unwrap(
-          Effect.map(sentInput(event, input), ({ value }) =>
-            watching(transport(event, value), options)
-          )
-        );
-
-      return { ...actions, watch };
-    }
-  );
+    return { ...actions, watch };
+  });
 
 export const methods = <E, R>(
   http: AnyHttp,

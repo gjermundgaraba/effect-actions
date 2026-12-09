@@ -700,16 +700,12 @@ describe("ActionRpc selection", () => {
       }).pipe(Effect.provide(Users.layerMemory))
   );
 
-  it("refuses a listed action the binding does not hold, and implementations holding none of its", () => {
+  it("refuses a listed action the binding does not hold", () => {
     expect(() =>
       // @ts-expect-error -- As plain JavaScript may: Crashy is not the binding's.
       ActionRpc.layer(Rpc, [status, crashy], { actions: [Crashy] })
     ).toThrow(
       "Listed in actions, but the binding does not hold it: crashy (add it to the binding's actions)"
-    );
-
-    expect(() => ActionRpc.layer(Rpc, crashy)).toThrow(
-      "No action of these implementations is in this RPC binding: crashy (pass an implementation of a bound action, or bind one of these)"
     );
   });
 

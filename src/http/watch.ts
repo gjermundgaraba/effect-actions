@@ -32,7 +32,7 @@ export type StreamMethod<R> = (
   request: Subscription
 ) => Effect.Effect<Page | Stream.Stream<Pushed, unknown>, unknown, R>;
 
-export const isNotFound = Predicate.compose(
+const isNotFound = Predicate.compose(
   HttpClientError.isHttpClientError,
   (error) => answeredStatus(error) === 404
 );

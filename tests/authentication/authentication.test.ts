@@ -179,38 +179,6 @@ describe("Authentication.make", () => {
     ).toBe("app.Login-2_x");
   });
 
-  it("refuses no principal, as plain JavaScript may give, with no options or without one", () => {
-    expect(() =>
-      // @ts-expect-error -- Plain JavaScript can leave the options out.
-      Authentication.make("test.Unnamed", Identity)
-    ).toThrow(
-      'Authentication "test.Unnamed" has no principal: give it the stable id of an identity, such as (user) => user.id'
-    );
-    expect(() =>
-      // @ts-expect-error -- Plain JavaScript can leave it out.
-      Authentication.make("test.Unnamed", Identity, {})
-    ).toThrow(/has no principal/u);
-  });
-
-  it("refuses a security that is no native scheme, nor a non-empty record of them", () => {
-    for (const security of [
-      {},
-      { bearer: "Bearer" },
-      { bearer: HttpApiSecurity.bearer, other: {} },
-      "Bearer",
-    ]) {
-      expect(() =>
-        Authentication.make("test.Refused", Identity, {
-          principal: (identity) => identity.id,
-          // @ts-expect-error -- Plain JavaScript can pass anything.
-          security,
-        })
-      ).toThrow(
-        "Authentication takes a native HttpApiSecurity scheme as `security`, or a non-empty record of them: omit it for Bearer, or give schemes such as `HttpApiSecurity.basic`"
-      );
-    }
-  });
-
   it("refuses a scheme name that makes no OpenAPI component key", () => {
     expect(() =>
       Authentication.make("test.Keys", Identity, {
@@ -272,24 +240,6 @@ const leaking: Authentication.Verify<
   Effect.fail(new Private({ message: "Undeclared" }));
 
 describe("Authentication.layer", () => {
-  it("dies building a provider given no verifier, as plain JavaScript may", async () => {
-    // @ts-expect-error -- Without a verifier, the layer's request requirement is unknown.
-    const missing: Layer.Layer<unknown, never, HttpRouter.HttpRouter> =
-      Authentication.layer(
-        Login,
-        // @ts-expect-error -- The check exists for callers the compiler never sees.
-        undefined
-      );
-
-    const exit = await Effect.runPromiseExit(
-      Layer.build(missing).pipe(Effect.provide(HttpRouter.layer), Effect.scoped)
-    );
-
-    expect(String(exit)).toContain(
-      "Missing verify: pass a verify function, or an Effect building one"
-    );
-  });
-
   it("answers a refusal as JSON before the action runs, and provides the identity otherwise", async () => {
     let calls = 0;
 

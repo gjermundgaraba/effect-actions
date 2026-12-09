@@ -2,7 +2,7 @@
 
 MCP tools from implementations, on Effect's native `McpServer`: one tool per served action, named after it. `layerHttp` mounts a Streamable HTTP endpoint, for clients that connect to a URL; `runStdio` is the whole program of a subprocess a local agent starts. For a model your own code calls in process, use [ActionToolkit.md](ActionToolkit.md).
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [ActionMcp-failures.md](ActionMcp-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and this page only what an example cannot show.
+Failures: [ActionMcp-failures.md](ActionMcp-failures.md).
 
 ## Serve tools over HTTP
 

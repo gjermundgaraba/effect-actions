@@ -1,19 +1,20 @@
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { expect, it } from "@effect/vitest";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
+import * as Event from "@gjermundgaraba/effect-actions/Event";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, Stream } from "effect";
 import { TestRunner } from "effect/cluster";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { CartHttp } from "../src/Api.js";
-import { cartLimit } from "../src/cart/Cart.js";
+import { cartLimit, ItemAdded } from "../src/cart/Cart.js";
 import { layerSqlCarts } from "../src/platform/sql-carts.js";
 import { entities, routes } from "../src/routes.js";
 
 const server = Testing.layer(routes).pipe(
   Layer.provideMerge(entities),
-  Layer.provide([TestRunner.layer, layerSqlCarts]),
+  Layer.provide([TestRunner.layer, layerSqlCarts, Event.layerMemory]),
   Layer.provide(Layer.orDie(SqliteClient.layer({ filename: ":memory:" })))
 );
 
@@ -66,4 +67,25 @@ it.live(
         cartLimit
       );
     }).pipe(Effect.provide(server))
+);
+
+it.live("sends a watch of a cart the items added to it since its cursor", () =>
+  Effect.gen(function* () {
+    const ada = yield* shopperAs("ada");
+    const grace = yield* shopperAs("grace");
+
+    yield* ada.addItem({ cart: "ada", item: "tea" });
+    yield* grace.addItem({ cart: "grace", item: "milk" });
+    yield* ada.addItem({ cart: "ada", item: "salt" });
+
+    const added = yield* ada
+      .watch(ItemAdded, { cart: "ada" }, { cursor: "0" })
+      .pipe(Stream.take(2), Stream.runCollect);
+
+    expect(
+      added.map((received) =>
+        received._tag === "Occurrence" ? received.data.item : received._tag
+      )
+    ).toStrictEqual(["tea", "salt"]);
+  }).pipe(Effect.provide(server))
 );

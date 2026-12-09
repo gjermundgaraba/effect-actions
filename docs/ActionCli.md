@@ -2,7 +2,7 @@
 
 Native Effect CLI commands for actions, with flags derived from each action's input. `make` and `command` take implementations and run the handler in the command's own process, behind the same `authorize`: for a local tool, or an operator console that has the services itself. `remote` and `remoteCommand` take an HTTP binding and call a server, running nothing locally: for users of a service you already serve. `make` and `remote` derive one command per action; which actions a surface serves is on `Action.make`.
 
-A message the library throws says its fix; for a compiler diagnostic or Effect's own error, search [ActionCli-failures.md](ActionCli-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and this page only what an example cannot show.
+Failures: [ActionCli-failures.md](ActionCli-failures.md).
 
 ## Run actions as local commands
 
@@ -94,7 +94,7 @@ A struct or class input gets one flag per top-level field, named after the field
 | anything else, numbers included | `--owner <value>`: JSON the field accepts, or else the text |
 
 - A switch left out is `false` for a required field, and leaves an optional one out.
-- `--help` adds, after the field's description, `Repeat for each value.` on a repeated flag, `--no-read sends false.` on an optional switch, `Left out, it sends false.` on a required one, and `A JSON array.` or `A JSON object.` on a value that is one, an array of objects with its fields: `A JSON array of {id, approved?}.`
+- `--help` adds to each flag's description what its kind implies, as `ActionCli.command` says.
 - A flag takes the encoded value, which the action's schema then decodes: `"21"` for `Schema.FiniteFromString`.
 - A value flag reads its text as JSON when the field accepts that kind of JSON value (`--count 2`, `--owner '{"id":"x"}'`, `--points '[{"x":1}]'`), and keeps it as text otherwise (`--limit auto`): quote a string that would read as JSON, `--id '"123"'` for a `String | Number` field.
 - A repeated flag given no occurrence sends `[]` for a required `Schema.Array` field, and leaves an optional field out, where `--tags '[]'` alone sends an empty list.

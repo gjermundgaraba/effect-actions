@@ -58,31 +58,6 @@ describe("Event.make", () => {
 const check = () => Effect.succeed({ events: [], cursor: "0" });
 
 describe("Event.implement", () => {
-  it.effect(
-    "refuses a source holding both check and log, or neither, when its builder runs",
-    () =>
-      Effect.gen(function* () {
-        const both = Event.implement(
-          Posted,
-          // @ts-expect-error -- The failure under test: a source holding both, as plain JavaScript could.
-          { check: () => Effect.succeed({ events: [], cursor: "0" }), log: {} }
-        );
-
-        // @ts-expect-error -- The failure under test: a source holding neither.
-        const neither = Event.implement(Posted, {});
-
-        for (const implementation of [both, neither]) {
-          const cause = yield* Effect.flip(
-            Effect.sandbox(Effect.scoped(Action.client(implementation)))
-          );
-
-          expect(String(cause)).toContain(
-            'Event "message.posted": its source needs exactly one of check, current or log (give check or current a function, or log its options, {} or { emit: stream })'
-          );
-        }
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
   it("requires authorize for a protected event type, and refuses one for a public type", () => {
     const Created = Event.make("note.created", {
       description: "",

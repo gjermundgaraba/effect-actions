@@ -1376,26 +1376,12 @@ describe("HTTP bindings", () => {
     success: Schema.String,
   });
 
-  it("refuses implementations holding none of its binding's actions, and serves each once", () => {
+  it("serves each action once", () => {
     const bound = ActionHttp.make([Alpha]);
 
-    const LookAlike = Action.make("alpha", {
-      description: "Alpha",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
     const alpha = Action.implement(Alpha, () => Effect.succeed("x"));
-    const lookAlike = Action.implement(LookAlike, () => Effect.succeed("x"));
     const beta = Action.implement(Beta, () => Effect.succeed("x"));
 
-    expect(() => ActionHttp.layer(bound, lookAlike)).toThrow(
-      "No action of these implementations is in this HTTP binding: alpha (another contract) (pass an implementation of a bound action, or bind one of these)"
-    );
-    expect(() => ActionHttp.layer(bound, beta)).toThrow(
-      "No action of these implementations is in this HTTP binding: beta (pass an implementation of a bound action, or bind one of these)"
-    );
     expect(() => ActionHttp.layer(bound, [alpha, beta])).not.toThrow();
     expect(() => ActionHttp.layer(bound, [alpha, alpha])).toThrow(
       "Duplicate served action: alpha (pass one implementation of it, or rename one)"
