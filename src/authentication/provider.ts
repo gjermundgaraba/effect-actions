@@ -72,6 +72,7 @@ type Response = Effect.Effect<
 
 export interface Runtime {
   readonly descriptor: unknown;
+  readonly security: Schemes;
   readonly authenticate: Effect.Effect<unknown, unknown, unknown>;
   readonly middleware: Readonly<Record<string, (route: Response) => Response>>;
   readonly stepUp: HttpApiMiddleware.HttpApiMiddleware<never, never, never>;

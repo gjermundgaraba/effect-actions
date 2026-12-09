@@ -536,7 +536,7 @@ const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity, name: string) => {
 
   if (scheme.in === "query") {
     throw new Error(
-      `BetterAuth.layer reads a credential from a header or a cookie, never the query: declare the API key scheme "${name}" in a header the api-key plugin's apiKeyHeaders names (HttpApiSecurity.apiKey({ in: "header", key }))`
+      `BetterAuth.layer reads a credential from a header or a cookie, never the query: declare the API key scheme "${name}" in a header the api-key plugin's apiKeyHeaders names (HttpApiSecurity.apiKey({ in: "header", key: "${scheme.key}" }))`
     );
   }
 

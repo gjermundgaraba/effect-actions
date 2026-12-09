@@ -767,6 +767,9 @@ export function layer(
 
       return {
         descriptor: authentication,
+        security: Object.fromEntries(
+          reading.map(([{ name }, security]) => [name, security])
+        ),
         authenticate: Effect.flatMap(decode, authenticate),
         middleware: Object.fromEntries(
           refusing.schemes.map(({ key }) => [key, verifiedRoute])

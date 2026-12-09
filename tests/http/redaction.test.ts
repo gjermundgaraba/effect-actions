@@ -157,6 +157,21 @@ describe("a credential in a header", () => {
       ).pipe(Layer.provide(Authentication.layer(HeaderKey, verifier([])))),
     },
     {
+      name: "x-deployed-key",
+      value: key,
+      scheme: "test.HeaderKey, read under its provider's key",
+      served: ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: HeaderKey }),
+        app
+      ).pipe(
+        Layer.provide(
+          Authentication.layer(HeaderKey, verifier([]), {
+            keys: { key: "x-deployed-key" },
+          })
+        )
+      ),
+    },
+    {
       name: "cookie",
       value: `session=${key}`,
       scheme: "test.CookieKey",
