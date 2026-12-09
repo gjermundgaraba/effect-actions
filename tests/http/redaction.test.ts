@@ -41,17 +41,21 @@ const key = "k-7f3a9c";
 
 const QueryKey = Authentication.make("test.QueryKey", Identity, {
   principal: (identity) => identity.id,
-  security: HttpApiSecurity.apiKey({ in: "query", key: "api_key" }),
+  security: { key: HttpApiSecurity.apiKey({ in: "query", key: "api_key" }) },
 });
 
 const HeaderKey = Authentication.make("test.HeaderKey", Identity, {
   principal: (identity) => identity.id,
-  security: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),
+  security: {
+    key: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),
+  },
 });
 
 const CookieKey = Authentication.make("test.CookieKey", Identity, {
   principal: (identity) => identity.id,
-  security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+  security: {
+    session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+  },
 });
 
 const Bearer = Authentication.make("test.Bearer", Identity, {
@@ -61,18 +65,20 @@ const Bearer = Authentication.make("test.Bearer", Identity, {
 const Keys = Authentication.make("test.Keys", Identity, {
   principal: (identity) => identity.id,
   security: {
-    token: HttpApiSecurity.bearer,
+    bearer: HttpApiSecurity.bearer,
     key: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),
   },
 });
 
-const verifier = (seen: string[]) => (credential: Redacted.Redacted) => {
-  seen.push(Redacted.value(credential));
+const verifier =
+  (seen: string[]) =>
+  ({ credential }: { readonly credential: Redacted.Redacted }) => {
+    seen.push(Redacted.value(credential));
 
-  return Redacted.value(credential) === key
-    ? Effect.succeed({ id: "alice" })
-    : Effect.fail(new Action.Unauthenticated());
-};
+    return Redacted.value(credential) === key
+      ? Effect.succeed({ id: "alice" })
+      : Effect.fail(new Action.Unauthenticated());
+  };
 
 const attributesOf = (spans: readonly Tracer.Span[]) =>
   spans.flatMap((span) => [...span.attributes.entries()]);
@@ -175,13 +181,7 @@ describe("a credential in a header", () => {
       served: ActionHttp.layer(
         ActionHttp.make([Identify], { authentication: Keys }),
         app
-      ).pipe(
-        Layer.provide(
-          Authentication.layer(Keys, ({ credential }) =>
-            verifier([])(credential)
-          )
-        )
-      ),
+      ).pipe(Layer.provide(Authentication.layer(Keys, verifier([])))),
     },
   ])(
     "is redacted from a server span recording $name under $scheme",

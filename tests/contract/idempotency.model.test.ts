@@ -207,7 +207,7 @@ const Login = Authentication.make("idempotency-model.Login", Who, {
   principal: (who) => who,
 });
 
-const verified = Authentication.layer(Login, (token: Redacted.Redacted) =>
+const verified = Authentication.layer(Login, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))
 );
 

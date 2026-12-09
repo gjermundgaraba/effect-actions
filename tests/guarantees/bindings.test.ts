@@ -1806,11 +1806,11 @@ describe("security from the contracts", () => {
     expect(
       OpenApi.fromApi(Secured.api).components.securitySchemes
     ).toStrictEqual({
-      "example.Login": { type: "http", scheme: "Bearer" },
+      "example.Login.bearer": { type: "http", scheme: "Bearer" },
     });
     expect(requirements(OpenApi.fromApi(Secured.api))).toStrictEqual({
       "/api/whoAmI": [],
-      "/api/rename": [{ "example.Login": [] }],
+      "/api/rename": [{ "example.Login.bearer": [] }],
     });
 
     const open = ActionHttp.make([WhoAmI, Invoice]);
@@ -1831,7 +1831,7 @@ describe("security from the contracts", () => {
 
     expect(requirements(OpenApi.fromApi(combined))).toStrictEqual({
       "/api/whoAmI": [],
-      "/api/rename": [{ "example.Login": [] }],
+      "/api/rename": [{ "example.Login.bearer": [] }],
       "/open/ping": [],
     });
   });
@@ -1868,12 +1868,16 @@ describe("security from the contracts", () => {
   it("keeps two descriptors' schemes apart in one document, each under its name", () => {
     const Session = Authentication.make("bindings.Session", CurrentActor, {
       principal: (actor) => actor.id,
-      security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      security: {
+        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      },
     });
 
     const Key = Authentication.make("bindings.Key", CurrentActor, {
       principal: (actor) => actor.id,
-      security: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+      security: {
+        key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+      },
     });
 
     const Purge = Action.make("purge", {
@@ -1889,8 +1893,12 @@ describe("security from the contracts", () => {
       );
 
     expect(OpenApi.fromApi(combined).components.securitySchemes).toStrictEqual({
-      "bindings.Session": { type: "apiKey", name: "session", in: "cookie" },
-      "bindings.Key": { type: "apiKey", name: "x-api-key", in: "header" },
+      "bindings.Session.session": {
+        type: "apiKey",
+        name: "session",
+        in: "cookie",
+      },
+      "bindings.Key.key": { type: "apiKey", name: "x-api-key", in: "header" },
     });
   });
 });

@@ -78,8 +78,11 @@ const Checked = Authentication.make("rpc-types.Checked", Actor, {
   error: Offline,
 });
 
-const verify = (token: Redacted.Redacted) =>
-  Effect.succeed(Redacted.value(token));
+const verify = ({
+  credential: token,
+}: {
+  readonly credential: Redacted.Redacted;
+}) => Effect.succeed(Redacted.value(token));
 
 const Rpc = ActionRpc.make([Open, Get], { authentication: Login });
 

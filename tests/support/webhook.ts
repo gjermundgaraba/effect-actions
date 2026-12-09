@@ -179,7 +179,11 @@ export const makeWorld = ({
     answer: acknowledging,
   };
 
-  const verify = (token: Redacted.Redacted) =>
+  const verify = ({
+    credential: token,
+  }: {
+    readonly credential: Redacted.Redacted;
+  }) =>
     Effect.fromOption(
       Option.fromUndefinedOr(known.get(Redacted.value(token)))
     ).pipe(

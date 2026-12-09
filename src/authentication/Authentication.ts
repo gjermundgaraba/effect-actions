@@ -197,6 +197,8 @@ const isBearer = (security: Security): boolean =>
 
 const openApiComponentKey = /^[\w.-]+$/u;
 
+const defaultSecurity = { bearer: HttpApiSecurity.bearer } as const;
+
 const nonBearerChallengeOf = (
   security: Security,
   name: string
@@ -212,7 +214,7 @@ const nonBearerChallengeOf = (
 export interface RefusalResponseOptions<D extends Any = Any> {
   /**
    * The descriptor refusing, whose scheme decides the challenge as on its routes: Bearer's when
-   * left out, as `protectedResource` and `authorization` shape it; what another scheme gives up
+   * left out, as `protectedResource` and `scheme` shape it; what another scheme gives up
    * is on `Options.security`. An error it declares is sent as its endpoints declare it.
    */
   readonly authentication?: D | undefined;
@@ -223,10 +225,10 @@ export interface RefusalResponseOptions<D extends Any = Any> {
    */
   readonly protectedResource?: ProtectedResource | undefined;
   /**
-   * The request's `Authorization` header, as the web `Headers.get` gives it, which decides whether a
-   * 401 names `invalid_token`.
+   * The scheme the refused credential was presented under, the `scheme` the verifier was called
+   * with, which decides whether a 401 names `invalid_token`: none when no credential was presented.
    */
-  readonly authorization?: string | null | undefined;
+  readonly scheme?: (keyof D["security"] & string) | undefined;
 }
 
 type Answering = <E, R>(
@@ -253,7 +255,7 @@ const refusingOf = (
 
   const schemes = schemesOf({
     name,
-    security: authentication?.security ?? HttpApiSecurity.bearer,
+    security: authentication?.security ?? defaultSecurity,
   });
 
   const oauth = schemes.some((scheme) => isBearer(scheme.security));
@@ -310,7 +312,8 @@ type DeclaredOf<D> = D extends { readonly error: infer E extends Errors }
 /**
  * The response `layer` answers a refusal with, for a caller the router never routes, such as a
  * Node `upgrade` handler admitting a socket, which holds a header and no request: read its token
- * with `bearerTokenOf`, verify it with the routes' verifier, and answer a failure with this. It
+ * with `bearerTokenOf`, verify it with the routes' verifier, `{ scheme: "bearer", credential }`,
+ * and answer a failure with this, naming that `scheme`. It
  * holds the refusal's status and JSON, `Cache-Control: no-store` and the challenge `options`
  * decide: under Bearer an `Unauthenticated`'s, or the `insufficient_scope` of a `Forbidden`
  * naming scopes. `HttpServerResponse.toWeb` gives it as a web `Response`.
@@ -335,9 +338,7 @@ export const refusalResponse = <D extends Any = never>(
   return withNoStoreAndChallenge(
     response,
     refusing.challenge(
-      Option.isSome(bearerTokenOf(options?.authorization))
-        ? refusing.schemes.find((scheme) => isBearer(scheme.security))
-        : undefined
+      refusing.schemes.find((scheme) => scheme.name === options?.scheme)
     )
   );
 };
@@ -403,15 +404,15 @@ const discoveryMiddleware = (options: ProtectedResource) => {
 /** What `make` takes besides the name and the identity `A`. */
 export interface Options<A = unknown> {
   /**
-   * The native scheme a caller proves the identity by, Bearer when left out: an API key in a
-   * cookie, a header or the query, such as `HttpApiSecurity.apiKey({ in: "cookie", key: "session" })`,
-   * or `HttpApiSecurity.basic`; or, for a host accepting any of several credentials, a non-empty
-   * record of named schemes, such as `{ session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }), token: HttpApiSecurity.bearer }`,
-   * whose verifier receives the chosen one's name beside its credential. Only Bearer speaks
-   * OAuth: discovery, challenges naming scopes, and step-up, kept by a record holding it.
+   * The native schemes a caller proves the identity by, as a non-empty record of named schemes,
+   * `{ bearer: HttpApiSecurity.bearer }` when left out: such as `{ session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }), bearer: HttpApiSecurity.bearer }`,
+   * an API key in a cookie, a header or the query, or `HttpApiSecurity.basic`. The verifier
+   * receives the chosen scheme's name beside its credential, and OpenAPI keys each scheme
+   * `<name>.<scheme>`. Only Bearer speaks OAuth: discovery, challenges naming scopes, and step-up.
    *
    * **Gotchas**
    *
+   * - A record adding schemes to the default keeps its OpenAPI key, and the clients encoding it, only by naming Bearer `bearer`.
    * - A record verifies the first scheme, in declaration order, whose credential the request presents, and its refusal is final: a request sending a cookie and a token is answered by the first declared alone, never retried with the other.
    * - An API key in the query, or in a header the host's `HttpMiddleware.TracerHeaderFilter` records, is redacted from the spans of `ActionHttp` endpoints and `ActionHttp.client` calls alone: any other route, `ActionMcp` and `protect`ed routes included, records it as sent in its span's URL or headers.
    */
@@ -458,22 +459,20 @@ type SchemaOf<O, A> = O extends { readonly schema: infer S extends Schema.Top }
 type SecurityOf<O> = O extends { readonly security: infer S extends Schemes }
   ? S
   : "security" extends keyof O
-    ? NonNullable<O["security" & keyof O]> | HttpApiSecurity.Http
-    : HttpApiSecurity.Http;
+    ? Schemes
+    : typeof defaultSecurity;
 
 type NonEmptyOf<O> = O extends { readonly security: infer S }
-  ? [S] extends [Security]
-    ? unknown
-    : [keyof S] extends [never]
-      ? { readonly security: "a scheme, or a non-empty record of them" }
-      : unknown
+  ? [keyof S] extends [never]
+    ? { readonly security: "a non-empty record of schemes" }
+    : unknown
   : unknown;
 
 /**
  * Browser-safe declaration shared by clients and remote surfaces: the `identity` it
- * authenticates, and the scheme a caller proves it by, `Options.security`. The literal name
- * identifies the provider, like a native Context.Key name, and the scheme's OpenAPI key, or, for
- * a record, `<name>.<scheme>` each; reuse one name only for one declaration, whose values a
+ * authenticates, and the schemes a caller proves it by, `Options.security`. The literal name
+ * identifies the provider, like a native Context.Key name, and keys each scheme in OpenAPI as
+ * `<name>.<scheme>`; reuse one name only for one declaration, whose values a
  * server and a client may hold as `layer` says.
  * Guide: `docs/Authentication.md` in this package; in an application: `examples/notes-service/src/identity/`.
  */
@@ -491,7 +490,7 @@ export const make = <
     SchemaOf<O, A> &
     NonEmptyOf<O>
 ): Descriptor<I, A, SecurityOf<O>, Name, ErrorsOf<O>> => {
-  const security: Schemes = options.security ?? HttpApiSecurity.bearer;
+  const security: Schemes = options.security ?? defaultSecurity;
   const error = errorList(options.error);
   const { principal, schema } = options;
 
@@ -542,9 +541,8 @@ export const make = <
 export type { Any, Descriptor, Provider } from "./provider.js";
 
 /**
- * A descriptor's verifier: the credential its scheme decodes, as Effect's own decoder gives
- * it, or for a record of schemes `{ scheme, credential }`, the chosen scheme's name and its
- * credential, to the identity, or a refusal, `Action.Unavailable`, or an error the descriptor declares, `E`. Its services
+ * A descriptor's verifier: `{ scheme, credential }`, the name of the scheme the request chose
+ * and the credential it decodes, as Effect's own decoder gives it, to the identity, or a refusal, `Action.Unavailable`, or an error the descriptor declares, `E`. Its services
  * belong to the request; one it needs at startup, such as a user directory, is yielded by an
  * Effect that builds the verifier, given to `layer` in its place. It sets a header on the
  * response, whether the call then succeeds or is refused, with
@@ -594,13 +592,9 @@ export interface LayerOptions<EP = never, RP = never, EC = never, RC = never> {
   readonly cookie?: string | Effect.Effect<string, EC, RC>;
 }
 
-type ResourceOf<S> = [S] extends [Security]
-  ? [S] extends [HttpApiSecurity.Http]
-    ? unknown
-    : { readonly protectedResource?: undefined }
-  : [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
-    ? { readonly protectedResource?: undefined }
-    : unknown;
+type ResourceOf<S> = [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
+  ? { readonly protectedResource?: undefined }
+  : unknown;
 
 interface Chosen {
   readonly scheme: Scheme;
@@ -612,7 +606,9 @@ const presented = (credential: Credential): boolean =>
     ? Redacted.value(credential) !== ""
     : credential.username !== "" || Redacted.value(credential.password) !== "";
 
-type Erased = (presented: unknown) => Effect.Effect<unknown, unknown, unknown>;
+type Erased = (
+  presented: Presented<Schemes>
+) => Effect.Effect<unknown, unknown, unknown>;
 
 type Resource =
   | ProtectedResource
@@ -633,7 +629,7 @@ const readFrom =
 /**
  * The provider of `authentication`: `verify`, or an Effect building it once per layer graph, run on
  * each remote request a protected action receives, and on every request presenting a credential
- * to an MCP endpoint that serves one, with the credential the descriptor's scheme decodes. A
+ * to an MCP endpoint that serves one, with the scheme the request chose and its credential. A
  * Bearer scheme may publish the OAuth protected resource `protectedResource`, on the
  * `HttpRouter` it then requires.
  *
@@ -728,11 +724,7 @@ export function layer(
 
         const { scheme, credential } = chosen;
 
-        return verifier(
-          scheme.name === undefined
-            ? credential
-            : { scheme: scheme.name, credential }
-        );
+        return verifier({ scheme: scheme.name, credential });
       };
 
       const noStoreOnFailure = HttpEffect.appendPreResponseHandler(
@@ -836,7 +828,7 @@ export type Protection<I, Name extends string> = HttpRouter.Middleware<{
 
 /**
  * Native router middleware authenticating a route of the host's own, such as an export, a page
- * frame or a WebSocket upgrade, as its actions' routes are: the credential its scheme decodes,
+ * frame or a WebSocket upgrade, as its actions' routes are: the credential the chosen scheme decodes,
  * verified by `authentication`'s provider, which its layer requires, and the identity provided
  * to the route. A missing or invalid credential, and a refusal the route fails with, such as a
  * scope check's `Forbidden`, are answered as on an action route: status, JSON and challenge,

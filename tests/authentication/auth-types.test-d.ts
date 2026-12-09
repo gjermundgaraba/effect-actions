@@ -94,7 +94,7 @@ export const declarationTypes = () => {
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       basic: HttpApiSecurity.basic,
-      token: HttpApiSecurity.bearer,
+      bearer: HttpApiSecurity.bearer,
     },
   });
 
@@ -107,7 +107,7 @@ export const declarationTypes = () => {
             readonly scheme: "basic";
             readonly credential: HttpApiSecurity.Credentials;
           }
-        | { readonly scheme: "token"; readonly credential: Redacted.Redacted }
+        | { readonly scheme: "bearer"; readonly credential: Redacted.Redacted }
       >();
 
       return Effect.succeed("s");
@@ -135,6 +135,11 @@ export const declarationTypes = () => {
       authorizationServers: ["https://as"],
     },
   });
+  Authentication.make("auth-types.Lone", Stranger, {
+    principal: (stranger) => stranger,
+    // @ts-expect-error -- A lone scheme, not a record naming it.
+    security: HttpApiSecurity.bearer,
+  });
   Authentication.make("auth-types.None", Stranger, {
     principal: (stranger) => stranger,
     // @ts-expect-error -- No scheme.
@@ -152,7 +157,7 @@ export const declarationTypes = () => {
   Authentication.make("auth-types.Unnamed", Stranger);
   // @ts-expect-error -- Options without a principal.
   Authentication.make("auth-types.Unkeyed", Stranger, {
-    security: HttpApiSecurity.basic,
+    security: { basic: HttpApiSecurity.basic },
   });
   Authentication.make("auth-types.NumberPrincipal", Stranger, {
     // @ts-expect-error -- A principal is a string.
@@ -161,10 +166,12 @@ export const declarationTypes = () => {
 
   const Session = Authentication.make("auth-types.Session", Stranger, {
     principal: (stranger) => stranger,
-    security: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+    },
   });
 
-  Authentication.layer(Session, (session) => {
+  Authentication.layer(Session, ({ credential: session }) => {
     expectTypeOf(session).toEqualTypeOf<Redacted.Redacted>();
 
     return Effect.succeed(Redacted.value(session));
@@ -172,17 +179,17 @@ export const declarationTypes = () => {
 
   const Basic = Authentication.make("auth-types.Basic", Stranger, {
     principal: (stranger) => stranger,
-    security: HttpApiSecurity.basic,
+    security: { basic: HttpApiSecurity.basic },
   });
 
-  Authentication.layer(Basic, (credentials) => {
+  Authentication.layer(Basic, ({ credential: credentials }) => {
     expectTypeOf(credentials).toEqualTypeOf<HttpApiSecurity.Credentials>();
 
     return Effect.succeed(credentials.username);
   });
 
   const maybeBasic: Authentication.Options<string> & {
-    readonly security?: typeof HttpApiSecurity.basic;
+    readonly security?: { readonly basic: typeof HttpApiSecurity.basic };
   } = { principal: (stranger) => stranger };
 
   const MaybeBearer = Authentication.make(
@@ -191,10 +198,11 @@ export const declarationTypes = () => {
     maybeBasic
   );
 
-  Authentication.layer(MaybeBearer, (credential) => {
-    expectTypeOf(credential).toEqualTypeOf<
-      HttpApiSecurity.Credentials | Redacted.Redacted
-    >();
+  Authentication.layer(MaybeBearer, (presented) => {
+    expectTypeOf(presented).toEqualTypeOf<{
+      readonly scheme: string;
+      readonly credential: HttpApiSecurity.Credentials | Redacted.Redacted;
+    }>();
 
     return Effect.succeed("s");
   });

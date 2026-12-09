@@ -21,7 +21,7 @@ export const Login = Authentication.make(
         in: "cookie",
         key: "better-auth.session_token",
       }),
-      token: HttpApiSecurity.bearer,
+      bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
     principal: (user) => user.id,
@@ -32,7 +32,7 @@ export const McpLogin = Authentication.make(
   "better-auth-notes.McpLogin",
   CurrentUser,
   {
-    security: HttpApiSecurity.bearer,
+    security: { bearer: HttpApiSecurity.bearer },
     principal: (user) => user.id,
   }
 );

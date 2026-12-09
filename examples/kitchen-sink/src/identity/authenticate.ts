@@ -67,7 +67,7 @@ export const authenticate = Authentication.layer(
 
     return ({ scheme, credential }) =>
       Effect.flatMap(
-        scheme === "token"
+        scheme === "bearer"
           ? ofToken(credential)
           : directory.ofSession(credential),
         admit

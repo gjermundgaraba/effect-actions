@@ -129,7 +129,8 @@ describe("refusal", () => {
         const outside = HttpServerResponse.toWeb(
           Authentication.refusalResponse(error, {
             protectedResource,
-            authorization: header,
+            scheme:
+              header?.startsWith("Bearer ") === true ? "bearer" : undefined,
           })
         );
 
@@ -164,7 +165,7 @@ describe("refusal", () => {
       new Action.Unauthenticated(),
       {
         protectedResource: resource,
-        authorization: "Bearer x",
+        scheme: "bearer",
       }
     );
 

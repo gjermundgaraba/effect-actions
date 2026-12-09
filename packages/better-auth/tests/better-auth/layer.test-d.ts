@@ -20,7 +20,7 @@ const principal = (user: { readonly id: string }) => user.id;
 export const layerTypes = () => {
   BetterAuth.layer(
     Authentication.make("test.Typed", CurrentUser, {
-      security: HttpApiSecurity.bearer,
+      security: { bearer: HttpApiSecurity.bearer },
       principal,
     }),
     Auth,
@@ -36,7 +36,7 @@ export const layerTypes = () => {
 
 export const publishedTypes = () => {
   const Bearer = Authentication.make("test.Bearer", CurrentUser, {
-    security: HttpApiSecurity.bearer,
+    security: { bearer: HttpApiSecurity.bearer },
     principal,
   });
 

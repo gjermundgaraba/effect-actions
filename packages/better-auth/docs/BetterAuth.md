@@ -4,7 +4,7 @@ How a Better Auth instance signs in the callers of protected actions. The packag
 
 ## Declare the credentials
 
-A descriptor's `security` names the credentials the instance accepts as Effect's native schemes, one or a record of several: the session cookie, a Bearer token for Better Auth's `bearer()` plugin and an API key in the header its API key plugin reads. Declare only what the instance accepts, as each scheme is a scheme in OpenAPI and a challenge on a 401; `BetterAuth.layer` reads the schemes by kind, so their names are yours. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
+A descriptor's `security` names the credentials the instance accepts as a record of Effect's native schemes: the session cookie, a Bearer token for Better Auth's `bearer()` plugin and an API key in the header its API key plugin reads. Declare only what the instance accepts, as each scheme is a scheme in OpenAPI and a challenge on a 401; `BetterAuth.layer` reads the schemes by kind, so their names are yours. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
 
 ```ts example=better-auth-notes/src/identity/Identity.ts
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -30,7 +30,7 @@ export const Login = Authentication.make(
         in: "cookie",
         key: "better-auth.session_token",
       }),
-      token: HttpApiSecurity.bearer,
+      bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
     principal: (user) => user.id,
@@ -41,7 +41,7 @@ export const McpLogin = Authentication.make(
   "better-auth-notes.McpLogin",
   CurrentUser,
   {
-    security: HttpApiSecurity.bearer,
+    security: { bearer: HttpApiSecurity.bearer },
     principal: (user) => user.id,
   }
 );

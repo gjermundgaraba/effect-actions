@@ -590,11 +590,6 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
-const isScheme = (
-  security: Authentication.Any["security"]
-): security is HttpApiSecurity.HttpApiSecurity =>
-  Predicate.hasProperty(security, "_tag");
-
 const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity) => {
   if (scheme._tag !== "ApiKey") {
     return "authorization";
@@ -604,25 +599,15 @@ const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity) => {
 };
 
 const withChosenAlone = (
-  security: Authentication.Any["security"],
-  presented: unknown,
+  chosen: HttpApiSecurity.HttpApiSecurity,
   request: Request
 ) => {
-  const chosen = isScheme(security)
-    ? security
-    : Object.entries(security).find(
-        ([name]) =>
-          Predicate.hasProperty(presented, "scheme") &&
-          presented.scheme === name
-      )?.[1];
-
-  const carrier = chosen === undefined ? undefined : carrierOf(chosen);
-  const value = carrier === undefined ? null : request.headers.get(carrier);
+  const carrier = carrierOf(chosen);
+  const value = request.headers.get(carrier);
 
   return new Request(request.url, {
     method: request.method,
-    headers:
-      carrier === undefined || value === null ? {} : { [carrier]: value },
+    headers: value === null ? {} : { [carrier]: value },
     signal: request.signal,
   });
 };
@@ -687,7 +672,7 @@ export const layer = <
     Effect.gen(function* () {
       const { instance } = yield* service;
 
-      return (presented: unknown) =>
+      return ({ scheme }: { readonly scheme: keyof S & string }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -695,13 +680,11 @@ export const layer = <
             Effect.mapError(() => new Action.Unauthenticated())
           );
 
+          const chosen: S[keyof S & string] = descriptor.security[scheme];
+
           const found = yield* called(
             instance,
-            async () =>
-              await lookup(
-                instance,
-                withChosenAlone(descriptor.security, presented, web)
-              )
+            async () => await lookup(instance, withChosenAlone(chosen, web))
           ).pipe(
             Effect.mapError(({ reason }) =>
               reason._tag === "Refused"

@@ -38,7 +38,7 @@ export const WhoAmI = Action.make("whoAmI", {
 });
 ```
 
-Name it in every binding and MCP endpoint that serves a protected action: an HTTP binding ([notes-service/src/Api.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/Api.ts)), an MCP endpoint ([notes-service/src/routes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/routes.ts)) and an RPC binding ([live-rpc/src/Rpc.ts](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/Rpc.ts)); a local surface takes none ([Action.md](Action.md#say-who-may-call-an-action)). The name's rules are on `Authentication.make`, the scheme's on `Authentication.Options.security`; several credentials for one identity, one record of schemes, are in [kitchen-sink/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/Identity.ts). Its `principal` names the stable id of an identity, which a surface keys each caller's [event](Event.md) subscriptions and idempotency keys by; what it must tell apart is on `Authentication.Options.principal`. A descriptor of protected events delivered by webhook may also give a `schema`, which keeps an identity past a restart, on `Authentication.Options.schema`: [build-events/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/identity/Identity.ts).
+Name it in every binding and MCP endpoint that serves a protected action: an HTTP binding ([notes-service/src/Api.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/Api.ts)), an MCP endpoint ([notes-service/src/routes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/routes.ts)) and an RPC binding ([live-rpc/src/Rpc.ts](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/Rpc.ts)); a local surface takes none ([Action.md](Action.md#say-who-may-call-an-action)). The name's rules are on `Authentication.make`, the scheme's on `Authentication.Options.security`; several credentials for one identity, more entries of the same record, are in [kitchen-sink/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/Identity.ts). Its `principal` names the stable id of an identity, which a surface keys each caller's [event](Event.md) subscriptions and idempotency keys by; what it must tell apart is on `Authentication.Options.principal`. A descriptor of protected events delivered by webhook may also give a `schema`, which keeps an identity past a restart, on `Authentication.Options.schema`: [build-events/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/identity/Identity.ts).
 
 - **Protecting an action that tests already call breaks them**, at compile time ([Testing-failures.md](Testing-failures.md), [Authentication-failures.md](Authentication-failures.md#types-and-startup)), and a call over HTTP without a credential gets `Unauthenticated` at run time.
 
@@ -67,20 +67,24 @@ const verify = (token: Redacted.Redacted) => {
       );
 };
 
-export const authenticate = Authentication.layer(Login, verify, {
-  protectedResource: Effect.map(
-    Config.String("PUBLIC_URL").pipe(
-      Config.withDefault("http://localhost:3000")
+export const authenticate = Authentication.layer(
+  Login,
+  ({ credential }) => verify(credential),
+  {
+    protectedResource: Effect.map(
+      Config.String("PUBLIC_URL").pipe(
+        Config.withDefault("http://localhost:3000")
+      ),
+      (url) =>
+        ({
+          resource: `${url}/mcp`,
+          authorizationServers: ["https://auth.example.com"],
+          scopesSupported: [scopes.read, scopes.write],
+          scopesRequired: [scopes.read],
+        }) satisfies Authentication.ProtectedResource
     ),
-    (url) =>
-      ({
-        resource: `${url}/mcp`,
-        authorizationServers: ["https://auth.example.com"],
-        scopesSupported: [scopes.read, scopes.write],
-        scopesRequired: [scopes.read],
-      }) satisfies Authentication.ProtectedResource
-  ),
-});
+  }
+);
 ```
 
 For a verifier built from startup services, see `authenticate` in [kitchen-sink/src/identity/authenticate.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/authenticate.ts); for a failure that is not the caller's, the built-in `Action.Unavailable`, which a verifier may fail with undeclared, or a declared error of its own, as `Authentication.Options.error` says and `IssuerUnavailable` in [kitchen-sink/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/Identity.ts) shows; to test as a signed-in caller, [Testing.md](Testing.md#test-as-a-signed-in-caller). What each surface answers a missing or refused credential with is on `Action.Unauthenticated` and `Action.Forbidden`, as [kitchen-sink/test/identity/identity.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/test/identity/identity.test.ts) asserts, status and challenge included.

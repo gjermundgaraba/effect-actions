@@ -162,7 +162,11 @@ describe("protected resource discovery", () => {
       Effect.sync(() => {
         built += 1;
 
-        return (token: Redacted.Redacted) =>
+        return ({
+          credential: token,
+        }: {
+          readonly credential: Redacted.Redacted;
+        }) =>
           Effect.map(Tenant, (tenant) => `${Redacted.value(token)}@${tenant}`);
       }),
       {
@@ -235,7 +239,7 @@ describe("a resource built at startup", () => {
 
     const authentication = Authentication.layer(
       Login,
-      (token: Redacted.Redacted) =>
+      ({ credential: token }) =>
         Effect.map(Tenant, (tenant) => `${Redacted.value(token)}@${tenant}`),
       {
         protectedResource: Effect.map(Resources, (resource) => {

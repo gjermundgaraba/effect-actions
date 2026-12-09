@@ -26,9 +26,8 @@ export const Whoami = Action.make("whoami", {
 
 export const Http = ActionHttp.make([Whoami], { authentication: Login });
 
-export const provider = Authentication.layer(
-  Login,
-  (token: Redacted.Redacted) => Effect.succeed(Redacted.value(token))
+export const provider = Authentication.layer(Login, ({ credential: token }) =>
+  Effect.succeed(Redacted.value(token))
 );
 
 export class Unavailable extends Schema.TaggedError<
@@ -47,7 +46,7 @@ export const CheckedHttp = ActionHttp.make([Whoami], {
 
 export const checkedProvider = Authentication.layer(
   Checked,
-  (token: Redacted.Redacted) =>
+  ({ credential: token }) =>
     Redacted.value(token) === "down"
       ? Effect.fail(new Unavailable())
       : Effect.succeed(Redacted.value(token))

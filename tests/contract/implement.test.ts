@@ -426,7 +426,7 @@ describe("authorization", () => {
 
     const tokenAsActorWithoutPermissions = Authentication.layer(
       Login,
-      (token: Redacted.Redacted) =>
+      ({ credential: token }) =>
         Effect.succeed({
           id: Redacted.value(token),
           tenantId: "acme",

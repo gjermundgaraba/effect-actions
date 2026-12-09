@@ -10,7 +10,7 @@ import { HttpApiSecurity } from "effect/http-api";
 class User extends Context.Service<User, string>()("consumer/User") {}
 
 const Login = Authentication.make("consumer.BetterAuth", User, {
-  security: HttpApiSecurity.bearer,
+  security: { bearer: HttpApiSecurity.bearer },
   principal: (user) => user,
 });
 

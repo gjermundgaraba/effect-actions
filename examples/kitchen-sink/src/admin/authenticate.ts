@@ -15,4 +15,7 @@ const verify = (
     )
   );
 
-export const authenticateOperator = Authentication.layer(OperatorKey, verify);
+export const authenticateOperator = Authentication.layer(
+  OperatorKey,
+  ({ credential }) => verify(credential)
+);

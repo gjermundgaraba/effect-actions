@@ -18,4 +18,6 @@ const demoVerify = (token: Redacted.Redacted) => {
       );
 };
 
-export const authenticate = Authentication.layer(Login, demoVerify);
+export const authenticate = Authentication.layer(Login, ({ credential }) =>
+  demoVerify(credential)
+);

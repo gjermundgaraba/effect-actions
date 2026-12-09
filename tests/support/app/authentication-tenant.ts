@@ -60,7 +60,11 @@ const authenticate = Authentication.layer(
   Effect.gen(function* () {
     const verifier = yield* Verifier;
 
-    return (token: Redacted.Redacted) =>
+    return ({
+      credential: token,
+    }: {
+      readonly credential: Redacted.Redacted;
+    }) =>
       Effect.gen(function* () {
         const actor = yield* verifier.verify(token);
 

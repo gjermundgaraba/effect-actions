@@ -94,7 +94,7 @@ const SignedIn = Authentication.make("surfaces-agree.SignedIn", Caller, {
   principal: (caller) => caller,
 });
 
-const signIn = Authentication.layer(SignedIn, (token) =>
+const signIn = Authentication.layer(SignedIn, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))
 );
 

@@ -426,7 +426,7 @@ describe("public and protected actions of one host", () => {
     const document = OpenApi.fromApi(Http.api);
 
     expect(document.components.securitySchemes).toStrictEqual({
-      "example.Login": { type: "http", scheme: "Bearer" },
+      "example.Login.bearer": { type: "http", scheme: "Bearer" },
     });
     expect(
       Object.fromEntries(
@@ -437,16 +437,16 @@ describe("public and protected actions of one host", () => {
       )
     ).toStrictEqual({
       "/api/status": [],
-      "/api/getUser": [{ "example.Login": [] }],
-      "/api/renameUser": [{ "example.Login": [] }],
-      "/api/double": [{ "example.Login": [] }],
-      "/api/whoAmI": [{ "example.Login": [] }],
+      "/api/getUser": [{ "example.Login.bearer": [] }],
+      "/api/renameUser": [{ "example.Login.bearer": [] }],
+      "/api/double": [{ "example.Login.bearer": [] }],
+      "/api/whoAmI": [{ "example.Login.bearer": [] }],
     });
 
     const docsResponse = await app.handler(get("/docs"));
 
     await expect(docsResponse.text()).resolves.toContain(
-      '"securitySchemes":{"example.Login":{"type":"http","scheme":"Bearer"}}'
+      '"securitySchemes":{"example.Login.bearer":{"type":"http","scheme":"Bearer"}}'
     );
   });
 
@@ -659,7 +659,11 @@ describe("the MCP endpoint over HTTP", () => {
 
     let authentications = 0;
 
-    const verify = (token: Redacted.Redacted) =>
+    const verify = ({
+      credential: token,
+    }: {
+      readonly credential: Redacted.Redacted;
+    }) =>
       Effect.suspend(() => {
         authentications += 1;
 
