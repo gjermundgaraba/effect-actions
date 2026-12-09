@@ -22,7 +22,7 @@ src/
 ├── platform/
 │   ├── better-auth.ts the Better Auth instance, as a service, and its hook
 │   ├── login.ts       the served descriptor's provider, from Better Auth
-│   ├── mcp-login.ts   the MCP endpoint's provider, from OAuth access tokens, and its discovery
+│   ├── mcp-login.ts   the MCP endpoint's provider, from OAuth access tokens
 │   └── notes.ts       the notes' store on the SqlClient Better Auth shares
 ├── Api.ts             the HTTP binding of a descriptor
 ├── routes.ts          the actions over JSON and MCP, and Better Auth's routes

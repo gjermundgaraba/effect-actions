@@ -78,8 +78,6 @@ export const demoUrl = "http://localhost:3000";
 
 export const mcpResource = `${demoUrl}/mcp`;
 
-export const issuer = `${demoUrl}/api/auth`;
-
 export const demoOptions = {
   baseURL: demoUrl,
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
@@ -190,17 +188,16 @@ A browser signs in with Better Auth's own client, `createAuthClient` from `bette
 
 ## Sign in from an MCP client
 
-An MCP client signs its user in through OAuth: the instance issues access tokens with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does, and the MCP endpoint takes a Bearer token alone, `McpLogin`. Its provider's `lookup` is `BetterAuth.accessToken({ resource })`, which verifies the token was issued for the endpoint, so `identity` takes the token's claims; `protectedResource` publishes the same `resource` and the instance's issuer for the client's discovery, and `authorizationServer` serves the issuer's metadata at the root, outside `basePath`, where a client looks for it.
+An MCP client signs its user in through OAuth: the instance issues access tokens with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does, and the MCP endpoint takes a Bearer token alone, `McpLogin`. Its provider's options are `OAuth.accessToken({ resource, scopes })`, which verifies the token was issued for the endpoint, so `identity` takes the token's claims, and publishes the same `resource` with the instance's issuer for the client's discovery; `Auth.routes` serves the issuer's metadata where a client looks for it.
 
 ```ts example=better-auth-notes/src/platform/mcp-login.ts
-import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
+import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Effect, Layer, Schema } from "effect";
-import { HttpEffect, HttpRouter } from "effect/http";
+import { Effect, Schema } from "effect";
 
 import { McpLogin } from "../identity/Identity.js";
-import { Auth, issuer, mcpResource } from "./better-auth.js";
+import { Auth, mcpResource } from "./better-auth.js";
 
 const Claims = Schema.Struct({ sub: Schema.String, email: Schema.String });
 
@@ -212,24 +209,7 @@ export const authenticateMcp = BetterAuth.layer(
       Effect.map(({ sub, email }) => ({ id: sub, email })),
       Effect.mapError(() => new Action.Unauthenticated())
     ),
-  {
-    lookup: BetterAuth.accessToken({ resource: mcpResource }),
-    protectedResource: {
-      resource: mcpResource,
-      authorizationServers: [issuer],
-      scopesSupported: ["notes"],
-    },
-  }
-);
-
-export const authorizationServer = Layer.unwrap(
-  Auth.useSync(({ instance }) =>
-    HttpRouter.add(
-      "GET",
-      `/.well-known/oauth-authorization-server${new URL(issuer).pathname}`,
-      HttpEffect.fromWebHandler(oauthProviderAuthServerMetadata(instance))
-    )
-  )
+  OAuth.accessToken({ resource: mcpResource, scopes: ["notes"] })
 );
 ```
 

@@ -8,7 +8,7 @@ import { McpLogin } from "./identity/Identity.js";
 import { notes } from "./notes/handlers.js";
 import { Auth } from "./platform/better-auth.js";
 import { authenticate } from "./platform/login.js";
-import { authenticateMcp, authorizationServer } from "./platform/mcp-login.js";
+import { authenticateMcp } from "./platform/mcp-login.js";
 
 const implementations = [notes, identity];
 
@@ -19,6 +19,5 @@ export const routes = Layer.mergeAll(
     version: "1.0.0",
     authentication: McpLogin,
   }),
-  Auth.routes,
-  authorizationServer
+  Auth.routes
 ).pipe(Layer.provide([authenticate, authenticateMcp]));

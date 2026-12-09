@@ -1,6 +1,7 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
+import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
@@ -64,18 +65,17 @@ const served = CoreTesting.layer(
     Action.implement(WhoAmI, () => CurrentUser.useSync((user) => user), {
       authorize: Action.allowAll,
     }),
-  ])
-).pipe(
-  Layer.provide(
-    BetterAuth.layer(
-      Login,
-      Auth,
-      ({ sub }) => Effect.succeed({ id: sub ?? "", email: "" }),
-      { lookup: BetterAuth.accessToken({ resource: notes }) }
+  ]).pipe(
+    Layer.provide(
+      BetterAuth.layer(
+        Login,
+        Auth,
+        ({ sub }) => Effect.succeed({ id: sub ?? "", email: "" }),
+        OAuth.accessToken({ resource: notes, scopes: ["notes"] })
+      )
     )
-  ),
-  Layer.provideMerge(Auth.layer)
-);
+  )
+).pipe(Layer.provideMerge(Auth.layer));
 
 const whoAmI = (token: string) =>
   Effect.flatMap(
@@ -89,9 +89,9 @@ const whoAmI = (token: string) =>
       Effect.map(response.json, (body) => ({ status: response.status, body }))
   );
 
-describe("BetterAuth.accessToken", () => {
+describe("OAuth.accessToken", () => {
   it.effect(
-    "resolves a user's access token for the resource to the identity, and refuses one for another resource and a session token",
+    "resolves a user's access token for the resource to the identity, refuses one for another resource and a session token, and publishes the resource with the instance's issuer",
     () =>
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
@@ -111,6 +111,16 @@ describe("BetterAuth.accessToken", () => {
           )).status
         ).toBe(401);
         expect((yield* whoAmI(ada.token)).status).toBe(401);
+
+        const discovery = yield* HttpClient.get(
+          "/.well-known/oauth-protected-resource/mcp"
+        );
+
+        expect(yield* discovery.json).toMatchObject({
+          resource: notes,
+          authorization_servers: ["http://localhost/api/auth"],
+          scopes_supported: ["notes"],
+        });
       }).pipe(Effect.provide(served))
   );
 });
