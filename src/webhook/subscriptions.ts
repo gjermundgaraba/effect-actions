@@ -17,8 +17,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { HttpRouter, HttpServerRequest } from "effect/http";
-import type { HttpClient } from "effect/http";
+import { HttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 import type { Dns } from "effect/net";
 
 import type { SigningSecret } from "../contract/callback.js";
@@ -166,6 +165,18 @@ export const makeWebhooks = (
 > =>
   Effect.gen(function* () {
     const built = yield* Effect.context<HttpClient.HttpClient>();
+
+    const client = HttpClient.mapRequestEffect(
+      yield* HttpClient.HttpClient,
+      (request) => {
+        const url = new URL(request.url);
+
+        return trusted(url, policy.allowedCallbacks)
+          ? Effect.succeed(request)
+          : Effect.as(checkedHost(url, policy.dns), request);
+      }
+    );
+
     const workers = yield* FiberMap.make<string>();
     const held = new Map<string, Held>();
 
@@ -267,9 +278,7 @@ export const makeWebhooks = (
                   ? [subscription.secret.key, subscription.previous.key]
                   : [subscription.secret.key],
             },
-            trusted(subscription.url, policy.allowedCallbacks)
-              ? Effect.void
-              : checkedHost(subscription.url, policy.dns)
+            client
           ),
           built
         )
@@ -535,7 +544,7 @@ export const makeWebhooks = (
               body: JSON.stringify({ type: "verification", challenge }),
               keys: [secret.key],
             },
-            checkedHost(url, policy.dns)
+            client
           ),
           built
         ).pipe(
