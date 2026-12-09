@@ -10,7 +10,6 @@ import {
   Effect,
   Layer,
   Option,
-  Predicate,
   Redacted,
   Schema,
   Stream,
@@ -1137,7 +1136,7 @@ describe("an error a descriptor declares", () => {
       }).pipe(Effect.provide(Testing.layer(routes)))
   );
 
-  it("is sent as its status and the JSON its schema encodes, its text as it is, no-store and unchallenged, on the action route, the MCP endpoint, a protect route and refusalResponse alike", async () => {
+  it("is sent as its status and the JSON its schema encodes, its text as it is, no-store and unchallenged, on the action route, the MCP endpoint, a protect route and admit alike", async () => {
     const web = serve(routes);
 
     const action = await jsonAnswerOf(
@@ -1163,11 +1162,12 @@ describe("an error a descriptor declares", () => {
     );
 
     const outside = await jsonAnswerOf(
-      HttpServerResponse.toWeb(
-        Authentication.refusalResponse(unavailable, {
-          authentication: Checked,
-          scheme: "bearer",
-        })
+      await Effect.runPromise(
+        Effect.flip(
+          Authentication.admit(Checked, {
+            headers: { authorization: "Bearer down" },
+          })
+        ).pipe(Effect.map(HttpServerResponse.toWeb), Effect.provide(provider))
       )
     );
 
@@ -1242,15 +1242,6 @@ describe("an error a descriptor declares", () => {
       "1",
       Schema.encodeSync(Schema.toCodecJson(Action.Unavailable))(down),
     ]);
-  });
-
-  it("is the only failure besides a refusal refusalResponse renders", () => {
-    expect(() =>
-      // @ts-expect-error -- Without the descriptor declaring it, it is no answer authentication gives.
-      Authentication.refusalResponse(unavailable)
-    ).toThrow(
-      "Not a refusal, nor an error the authentication declares: pass the descriptor declaring it as `authentication`, or answer the error yourself"
-    );
   });
 });
 
@@ -1703,33 +1694,6 @@ describe("Basic", () => {
       }).pipe(Effect.provide(Testing.layer(routes)));
     }
   );
-
-  it("answers a host route's refusal as its routes do, through refusal", async () => {
-    const web = serve(
-      ActionHttp.layer(
-        ActionHttp.make([Identify], { authentication: Basic }),
-        identify
-      ).pipe(Layer.provide(basic))
-    );
-
-    const route = await web.handler(request());
-
-    for (const error of [
-      new Action.Unauthenticated(),
-      new Action.Forbidden({ scopes: ["a"] }),
-    ]) {
-      const own = Authentication.refusalResponse(error, {
-        authentication: Basic,
-      });
-
-      expect(own.headers["www-authenticate"]).toBe(
-        Predicate.isTagged(error, "Unauthenticated")
-          ? route.headers.get("www-authenticate")
-          : undefined
-      );
-      expect(own.headers["cache-control"]).toBe("no-store");
-    }
-  });
 });
 
 const answersPresentingSecrets = async (

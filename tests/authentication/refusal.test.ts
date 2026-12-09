@@ -1,16 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
+import { Cause, Context, Effect, Exit, Layer, Redacted, Schema } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpApiSecurity } from "effect/http-api";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import {
@@ -19,7 +10,6 @@ import {
 } from "../../src/authentication/refusal.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
-import { admit } from "../support/app/authentication-upgrade.js";
 import { authenticate } from "../support/app/authentication.js";
 import { authorize, CurrentActor } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
@@ -123,15 +113,24 @@ describe("refusal", () => {
       "Bearer x",
     ],
   ] as const)(
-    "answers %s as a protected route does, with and without a resource",
+    "admits outside the router answering %s as a protected route does, with and without a resource",
     async ([, error, header]) => {
       for (const protectedResource of [undefined, resource]) {
-        const outside = HttpServerResponse.toWeb(
-          Authentication.refusalResponse(error, {
-            protectedResource,
-            scheme:
-              header?.startsWith("Bearer ") === true ? "bearer" : undefined,
-          })
+        const outside = await Effect.runPromise(
+          Effect.flip(
+            Authentication.admit(CallerLogin, {
+              headers: header === undefined ? {} : { authorization: header },
+            })
+          ).pipe(
+            Effect.map(HttpServerResponse.toWeb),
+            Effect.provide(
+              Authentication.layer(
+                CallerLogin,
+                () => Effect.fail(error),
+                protectedResource === undefined ? {} : { protectedResource }
+              ).pipe(Layer.provide(HttpRouter.layer))
+            )
+          )
         );
 
         await expect(readAsClient(outside)).resolves.toStrictEqual(
@@ -160,18 +159,6 @@ describe("refusal", () => {
       cacheControl: "no-store",
       challenge: `Bearer scope="docs:read", resource_metadata="${metadata}"`,
     });
-
-    const presented = Authentication.refusalResponse(
-      new Action.Unauthenticated(),
-      {
-        protectedResource: resource,
-        scheme: "bearer",
-      }
-    );
-
-    expect(presented.headers["www-authenticate"]).toBe(
-      `Bearer error="invalid_token", scope="docs:read", resource_metadata="${metadata}"`
-    );
   });
 
   it("refuses a resource with a fragment, a bare `#` included, which its discovery would never answer, as Authentication.layer does", () => {
@@ -297,76 +284,6 @@ describe("the Refusal and BuiltIn schemas", () => {
   });
 });
 
-describe("bearerTokenOf", () => {
-  const headers = [
-    undefined,
-    "",
-    "alice",
-    "Bearer",
-    "Bearer ",
-    "Bearer   ",
-    "Bearer alice",
-    "Bearer alice ",
-    " Bearer alice",
-    "Bearer  alice",
-    "bearer alice",
-    "BEARER alice",
-    "Bearer a b",
-    "Bearer\talice",
-    "Bearer \talice",
-    "Bearer alice\t",
-    "Bearerx alice",
-    "Basic x",
-  ];
-
-  it.for([
-    ["Bearer alice", "alice"],
-    ["Bearer alice ", "alice"],
-    ["bearer alice", "alice"],
-    ["Bearer a b", "a b"],
-    ["Bearer", undefined],
-    ["alice", undefined],
-    ["Basic x", undefined],
-  ] as const)("reads %s", ([header, token]) => {
-    expect(
-      Option.getOrUndefined(
-        Option.map(Authentication.bearerTokenOf(header), Redacted.value)
-      )
-    ).toBe(token);
-  });
-
-  it.effect(
-    "reads a header as Effect's own Bearer scheme reads a request's",
-    () =>
-      Effect.gen(function* () {
-        for (const header of headers) {
-          const request = new Request("http://localhost/", {
-            headers: header === undefined ? {} : { authorization: header },
-          });
-
-          const native = yield* HttpApiBuilder.securityDecode(
-            HttpApiSecurity.bearer
-          ).pipe(
-            Effect.provideService(
-              HttpServerRequest.HttpServerRequest,
-              HttpServerRequest.fromWeb(request)
-            ),
-            Effect.provideService(HttpServerRequest.ParsedSearchParams, {})
-          );
-
-          const token = Authentication.bearerTokenOf(
-            request.headers.get("authorization")
-          );
-
-          expect([
-            header,
-            Option.getOrElse(Option.map(token, Redacted.value), () => ""),
-          ]).toStrictEqual([header, Redacted.value(native)]);
-        }
-      })
-  );
-});
-
 describe("an upgrade handler admitting outside the router", () => {
   const Write = Action.make("write", {
     description: "Write",
@@ -378,36 +295,71 @@ describe("an upgrade handler admitting outside the router", () => {
     authorize,
   });
 
-  it.for([undefined, "Bearer alice", "Bearer reader", "Bearer a b", "Basic x"])(
-    "admits %s as the routes do",
-    async (header) => {
-      const admitted = await Effect.runPromise(
-        Effect.match(admit(header), {
-          onFailure: (response) => ({
-            status: response.status,
-            challenge: response.headers.get("www-authenticate"),
-          }),
-          onSuccess: () => ({ status: 200, challenge: null }),
-        })
-      );
+  const Visitor = Authentication.make("refusal.Visitor", Caller, {
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      key: HttpApiSecurity.apiKey({ in: "query", key: "key" }),
+      bearer: HttpApiSecurity.bearer,
+    },
+    principal: (caller) => caller,
+  });
 
-      const request = post("/api/write");
-
-      if (header !== undefined) {
-        request.headers.set("authorization", header);
-      }
-
-      const response = await serve(
-        ActionHttp.layer(
-          ActionHttp.make([Write], { authentication: Login }),
-          writingAuthorizedAsAdmit
-        ).pipe(Layer.provide(authenticate))
-      ).handler(request);
-
-      expect(admitted).toStrictEqual({
-        status: response.status,
-        challenge: response.headers.get("www-authenticate"),
-      });
-    }
+  it.effect.each([
+    [
+      "a Node request's cookie",
+      { url: "/socket", headers: { cookie: ["theme=dark; session=s1"] } },
+      "session:s1",
+    ],
+    [
+      "a Node request's query key",
+      { url: "/socket?room=1&key=k1", headers: {} },
+      "key:k1",
+    ],
+    [
+      "a web Request's bearer token",
+      new Request("https://api.example.com/socket", {
+        headers: { authorization: "Bearer t1" },
+      }),
+      "bearer:t1",
+    ],
+  ] as const)("admits by %s", ([, request, expected]) =>
+    Effect.gen(function* () {
+      expect(yield* Authentication.admit(Visitor, request)).toBe(expected);
+    }).pipe(
+      Effect.provide(
+        Authentication.layer(Visitor, ({ scheme, credential }) =>
+          Effect.succeed(`${scheme}:${Redacted.value(credential)}`)
+        )
+      )
+    )
   );
+
+  it("answers a refusal its run fails with as the route answers its authorizer's", async () => {
+    const request = post("/api/write");
+    request.headers.set("authorization", "Bearer reader");
+
+    const outside = await Effect.runPromise(
+      Effect.flip(
+        Authentication.admit(
+          Login,
+          { headers: { authorization: "Bearer reader" } },
+          authorize(Write)
+        )
+      ).pipe(
+        Effect.map(HttpServerResponse.toWeb),
+        Effect.provide(authenticate.pipe(Layer.provide(HttpRouter.layer)))
+      )
+    );
+
+    const response = await serve(
+      ActionHttp.layer(
+        ActionHttp.make([Write], { authentication: Login }),
+        writingAuthorizedAsAdmit
+      ).pipe(Layer.provide(authenticate))
+    ).handler(request);
+
+    await expect(readAsClient(outside)).resolves.toStrictEqual(
+      await readAsClient(response)
+    );
+  });
 });

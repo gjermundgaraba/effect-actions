@@ -1,6 +1,5 @@
 import {
   Cause,
-  Context,
   Data,
   Effect,
   ErrorReporter,
@@ -13,12 +12,10 @@ import {
   Stream,
 } from "effect";
 import type { Duration } from "effect";
-import { HttpClientRequest, HttpServerRequest } from "effect/http";
-import type { Headers } from "effect/http";
 import { Rpc, RpcGroup } from "effect/rpc";
 import type { RpcMiddleware } from "effect/rpc";
 
-import { providerOf } from "../authentication/provider.js";
+import { providerOf, requesting } from "../authentication/provider.js";
 import type { Any as Authentication } from "../authentication/provider.js";
 import type * as Action from "../contract/Action.js";
 import {
@@ -72,24 +69,6 @@ import { isUnknownTag, polledTransportOf, streamingOf } from "./watch.js";
 
 const streams = (action: Action.Any) =>
   !Answering.$is("Value")(answeringOf(action));
-
-class CurrentRequestState extends Context.Service<
-  CurrentRequestState,
-  unknown
->()("effect/http/HttpEffect/CurrentRequestState") {}
-
-const withSyntheticRequestFromHeaders =
-  (headers: Headers.Headers) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.updateContext(effect, Context.omit(CurrentRequestState)).pipe(
-      Effect.provideService(
-        HttpServerRequest.HttpServerRequest,
-        HttpServerRequest.fromClientRequest(
-          HttpClientRequest.get("/", { headers })
-        )
-      ),
-      Effect.provideService(HttpServerRequest.ParsedSearchParams, {})
-    );
 
 type CallOptions = Parameters<
   RpcMiddleware.RpcMiddleware<never, never, never>
@@ -857,12 +836,12 @@ export const verifyingNative = (
   verify: Verification,
   { headers }: CallOptions
 ) =>
-  withSyntheticRequestFromHeaders(headers)(verify).pipe(
+  requesting({ headers })(verify).pipe(
     Effect.catchCauseIf(Cause.hasDies, concealed)
   );
 
 const requested: Step = (effect, { headers }) =>
-  withSyntheticRequestFromHeaders(headers)(effect);
+  requesting({ headers })(effect);
 
 export type InputCheck = (
   contract: Action.Any | Event.Any,

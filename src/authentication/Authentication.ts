@@ -4,7 +4,6 @@ import {
   Function,
   Layer,
   Match,
-  Option,
   Predicate,
   Redacted,
 } from "effect";
@@ -27,14 +26,16 @@ import { assertDistinctTags, errorList } from "../contract/declared.js";
 import type { ErrorsOf } from "../contract/declared.js";
 import {
   builtIns,
+  isUnavailable,
   scopeToken,
   Unauthenticated,
   Unavailable,
 } from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
 import type { Known } from "../contract/implementation.js";
-import { providerOf, schemesOf } from "./provider.js";
+import { providerOf, requesting, schemesOf } from "./provider.js";
 import type {
+  Admitting,
   Any,
   Credential,
   Descriptor,
@@ -56,26 +57,8 @@ import {
   isRefusal,
   isStepUp,
   plain,
+  responseOf,
 } from "./refusal.js";
-
-const bearerAuthorizationHeader = /^[ \t]*Bearer +(?<token>.*[^ \t])[ \t]*$/iu;
-
-/**
- * The bearer token of an `Authorization` header, `authorization`, or none, read as Effect's
- * `HttpApiSecurity.bearer` reads it for routes and MCP: the scheme matched case-insensitively,
- * as RFC 9110 requires, and the token `Redacted`. It is for a caller the router never routes,
- * which holds the header and no request; a route of the host's own is authenticated by
- * `protect`.
- */
-export const bearerTokenOf = (
-  authorization: string | null | undefined
-): Option.Option<Redacted.Redacted> =>
-  Option.map(
-    Option.fromNullishOr(
-      bearerAuthorizationHeader.exec(authorization ?? "")?.groups?.["token"]
-    ),
-    (token): Redacted.Redacted => Redacted.make(token)
-  );
 
 /** An OAuth protected resource (RFC 9728), as `layer` publishes it. */
 export interface ProtectedResource {
@@ -211,24 +194,13 @@ const nonBearerChallengeOf = (
   );
 
 /** What `refusalResponse` answers about. */
-export interface RefusalResponseOptions<D extends Any = Any> {
-  /**
-   * The descriptor refusing, whose scheme decides the challenge as on its routes: Bearer's when
-   * left out, as `protectedResource` and `scheme` shape it; what another scheme gives up
-   * is on `Options.security`. An error it declares is sent as its endpoints declare it.
-   */
-  readonly authentication?: D | undefined;
+export interface RefusalResponseOptions {
   /**
    * The OAuth protected resource refusing, the one given to `layer`: every challenge then names
    * its metadata URL, and a 401's its `scopesRequired`. Where `layer` builds the resource from
    * configuration, build this one from the same configuration.
    */
   readonly protectedResource?: ProtectedResource | undefined;
-  /**
-   * The scheme the refused credential was presented under, the `scheme` the verifier was called
-   * with, which decides whether a 401 names `invalid_token`: none when no credential was presented.
-   */
-  readonly scheme?: (keyof D["security"] & string) | undefined;
 }
 
 type Answering = <E, R>(
@@ -239,6 +211,9 @@ interface Refusing {
   readonly schemes: readonly Scheme[];
   readonly missing: Unauthenticated;
   readonly challenge: (chosen: Scheme | undefined) => string | undefined;
+  readonly refused: (
+    error: Refusal | Unavailable
+  ) => HttpServerResponse.HttpServerResponse;
   readonly response: (
     error: unknown
   ) => HttpServerResponse.HttpServerResponse | undefined;
@@ -273,6 +248,14 @@ const refusingOf = (
         ])
       : nonBearerChallengeOf(scheme.security, name);
 
+  const refused = (error: Refusal | Unavailable) => {
+    if (!isRefusal(error)) {
+      return responseOf(Unavailable, error);
+    }
+
+    return oauth ? answer(error, metadataUrl) : plain(error);
+  };
+
   return {
     schemes,
     missing: new Unauthenticated({
@@ -287,13 +270,11 @@ const refusingOf = (
 
       return challenges.length === 0 ? undefined : challenges.join(", ");
     },
-    response: (error) => {
-      if (!isRefusal(error)) {
-        return declaredResponse([Unavailable, ...declared], error);
-      }
-
-      return oauth ? answer(error, metadataUrl) : plain(error);
-    },
+    refused,
+    response: (error) =>
+      isRefusal(error) || isUnavailable(error)
+        ? refused(error)
+        : declaredResponse(declared, error),
     stepUp: (route) =>
       oauth
         ? Effect.catchIf(route, isStepUp, (error) =>
@@ -305,41 +286,22 @@ const refusingOf = (
   };
 };
 
-type DeclaredOf<D> = D extends { readonly error: infer E extends Errors }
-  ? E[number]["Type"]
-  : never;
-
 /**
- * The response `layer` answers a refusal with, for a caller the router never routes, such as a
- * Node `upgrade` handler admitting a socket, which holds a header and no request: read its token
- * with `bearerTokenOf`, verify it with the routes' verifier, `{ scheme: "bearer", credential }`,
- * and answer a failure with this, naming that `scheme`. It
- * holds the refusal's status and JSON, `Cache-Control: no-store` and the challenge `options`
- * decide: under Bearer an `Unauthenticated`'s, or the `insufficient_scope` of a `Forbidden`
- * naming scopes. `HttpServerResponse.toWeb` gives it as a web `Response`.
+ * The response a Bearer route answers a refusal with, for a refusal no provider verified, such
+ * as a forward-auth check's: the refusal's status and JSON, `Cache-Control: no-store` and its
+ * challenge, an `Unauthenticated`'s naming no `invalid_token`, or the `insufficient_scope` of a
+ * `Forbidden` naming scopes. `HttpServerResponse.toWeb` gives it as a web `Response`; a caller
+ * the router never routes is admitted, and refused, with `admit`.
  */
-export const refusalResponse = <D extends Any = never>(
-  error: Refusal | Unavailable | DeclaredOf<D>,
-  options?: RefusalResponseOptions<D>
+export const refusalResponse = (
+  error: Refusal | Unavailable,
+  options?: RefusalResponseOptions
 ): HttpServerResponse.HttpServerResponse => {
-  const refusing = refusingOf(
-    options?.authentication,
-    options?.protectedResource
-  );
-
-  const response = refusing.response(error);
-
-  if (response === undefined) {
-    throw new Error(
-      "Not a refusal, nor an error the authentication declares: pass the descriptor declaring it as `authentication`, or answer the error yourself"
-    );
-  }
+  const refusing = refusingOf(undefined, options?.protectedResource);
 
   return withNoStoreAndChallenge(
-    response,
-    refusing.challenge(
-      refusing.schemes.find((scheme) => scheme.name === options?.scheme)
-    )
+    refusing.refused(error),
+    refusing.challenge(undefined)
   );
 };
 
@@ -538,7 +500,7 @@ export const make = <
   };
 };
 
-export type { Any, Descriptor, Provider } from "./provider.js";
+export type { Admitting, Any, Descriptor, Provider } from "./provider.js";
 
 /**
  * A descriptor's verifier: `{ scheme, credential }`, the name of the scheme the request chose
@@ -743,6 +705,19 @@ export function layer(
             : Effect.succeed(response);
         });
 
+      const admitted = <A>(
+        chosen: Chosen | undefined,
+        run: Effect.Effect<A, unknown, unknown>,
+        slot: Context.Key<unknown, unknown>,
+        onRefused: (
+          response: HttpServerResponse.HttpServerResponse
+        ) => Effect.Effect<A, unknown>
+      ) =>
+        Effect.matchEffect(authenticate(chosen), {
+          onFailure: (error) => Effect.flatMap(refuse(error), onRefused),
+          onSuccess: (actor) => Effect.provideService(run, slot, actor),
+        });
+
       const verified = (
         chosen: Chosen | undefined,
         route: Effect.Effect<
@@ -754,10 +729,7 @@ export function layer(
       ) => {
         const wwwAuthenticate = refusing.challenge(chosen?.scheme);
 
-        return Effect.matchEffect(authenticate(chosen), {
-          onFailure: refuse,
-          onSuccess: (actor) => Effect.provideService(route, slot, actor),
-        }).pipe(
+        return admitted(chosen, route, slot, Effect.succeed).pipe(
           Effect.onError(() => noStoreOnFailure),
           HttpEffect.withPreResponseHandler((_request, response) =>
             Effect.succeed(withNoStoreAndChallenge(response, wwwAuthenticate))
@@ -805,9 +777,89 @@ export function layer(
           verifiedRoute(
             Effect.catchIf(route, isRefusal, refuse)
           )) as Runtime["route"],
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        admit: ((run: Effect.Effect<unknown, unknown, unknown>) =>
+          Effect.flatMap(decode, (chosen) => {
+            const refused = (response: HttpServerResponse.HttpServerResponse) =>
+              Effect.fail(
+                withNoStoreAndChallenge(
+                  response,
+                  refusing.challenge(chosen?.scheme)
+                )
+              );
+
+            return admitted(
+              chosen,
+              Effect.catchIf(run, isRefusal, (error) =>
+                Effect.flatMap(refuse(error), refused)
+              ),
+              authentication.identity,
+              refused
+            );
+          })) as Runtime["admit"],
       };
     })
   );
+}
+
+/**
+ * Admits a caller the router never routes, such as a Node `upgrade` handler admitting a socket,
+ * by any scheme `authentication` declares: the provider decodes `request`'s credential and runs
+ * its verifier, as on a route, then `run`, the identity yielded when left out, as that caller. A
+ * missing or invalid credential, and a refusal `run` fails with, such as a scope check's
+ * `Forbidden`, fail with the response a protected route answers: status, JSON, `no-store` and
+ * challenge. `HttpServerResponse.toWeb` gives it as a web `Response`.
+ *
+ * **Gotchas**
+ *
+ * - It requires the provider the routes are served with: build the handler in the same layer graph as the routes, with the same `layer` value, or the verifier is built twice and a second `protectedResource` registers its discovery again.
+ * - No router middleware runs: a verifier reading a request service besides `HttpServerRequest`, and `ParsedSearchParams` from `request.url`, dies unless the caller provides it.
+ * - Nothing a verifier appends with `HttpEffect.appendPreResponseHandler`, such as a renewed cookie, reaches the caller.
+ */
+export function admit<
+  I,
+  A,
+  S extends Schemes,
+  Name extends string,
+  E extends Errors,
+>(
+  authentication: Descriptor<I, A, S, Name, E>,
+  request: Admitting
+): Effect.Effect<A, HttpServerResponse.HttpServerResponse, Provider<I, Name>>;
+export function admit<
+  I,
+  A,
+  S extends Schemes,
+  Name extends string,
+  E extends Errors,
+  X,
+  EX,
+  RX,
+>(
+  authentication: Descriptor<I, A, S, Name, E>,
+  request: Admitting,
+  run: Effect.Effect<X, EX, RX>
+): Effect.Effect<
+  X,
+  HttpServerResponse.HttpServerResponse | Exclude<EX, Refusal>,
+  | Provider<I, Name>
+  | Exclude<
+      RX,
+      | I
+      | HttpServerRequest.HttpServerRequest
+      | HttpServerRequest.ParsedSearchParams
+    >
+>;
+export function admit(
+  authentication: Any,
+  request: Admitting,
+  run: Effect.Effect<unknown, unknown, unknown> = Effect.service(
+    authentication.identity
+  )
+): Effect.Effect<unknown, unknown, unknown> {
+  return Effect.flatMap(providerOf(authentication), (provider) =>
+    provider.admit(run)
+  ).pipe(requesting(request));
 }
 
 type Provides<I> = unknown extends I ? never : I;

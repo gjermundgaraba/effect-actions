@@ -1,6 +1,6 @@
-import { Effect, Option } from "effect";
-import type { Context } from "effect";
-import type { HttpRouter, HttpServerResponse } from "effect/http";
+import { Context, Effect, Option } from "effect";
+import { HttpClientRequest, HttpServerRequest } from "effect/http";
+import type { Headers, HttpRouter, HttpServerResponse } from "effect/http";
 import type { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
 
 import type * as Action from "../contract/Action.js";
@@ -89,6 +89,13 @@ export interface Runtime {
     HttpServerResponse.HttpServerResponse,
     Exclude<E, Refusal>,
     HttpRouter.Provided
+  >;
+  readonly admit: <A, E, R>(
+    run: Effect.Effect<A, E, R>
+  ) => Effect.Effect<
+    A,
+    HttpServerResponse.HttpServerResponse | Exclude<E, Refusal>,
+    HttpServerRequest.HttpServerRequest | HttpServerRequest.ParsedSearchParams
   >;
 }
 
@@ -271,3 +278,41 @@ export const promote = <A, E, R>(
         ? Effect.provideService(run, auth.identity, actor.value)
         : Effect.fail(new Unauthenticated())
   );
+
+const CurrentRequestState = Context.Service<never, unknown>(
+  "effect/http/HttpEffect/CurrentRequestState"
+);
+
+const root = new URL("http://localhost/");
+
+/**
+ * What `admit` reads a credential from: a Node `IncomingMessage` or a web `Request` as it is.
+ */
+export interface Admitting {
+  /** The request's target, its path and query or its whole URL: `/` when left out. */
+  readonly url?: string | undefined;
+  readonly headers: Headers.Input;
+}
+
+export const requesting =
+  (request: Admitting) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const url = URL.parse(request.url ?? "/", root) ?? root;
+
+    return Effect.updateContext(effect, (context: Context.Context<R>) =>
+      Context.omit(CurrentRequestState)(context)
+    ).pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromClientRequest(
+          HttpClientRequest.get(`${url.pathname}${url.search}`, {
+            headers: request.headers,
+          })
+        )
+      ),
+      Effect.provideService(
+        HttpServerRequest.ParsedSearchParams,
+        HttpServerRequest.searchParamsFromURL(url)
+      )
+    );
+  };
