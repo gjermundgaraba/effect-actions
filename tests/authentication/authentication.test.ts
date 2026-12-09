@@ -1467,18 +1467,42 @@ describe("a scheme other than Bearer", () => {
     }
   );
 
-  it("refuses a protected resource, which only a Bearer scheme publishes", () => {
+  it("refuses a protected resource, which only a Bearer scheme publishes, given or built", async () => {
+    const refusal =
+      "A protected resource is published only for a Bearer scheme: drop `protectedResource`, or authenticate with a Bearer descriptor";
+
+    const resource = {
+      resource: "https://a.example",
+      authorizationServers: ["https://as"],
+    } as const;
+
     expect(() =>
       Authentication.layer(Session, () => Effect.succeed({ id: "alice" }), {
         // @ts-expect-error -- A cookie names no OAuth resource.
-        protectedResource: {
-          resource: "https://a.example",
-          authorizationServers: ["https://as"],
-        },
+        protectedResource: resource,
       })
-    ).toThrow(
-      "A protected resource is published only for a Bearer scheme: drop `protectedResource`, or authenticate with a Bearer descriptor"
+    ).toThrow(refusal);
+
+    const built = serve(
+      ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: Session }),
+        identify
+      ).pipe(
+        Layer.provide(
+          Authentication.layer(
+            Session,
+            Effect.succeed({
+              verify: () => Effect.succeed({ id: "alice" }),
+              protectedResource: resource,
+            })
+          )
+        )
+      )
     );
+
+    await expect(
+      built.handler(new Request("http://localhost/api/identify"))
+    ).rejects.toThrow(refusal);
   });
 });
 

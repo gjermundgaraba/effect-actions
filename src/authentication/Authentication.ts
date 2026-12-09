@@ -523,11 +523,7 @@ export type Verify<A, S extends Schemes, R, E = never> = (
   credential: Presented<S>
 ) => Effect.Effect<A, Refusal | Unavailable | E, R>;
 
-type Publishing<S> = [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
-  ? undefined
-  : ProtectedResource | undefined;
-
-type ResourceOf<S> = [Publishing<S>] extends [undefined]
+type ResourceOf<S> = [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
   ? { readonly protectedResource?: undefined }
   : unknown;
 
@@ -577,10 +573,11 @@ export interface Built<
 > {
   /** The verifier: its rules are on `Verify`. */
   readonly verify: Verify<A, S, R, E>;
-  /** The OAuth protected resource to publish: its rules are on `LayerOptions`. */
-  readonly protectedResource?: [Publishing<S>] extends [undefined]
-    ? undefined
-    : P;
+  /**
+   * The OAuth protected resource to publish: its rules are on `LayerOptions`. Under a descriptor
+   * without a Bearer scheme, the layer refuses it when it builds.
+   */
+  readonly protectedResource?: P;
   /** The name of the cookie read: its rules are on `LayerOptions`. */
   readonly cookie?: string | undefined;
 }
