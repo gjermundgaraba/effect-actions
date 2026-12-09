@@ -69,21 +69,20 @@ const verify = (token: Redacted.Redacted) => {
 
 export const authenticate = Authentication.layer(
   Login,
-  ({ credential }) => verify(credential),
-  {
-    protectedResource: Effect.map(
-      Config.String("PUBLIC_URL").pipe(
-        Config.withDefault("http://localhost:3000")
-      ),
-      (url) =>
-        ({
-          resource: `${url}/mcp`,
-          authorizationServers: ["https://auth.example.com"],
-          scopesSupported: [scopes.read, scopes.write],
-          scopesRequired: [scopes.read],
-        }) satisfies Authentication.ProtectedResource
+  Effect.map(
+    Config.String("PUBLIC_URL").pipe(
+      Config.withDefault("http://localhost:3000")
     ),
-  }
+    (url) => ({
+      verify: ({ credential }) => verify(credential),
+      protectedResource: {
+        resource: `${url}/mcp`,
+        authorizationServers: ["https://auth.example.com"],
+        scopesSupported: [scopes.read, scopes.write],
+        scopesRequired: [scopes.read],
+      } satisfies Authentication.ProtectedResource,
+    })
+  )
 );
 ```
 
@@ -91,7 +90,7 @@ For a verifier built from startup services, see `authenticate` in [kitchen-sink/
 
 ## Publish OAuth discovery
 
-For an MCP endpoint whose users sign in through OAuth, give the Bearer descriptor's `layer` a `protectedResource`, as the verifier above does. Its rules are on `Authentication.LayerOptions.protectedResource` and on each field of `Authentication.ProtectedResource`; [kitchen-sink/test/identity/identity.test.ts](../examples/kitchen-sink/test/identity/identity.test.ts) asserts the discovery it serves.
+For an MCP endpoint whose users sign in through OAuth, return a `protectedResource` beside `verify` from the Effect building the Bearer descriptor's verifier, as the one above does. Its rules are on `Authentication.LayerOptions.protectedResource` and on each field of `Authentication.ProtectedResource`; [kitchen-sink/test/identity/identity.test.ts](../examples/kitchen-sink/test/identity/identity.test.ts) asserts the discovery it serves.
 
 ### Step up for a scope
 

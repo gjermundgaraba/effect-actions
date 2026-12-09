@@ -31,23 +31,12 @@ const inService = Effect.gen(function* () {
 
 const demoAuthorizationServer = "https://auth.example.com";
 
-const protectedResource = Effect.map(
-  publicUrl,
-  (url) =>
-    ({
-      resource: `${url}/mcp`,
-      authorizationServers: [demoAuthorizationServer],
-      scopesSupported: [scopes.read, scopes.write],
-      scopesRequired: [scopes.read],
-      resourceName: "Tracker",
-    }) satisfies Authentication.ProtectedResource
-);
-
 export const authenticate = Authentication.layer(
   Login,
   Effect.gen(function* () {
     const directory = yield* Directory;
     const admit = yield* inService;
+    const url = yield* publicUrl;
 
     const ofToken = Effect.fn("ofToken")(function* (token: Redacted.Redacted) {
       const memberships = yield* directory.ofToken(token);
@@ -65,13 +54,21 @@ export const authenticate = Authentication.layer(
       return member.value;
     });
 
-    return ({ scheme, credential }) =>
-      Effect.flatMap(
-        scheme === "bearer"
-          ? ofToken(credential)
-          : directory.ofSession(credential),
-        admit
-      );
-  }),
-  { protectedResource }
+    return {
+      verify: ({ scheme, credential }) =>
+        Effect.flatMap(
+          scheme === "bearer"
+            ? ofToken(credential)
+            : directory.ofSession(credential),
+          admit
+        ),
+      protectedResource: {
+        resource: `${url}/mcp`,
+        authorizationServers: [demoAuthorizationServer],
+        scopesSupported: [scopes.read, scopes.write],
+        scopesRequired: [scopes.read],
+        resourceName: "Tracker",
+      } satisfies Authentication.ProtectedResource,
+    };
+  })
 );

@@ -175,7 +175,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `make`: `security`, an API key in a header | `src/admin/Admin.ts` (`OperatorKey`) |
 | `layer`, a verifier built from startup services | `src/identity/authenticate.ts` |
 | `layer`, a plain verifier | `src/admin/authenticate.ts` |
-| `layer`: `protectedResource`, an Effect over `Config` | `src/identity/authenticate.ts` (`protectedResource`) |
+| `layer`: an Effect building `verify` and its `protectedResource` from `Config` | `src/identity/authenticate.ts` (`authenticate`) |
 | `ProtectedResource` | `src/identity/authenticate.ts` |
 | A request service the verifier reads, and its order | `src/identity/workspace-header.ts`, `src/routes.ts` (`publicRoutes`) |
 | `protect`, a route of the host's own | `src/attachments/download.ts` |

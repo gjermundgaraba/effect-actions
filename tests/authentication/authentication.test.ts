@@ -1369,7 +1369,7 @@ describe("a scheme other than Bearer", () => {
               Redacted.value(session) === "s1"
                 ? Effect.succeed({ id: "alice" })
                 : Effect.fail(new Action.Unauthenticated()),
-            { cookie: Effect.succeed("__Secure-session") }
+            { cookie: "__Secure-session" }
           )
         )
       )
@@ -1932,11 +1932,13 @@ describe("authentication around a surface", () => {
 
           const { prefix } = yield* Tokens;
 
-          return ({
-            credential: token,
-          }: {
-            readonly credential: Redacted.Redacted;
-          }) => Effect.succeed({ id: `${prefix}${Redacted.value(token)}` });
+          return {
+            verify: ({
+              credential: token,
+            }: {
+              readonly credential: Redacted.Redacted;
+            }) => Effect.succeed({ id: `${prefix}${Redacted.value(token)}` }),
+          };
         })
       );
 
@@ -2223,12 +2225,16 @@ describe("Authentication.layer beside other middleware", () => {
   const buildVerifier = Effect.gen(function* () {
     const { verify: check } = yield* Verifier;
 
-    return ({
-      credential: token,
-    }: {
-      readonly credential: Redacted.Redacted;
-    }) =>
-      Effect.flatMap(Tenant, (tenant) => check(tenant, Redacted.value(token)));
+    return {
+      verify: ({
+        credential: token,
+      }: {
+        readonly credential: Redacted.Redacted;
+      }) =>
+        Effect.flatMap(Tenant, (tenant) =>
+          check(tenant, Redacted.value(token))
+        ),
+    };
   });
 
   const authentication = Authentication.layer(Login, buildVerifier, {

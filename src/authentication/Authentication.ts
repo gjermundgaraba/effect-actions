@@ -523,40 +523,67 @@ export type Verify<A, S extends Schemes, R, E = never> = (
   credential: Presented<S>
 ) => Effect.Effect<A, Refusal | Unavailable | E, R>;
 
-/** What `layer` takes besides the descriptor and the verifier. */
-export interface LayerOptions<EP = never, RP = never, EC = never, RC = never> {
+type Publishing<S> = [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
+  ? undefined
+  : ProtectedResource | undefined;
+
+type ResourceOf<S> = [Publishing<S>] extends [undefined]
+  ? { readonly protectedResource?: undefined }
+  : unknown;
+
+/** What `layer` takes besides the descriptor and the verifier, for the schemes `S`. */
+export type LayerOptions<
+  S extends Schemes = Schemes,
+  P extends ProtectedResource | undefined = ProtectedResource | undefined,
+> = {
   /**
-   * Bearer only: the OAuth protected resource (RFC 9728) to publish, or an Effect building it
-   * when the provider is built; left out, or built as `undefined`, nothing is published. The
-   * provider then serves its discovery and names it in every challenge, so an MCP client given a
-   * 401 finds the authorization server; without it the challenge names nowhere to sign in.
+   * Bearer only: the OAuth protected resource (RFC 9728) to publish; left out, or `undefined`,
+   * nothing is published. The provider then serves its discovery and names it in every challenge,
+   * so an MCP client given a 401 finds the authorization server; without it the challenge names
+   * nowhere to sign in.
    *
    * **Gotchas**
    *
    * - Under another scheme it is a type error, or, for an `Http` scheme the types cannot tell from Bearer, a throw at `layer`.
-   * - A literal URL is right in one deployment only: in every other, the published `resource` and each challenge's metadata URL name another server, where an MCP client then looks for its authorization server; give an Effect reading configuration.
+   * - A literal URL is right in one deployment only: in every other, the published `resource` and each challenge's metadata URL name another server, where an MCP client then looks for its authorization server; return it from the Effect building the verifier, read from configuration.
    * - Discovery is public: it answers before routing, to any origin, so no authentication and no route middleware, `RequestPolicy`'s included, covers it; global middleware covers it only when provided after the provider.
    */
-  readonly protectedResource?:
-    | ProtectedResource
-    | Effect.Effect<ProtectedResource | undefined, EP, RP>;
+  readonly protectedResource?: P;
   /**
-   * The name the provider reads the descriptor's cookie schemes from, or an Effect building it
-   * when the provider is built; the descriptor's own when left out. It is for a cookie the server
-   * names per deployment, as an auth library does over HTTPS, so one descriptor serves the server
-   * and its clients, whose browsers send the cookie on their own. A descriptor without a cookie
+   * The name the provider reads the descriptor's cookie schemes from; the descriptor's own when
+   * left out. It is for a cookie the server names per deployment, as an auth library does over
+   * HTTPS, so one descriptor serves the server and its clients, whose browsers send the cookie on
+   * their own: return it from the Effect building the verifier. A descriptor without a cookie
    * scheme reads none.
    *
    * **Gotchas**
    *
    * - The descriptor keeps its own name, so the OpenAPI document and a client that sets the cookie itself, with `HttpApiClient.securityEncode`, use that one: such a client is refused unless the names agree.
    */
-  readonly cookie?: string | Effect.Effect<string, EC, RC>;
-}
+  readonly cookie?: string | undefined;
+} & ResourceOf<S>;
 
-type ResourceOf<S> = [Extract<S[keyof S], HttpApiSecurity.Http>] extends [never]
-  ? { readonly protectedResource?: undefined }
-  : unknown;
+/**
+ * What the Effect building a verifier returns: the verifier, and the provider's parts decided
+ * when it is built, such as a `protectedResource` or a `cookie` read from configuration or a
+ * service, each replacing the option of its name.
+ */
+export interface Built<
+  A,
+  S extends Schemes,
+  R,
+  E = never,
+  P extends ProtectedResource | undefined = ProtectedResource | undefined,
+> {
+  /** The verifier: its rules are on `Verify`. */
+  readonly verify: Verify<A, S, R, E>;
+  /** The OAuth protected resource to publish: its rules are on `LayerOptions`. */
+  readonly protectedResource?: [Publishing<S>] extends [undefined]
+    ? undefined
+    : P;
+  /** The name of the cookie read: its rules are on `LayerOptions`. */
+  readonly cookie?: string | undefined;
+}
 
 interface Chosen {
   readonly scheme: Scheme;
@@ -572,12 +599,7 @@ type Erased = (
   presented: Presented<Schemes>
 ) => Effect.Effect<unknown, unknown, unknown>;
 
-type Resource =
-  | ProtectedResource
-  | Effect.Effect<ProtectedResource | undefined, unknown, unknown>
-  | undefined;
-
-type Cookie = string | Effect.Effect<string, unknown, unknown> | undefined;
+type ErasedBuilt = { readonly verify: Erased } & LayerOptions;
 
 const readFrom =
   (cookie: string | undefined) =>
@@ -589,7 +611,8 @@ const readFrom =
       : security;
 
 /**
- * The provider of `authentication`: `verify`, or an Effect building it once per layer graph, run on
+ * The provider of `authentication`: `verify`, or an Effect building it once per layer graph with the
+ * provider's other parts, `Built`, run on
  * each remote request a protected action receives, and on every request presenting a credential
  * to an MCP endpoint that serves one, with the scheme the request chose and its credential. A
  * Bearer scheme may publish the OAuth protected resource `protectedResource`, on the
@@ -609,63 +632,67 @@ export function layer<
   R,
   EX = never,
   RX = never,
-  P extends Resource = undefined,
-  C extends Cookie = undefined,
+  P extends ProtectedResource | undefined = undefined,
+  Q extends ProtectedResource | undefined = undefined,
 >(
   authentication: Descriptor<I, A, S, Name, E>,
   verify:
     | Verify<NoInfer<A>, NoInfer<S>, R, NoInfer<E[number]["Type"]>>
     | Effect.Effect<
-        Verify<NoInfer<A>, NoInfer<S>, R, NoInfer<E[number]["Type"]>>,
+        Built<NoInfer<A>, NoInfer<S>, R, NoInfer<E[number]["Type"]>, Q>,
         EX,
         RX
       >,
-  options?: {
-    /** The OAuth protected resource to publish: its rules are on `LayerOptions.protectedResource`. */
-    readonly protectedResource?: P;
-    /** The name of the cookie read: its rules are on `LayerOptions.cookie`. */
-    readonly cookie?: C;
-  } & ResourceOf<S>
+  options?: LayerOptions<S, P>
 ): Layer.Layer<
   Provider<I, Name>,
-  EX | Effect.Error<P> | Effect.Error<C>,
-  | ([P] extends [undefined] ? never : HttpRouter.HttpRouter)
-  | Exclude<RX | Effect.Services<P> | Effect.Services<C>, Scope.Scope>
+  EX,
+  | ([P | Q] extends [undefined] ? never : HttpRouter.HttpRouter)
+  | Exclude<RX, Scope.Scope>
   | HttpRouter.Request.From<"Requires", Exclude<R, HttpRouter.Provided>>
 >;
 export function layer(
   authentication: Any,
-  verify: Erased | Effect.Effect<Erased, unknown, unknown>,
-  options: LayerOptions<unknown, unknown, unknown, unknown> = {}
+  verify: Erased | Effect.Effect<ErasedBuilt, unknown, unknown>,
+  options: LayerOptions = {}
 ): Layer.Layer<Provider<unknown>, unknown, unknown> {
-  const { protectedResource, cookie } = options;
-
   const published = (built: ProtectedResource | undefined) => ({
     refusing: refusingOf(authentication, built),
     discovery: built === undefined ? undefined : discoveryMiddleware(built),
   });
 
-  const resource = Effect.isEffect(protectedResource)
-    ? Effect.map(protectedResource, published)
-    : Effect.succeed(published(protectedResource));
+  const optioned = published(options.protectedResource);
 
   return Layer.effect(
     authentication["~provider"],
     Effect.gen(function* () {
-      const { refusing, discovery } = yield* resource;
+      const built = Effect.isEffect(verify) ? yield* verify : { verify };
+
+      if (!Predicate.isFunction(built.verify)) {
+        return yield* Effect.die(
+          new Error(
+            "Missing verify: pass a verify function, or an Effect building `{ verify }`"
+          )
+        );
+      }
+
+      const verifier = built.verify;
+
+      const { refusing, discovery } =
+        built.protectedResource === undefined
+          ? optioned
+          : published(built.protectedResource);
 
       if (discovery !== undefined) {
         const router = yield* HttpRouter.HttpRouter;
         yield* router.addGlobalMiddleware(discovery);
       }
 
-      const read = readFrom(Effect.isEffect(cookie) ? yield* cookie : cookie);
+      const read = readFrom(built.cookie ?? options.cookie);
 
       const reading = refusing.schemes.map(
         (scheme) => [scheme, read(scheme.security)] as const
       );
-
-      const verifier = Effect.isEffect(verify) ? yield* verify : verify;
 
       const decode = Effect.gen(function* () {
         for (const [scheme, security] of reading) {

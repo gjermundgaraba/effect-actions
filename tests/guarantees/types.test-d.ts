@@ -1679,17 +1679,19 @@ export const authenticationLayerTypes = () => {
       const { verify } = yield* Verifier;
       yield* Effect.addFinalizer(() => Effect.void);
 
-      return ({
-        credential: token,
-      }: {
-        readonly credential: Redacted.Redacted;
-      }) =>
-        Effect.gen(function* () {
-          const tenant = yield* Tenant;
-          yield* HttpServerRequest.HttpServerRequest;
+      return {
+        verify: ({
+          credential: token,
+        }: {
+          readonly credential: Redacted.Redacted;
+        }) =>
+          Effect.gen(function* () {
+            const tenant = yield* Tenant;
+            yield* HttpServerRequest.HttpServerRequest;
 
-          return yield* verify(tenant, Redacted.value(token));
-        });
+            return yield* verify(tenant, Redacted.value(token));
+          }),
+      };
     })
   );
 
@@ -1756,15 +1758,13 @@ export const authenticationLayerTypes = () => {
 
   const startup = Authentication.layer(
     IdentityLogin,
-    Effect.as(Verifier, bearer),
-    {
-      protectedResource: Effect.gen(function* () {
-        const { load } = yield* Resources;
-        yield* Effect.addFinalizer(() => Effect.void);
+    Effect.gen(function* () {
+      yield* Verifier;
+      const { load } = yield* Resources;
+      yield* Effect.addFinalizer(() => Effect.void);
 
-        return yield* load;
-      }),
-    }
+      return { verify: bearer, protectedResource: yield* load };
+    })
   );
 
   expectTypeOf<Layer.Services<typeof startup>>().toEqualTypeOf<

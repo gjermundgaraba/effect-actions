@@ -105,7 +105,7 @@ describe("protected resource discovery", () => {
       Effect.sync(() => {
         built += 1;
 
-        return () => Effect.succeed("caller");
+        return { verify: () => Effect.succeed("caller") };
       }),
       {
         protectedResource: {
@@ -162,12 +162,17 @@ describe("protected resource discovery", () => {
       Effect.sync(() => {
         built += 1;
 
-        return ({
-          credential: token,
-        }: {
-          readonly credential: Redacted.Redacted;
-        }) =>
-          Effect.map(Tenant, (tenant) => `${Redacted.value(token)}@${tenant}`);
+        return {
+          verify: ({
+            credential: token,
+          }: {
+            readonly credential: Redacted.Redacted;
+          }) =>
+            Effect.map(
+              Tenant,
+              (tenant) => `${Redacted.value(token)}@${tenant}`
+            ),
+        };
       }),
       {
         protectedResource: {
@@ -239,15 +244,22 @@ describe("a resource built at startup", () => {
 
     const authentication = Authentication.layer(
       Login,
-      ({ credential: token }) =>
-        Effect.map(Tenant, (tenant) => `${Redacted.value(token)}@${tenant}`),
-      {
-        protectedResource: Effect.map(Resources, (resource) => {
-          builds.count += 1;
+      Effect.map(Resources, (resource) => {
+        builds.count += 1;
 
-          return resource;
-        }),
-      }
+        return {
+          verify: ({
+            credential: token,
+          }: {
+            readonly credential: Redacted.Redacted;
+          }) =>
+            Effect.map(
+              Tenant,
+              (tenant) => `${Redacted.value(token)}@${tenant}`
+            ),
+          protectedResource: resource,
+        };
+      })
     );
 
     return { builds, authentication };

@@ -225,8 +225,14 @@ export const declarationTypes = () => {
 
   const cookieFromConfig = Authentication.layer(
     Session,
-    Effect.map(Permissions, () => () => Effect.succeed("s")),
-    { cookie: Stranger.useSync((name) => name) }
+    Effect.gen(function* () {
+      yield* Permissions;
+
+      return {
+        verify: () => Effect.succeed("s"),
+        cookie: yield* Stranger.useSync((name) => name),
+      };
+    })
   );
 
   expectTypeOf<Layer.Services<typeof cookieFromConfig>>().toEqualTypeOf<

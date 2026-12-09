@@ -45,10 +45,10 @@ export const publishedTypes = () => {
     Auth,
     ({ user }) => Effect.succeed({ id: user.id, email: user.email }),
     {
-      protectedResource: Effect.succeed({
+      protectedResource: {
         resource: "https://a.example/mcp",
         authorizationServers: ["https://as.example"],
-      } as const),
+      },
     }
   );
 

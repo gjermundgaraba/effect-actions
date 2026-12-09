@@ -495,22 +495,6 @@ export const accessToken =
     };
   };
 
-type Published<
-  Name extends string,
-  I,
-  Id,
-  S extends Authentication.Any["security"],
-  E extends Action.Errors,
-  P extends Authentication.LayerOptions<unknown, unknown>["protectedResource"],
-> = Omit<
-  NonNullable<
-    Parameters<
-      typeof Authentication.layer<Name, I, Id, S, E, never, never, never, P>
-    >[2]
-  >,
-  "cookie"
->;
-
 type GetSession = (context: {
   readonly request: Request;
   readonly headers: Headers;
@@ -596,8 +580,7 @@ export const layer = <
   SR,
   R,
   L = SessionOf<A>,
-  P extends Authentication.LayerOptions<unknown, unknown>["protectedResource"] =
-    undefined,
+  P extends Authentication.ProtectedResource | undefined = undefined,
 >(
   descriptor: Authentication.Descriptor<I, Id, S, Name, E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
@@ -608,7 +591,7 @@ export const layer = <
     Action.Refusal | Action.Unavailable | E[number]["Type"],
     R
   >,
-  options?: LayerOptions<A, L> & Published<Name, I, Id, S, E, P>
+  options?: LayerOptions<A, L> & Authentication.LayerOptions<S, P>
 ) => {
   const lookup = options?.lookup ?? defaultLookup;
 
@@ -618,23 +601,12 @@ export const layer = <
     string
   >(descriptor.security, carrierOf);
 
-  return Authentication.layer<
-    Name,
-    I,
-    Id,
-    S,
-    E,
-    R | HttpServerRequest.HttpServerRequest,
-    never,
-    Self,
-    P,
-    Effect.Effect<string, never, Self>
-  >(
+  return Authentication.layer(
     descriptor,
     Effect.gen(function* () {
       const { instance, context } = yield* service;
 
-      return ({ scheme }: { readonly scheme: keyof S & string }) =>
+      const verify = ({ scheme }: { readonly scheme: keyof S & string }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -662,27 +634,9 @@ export const layer = <
 
           return yield* identity(found.response);
         });
+
+      return { verify, cookie: context.authCookies.sessionToken.name };
     }),
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    {
-      ...options,
-      cookie: Effect.map(
-        service,
-        ({ context }) => context.authCookies.sessionToken.name
-      ),
-    } as Parameters<
-      typeof Authentication.layer<
-        Name,
-        I,
-        Id,
-        S,
-        E,
-        never,
-        never,
-        never,
-        P,
-        Effect.Effect<string, never, Self>
-      >
-    >[2]
+    options
   );
 };

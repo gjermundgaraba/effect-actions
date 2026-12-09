@@ -60,22 +60,24 @@ const authenticate = Authentication.layer(
   Effect.gen(function* () {
     const verifier = yield* Verifier;
 
-    return ({
-      credential: token,
-    }: {
-      readonly credential: Redacted.Redacted;
-    }) =>
-      Effect.gen(function* () {
-        const actor = yield* verifier.verify(token);
+    return {
+      verify: ({
+        credential: token,
+      }: {
+        readonly credential: Redacted.Redacted;
+      }) =>
+        Effect.gen(function* () {
+          const actor = yield* verifier.verify(token);
 
-        if (actor.tenantId !== (yield* Tenant)) {
-          return yield* new Action.Forbidden({
-            message: "Not a member of this tenant.",
-          });
-        }
+          if (actor.tenantId !== (yield* Tenant)) {
+            return yield* new Action.Forbidden({
+              message: "Not a member of this tenant.",
+            });
+          }
 
-        return actor;
-      });
+          return actor;
+        }),
+    };
   })
 );
 
