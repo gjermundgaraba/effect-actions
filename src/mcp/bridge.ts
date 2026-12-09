@@ -21,12 +21,16 @@ import { inputParseOptions } from "../contract/call.js";
 import { principalOf } from "../contract/caller.js";
 import { sentError } from "../contract/codes.js";
 import * as Event from "../contract/Event.js";
-import { acquireFeeds } from "../contract/feed.js";
-import type { AnyEventImplementation, Feed } from "../contract/feed.js";
+import type { Feed } from "../contract/feed.js";
+import type {
+  AnyImplementation,
+  Contract,
+} from "../contract/implementation.js";
 import { encodeUntaggedOf } from "../contract/occurrence.js";
 import { pushed, refusalIn } from "../contract/push.js";
 import type { Pushed } from "../contract/push.js";
 import { reported } from "../contract/reported.js";
+import { servedOf as servedBy } from "../contract/serving.js";
 import { deliveryUnsupported } from "../contract/subscribe.js";
 import {
   subscriberOf,
@@ -106,7 +110,8 @@ const groupOf = (
 };
 
 export interface Serving {
-  readonly events: readonly AnyEventImplementation[];
+  readonly apps: ReadonlyArray<AnyImplementation<Contract>>;
+  readonly events: readonly Event.Any[];
   readonly authentication: Authentication | undefined;
 }
 
@@ -328,7 +333,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
     target: Target
   ) =>
     Effect.gen(function* () {
-      const feeds = yield* acquireFeeds(serving.events);
+      const { feeds } = yield* servedBy(serving.apps, authentication);
       const built = yield* Effect.context<unknown>();
 
       const send = target.context.sendNotification;

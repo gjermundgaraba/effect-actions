@@ -44,7 +44,7 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/authentication/Authentication.ts",
         "src/cli/{ActionCli,commands}.ts",
-        "src/contract/{Action,call,implementation,watch}.ts",
+        "src/contract/{Action,call,client,serving,watch}.ts",
         "src/http/{ActionHttp,client}.ts",
         "src/mcp/{ActionMcp,client}.ts",
         "src/rpc/ActionRpc.ts",
@@ -59,7 +59,7 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/authentication/provider.ts",
         "src/cli/commands.ts",
-        "src/contract/implementation.ts",
+        "src/contract/dispatch.ts",
       ],
       rules: { "typescript/method-signature-style": "off" },
     },
@@ -73,6 +73,10 @@ const lint: ReturnType<typeof config> = config({
         "tests/http/stream-types.test-d.ts",
       ],
       rules: { "typescript/no-invalid-void-type": "off" },
+    },
+    {
+      files: ["tests/guarantees/types.test-d.ts"],
+      rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
     },
     {
       files: ["src/cli/commands.ts", "src/contract/reported.ts"],
@@ -110,7 +114,7 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/authentication/Authentication.ts",
         "src/cli/{ActionCli,commands}.ts",
-        "src/contract/{Action,authorizer,call,caller,feed,idempotency,implementation,lease,push,serving,webhooks}.ts",
+        "src/contract/{Action,authorizer,call,caller,client,dispatch,feed,idempotency,implementation,lease,push,serving,webhooks}.ts",
         "src/entity/ActionEntity.ts",
         "src/http/{ActionHttp,client,events,streamed,watch}.ts",
         "src/mcp/{ActionMcp,bridge,client,reply,watch}.ts",

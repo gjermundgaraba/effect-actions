@@ -12,12 +12,13 @@ import {
 } from "effect";
 
 import type * as Action from "./Action.js";
-import { CallerKeyed, principalOf } from "./caller.js";
+import { principalOf } from "./caller.js";
 import { canonicalInput } from "./canonical.js";
 import { projectedErrors } from "./declared.js";
 import { sha256Hex } from "./digest.js";
+import type { Keeping } from "./dispatch.js";
 import { InvalidInput } from "./errors.js";
-import type { ErasedValue, Keeping } from "./implementation.js";
+import type { ErasedValue } from "./implementation.js";
 import { declaredStatus, isTransientStatus } from "./status.js";
 
 export const Kept = Schema.Struct({
@@ -182,7 +183,7 @@ export const keepingAnswers = (
       }).pipe(Effect.ensuring(release));
     });
 
-  return (handle) => (input, reporting) => {
+  return (handle, keyed) => (input, reporting) => {
     const key = Predicate.hasProperty(input, field) ? input[field] : undefined;
 
     if (!Predicate.isString(key)) {
@@ -193,8 +194,7 @@ export const keepingAnswers = (
 
     return Effect.flatMap(
       Effect.all([
-        Effect.service(CallerKeyed).pipe(
-          Effect.flatMap((named) => principalOf(action, named)),
+        principalOf(action, keyed).pipe(
           Effect.flatMap((principal) =>
             sha256Hex(JSON.stringify([principal ?? null, key]))
           )

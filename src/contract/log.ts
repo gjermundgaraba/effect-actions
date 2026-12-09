@@ -9,7 +9,7 @@ import {
   Stream,
 } from "effect";
 
-import { uniqueKey } from "./implementation.js";
+import { uniqueKey } from "./memo.js";
 import { reported } from "./reported.js";
 
 export interface Entry<A> {

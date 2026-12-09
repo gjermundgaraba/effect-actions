@@ -235,9 +235,9 @@ describe("contracts", () => {
       ],
     });
 
-    expect(Action.implement(Allowed, () => Effect.void).actions).toStrictEqual([
-      Allowed,
-    ]);
+    expect(
+      Action.implement(Allowed, () => Effect.void).contracts
+    ).toStrictEqual([Allowed]);
   });
 
   it("refuses two error schemas sharing a _tag, listed apart or as members of one union", () => {

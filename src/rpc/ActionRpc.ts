@@ -43,26 +43,21 @@ import { Forbidden, Unauthenticated, Unavailable } from "../contract/errors.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import type {
-  EventBuildError,
-  EventBuildServices,
-  EventServedRequest,
-  HoldingEvents,
-  ServingEvents,
-} from "../contract/feed.js";
-import type {
   BuildError,
+  Contract,
   Holding,
-  Known,
-  Member,
-  MiddlewareOf,
-  Selected,
-  SelectedEvents,
-  Served,
 } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
 import { reservedList, reservedNames } from "../contract/names.js";
 import { provideServed, servingOf } from "../contract/serving.js";
+import type {
+  Known,
+  Member,
+  MiddlewareOf,
+  Selected,
+  Served,
+} from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
 import type { WatchArgs } from "../contract/watch.js";
 import {
@@ -335,37 +330,28 @@ type ServerOnly<M extends Middleware, E extends Action.Errors> = [
       readonly "Layer middleware fails only with the binding's errors and needs no client": never;
     };
 
-type LayerRequest<
-  App,
-  A extends Action.Any,
-  E extends Event.Any,
-  M extends Middleware,
-> = Exclude<
-  Through<M, RemoteRequest<App, A> | EventServedRequest<App, E>>,
+type LayerRequest<App, C extends Contract, M extends Middleware> = Exclude<
+  Through<M, RemoteRequest<App, C>>,
   | HttpServerRequest.HttpServerRequest
   | HttpServerRequest.ParsedSearchParams
-  | LayerIdentity<App, A, E>
+  | LayerIdentity<App, C>
 >;
 
 type RpcLayer<
   B extends Any,
   Apps extends Served,
   M extends Middleware,
-  A extends Action.Any = B["actions"][number],
-  E extends Event.Any = B["events"][number],
+  C extends Contract = B["actions"][number] | B["events"][number],
 > = Layer.Layer<
   never,
-  | BuildError<Holding<Member<Apps>, A>, A>
-  | EventBuildError<HoldingEvents<Member<Apps>, E>, E>,
-  | ServerBuildServices<Holding<Member<Apps>, A>, A>
-  | EventBuildServices<HoldingEvents<Member<Apps>, E>, E>
+  BuildError<Holding<Member<Apps>, C>, C>,
+  | ServerBuildServices<Holding<Member<Apps>, C>, C>
   | RpcServer.Protocol
-  | HttpRouter.Request.From<"Requires", LayerRequest<Member<Apps>, A, E, M>>
+  | HttpRouter.Request.From<"Requires", LayerRequest<Member<Apps>, C, M>>
   | ServedProvider<
       Member<Apps>,
-      A,
-      B extends { readonly authentication: infer D } ? D : never,
-      ServingEvents<Member<Apps>, E>
+      C,
+      B extends { readonly authentication: infer D } ? D : never
     >
   | IdOf<M[number]>
   | NativeServer<
@@ -460,8 +446,7 @@ export function layer<
   B,
   Apps,
   MiddlewareOf<O, Middleware>,
-  Selected<O, B["actions"][number]>,
-  SelectedEvents<O, B["events"][number]>
+  Selected<O, B["actions"][number] | B["events"][number]>
 >;
 export function layer(
   binding: Any,
@@ -469,11 +454,11 @@ export function layer(
   options: LayerOptions<Middleware> = {}
 ): Layer.Layer<never, unknown, unknown> {
   const selected = servingOf(binding, served, options);
-  const { apps, actions, events, eventTypes } = selected;
+  const { apps, actions, events } = selected;
 
   const middleware = options.middleware ?? [];
 
-  const jsonGroup = erasedOf(actions, eventTypes, "ActionRpc.layer");
+  const jsonGroup = erasedOf(actions, events, "ActionRpc.layer");
 
   const natives = [...nativeOf(binding.rpcs).requests.values()];
 
@@ -497,7 +482,6 @@ export function layer(
 
       const { handlers: byName, authenticating } = yield* handlersOf(binding, {
         apps,
-        events,
         authentication,
         server: { _tag: "ActionRpc.layer", middleware },
       });
@@ -517,7 +501,7 @@ export function layer(
         Layer.succeed(authenticated)(authenticating(verifyingNative))
       );
     })
-  ).pipe(provideServed(selected.apps, selected.events));
+  ).pipe(provideServed(apps));
 
   return RpcServer.layer(jsonGroup.merge(binding.rpcs), {
     disableFatalDefects: true,

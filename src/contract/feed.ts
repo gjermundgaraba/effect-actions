@@ -1,5 +1,4 @@
 import {
-  Array as Arr,
   DateTime,
   Duration,
   Effect,
@@ -9,7 +8,6 @@ import {
   Predicate,
   Stream,
 } from "effect";
-import type { Context } from "effect";
 
 import { jsonRoundTrip } from "./call.js";
 import { Anyone } from "./caller.js";
@@ -19,19 +17,16 @@ import { Unauthenticated } from "./errors.js";
 import type * as Event from "./Event.js";
 import { attachmentsOf, Events, reaches } from "./hub.js";
 import type { Checking } from "./hub.js";
-import { builderLayer, memoized, notMadeHere } from "./implementation.js";
 import type {
-  ContractKind,
+  Entry as Held,
   ErasedAuthorize,
   ErasedValue,
-  Memoized,
-  Protected,
-  Served,
-  ServingOf,
 } from "./implementation.js";
 import { makeLeases } from "./lease.js";
 import type { Leases } from "./lease.js";
 import type { Entry, Log, Logged, Read } from "./log.js";
+import { memoized } from "./memo.js";
+import type { Memoized } from "./memo.js";
 import { AnyOccurrence, Gap } from "./occurrence.js";
 import { fedOf, pagedFrom } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
@@ -76,10 +71,6 @@ export interface Run extends Omit<Feed, "event" | "stream" | "admit"> {
 }
 
 type ErasedSource = Event.Source<Event.Any, unknown>;
-
-export type Running<E = unknown, R = unknown> = ReadonlyArray<
-  readonly [Event.Any, Memoized<Run, E, R>]
->;
 
 export const defaultNextPoll = Duration.seconds(5);
 
@@ -458,37 +449,6 @@ const runOf = (
     );
   });
 
-export const sourcesOf = (
-  events: readonly Event.Any[],
-  single: boolean,
-  sources: ErasedValue
-): Running => {
-  const sourceOf = (built: ErasedValue, name: string) => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const record = built as Readonly<Record<string, ErasedValue>>;
-
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return (single ? built : record[name]) as ErasedSource;
-  };
-
-  const built = memoized(
-    Effect.isEffect(sources) ? sources : Effect.succeed(sources)
-  );
-
-  return events.map((event) => {
-    const run = memoized(
-      Effect.flatMap(Effect.service(built.key), (value) =>
-        runOf(event, sourceOf(value, event.name))
-      )
-    );
-
-    return [
-      event,
-      { key: run.key, layer: Layer.provide(run.layer, built.layer) },
-    ] as const;
-  });
-};
-
 const guarded = (
   event: Event.Any,
   run: Run,
@@ -529,207 +489,61 @@ const guarded = (
   };
 };
 
-/**
- * Event types bound to their sources and their authorizer: everything one `Event.implement` call
- * produced. Its type parameters may be written out, as a package emitting declarations prints
- * them: `E` its event types, `R` what its sources read per subscription, by event name, `EX` and `RX` the
- * failures and services of its builder, `RA` what its authorizer reads per subscription, and
- * `EAX` and `RAX` the failures and services of the authorizer's builder.
- */
-export class EventImplementation<
-  E extends Event.Any,
-  R,
-  EX,
-  RX,
-  RA = never,
-  EAX = never,
-  RAX = never,
-> {
-  readonly _tag = "EventImplementation";
-  declare readonly "~eventRequest": R;
-  declare readonly "~eventBuildError": EX;
-  declare readonly "~eventBuildServices": RX;
-  declare readonly "~eventAuthorizeRequest": RA;
-  declare readonly "~eventAuthorizeBuildError": EAX;
-  declare readonly "~eventAuthorizeBuildServices": RAX;
+export const eventEntries = (
+  events: readonly Event.Any[],
+  runs: (event: Event.Any) => Memoized<Run, unknown, unknown>,
+  authorizer: Memoized<ErasedAuthorize<Event.Any>, unknown, unknown>
+): readonly Held[] =>
+  events.map((event) => {
+    const isPublic = event.caller === Anyone;
+    const run = runs(event);
 
-  /** The event types this implementation answers. */
-  readonly events: readonly E[];
-  readonly #running: Running<EX, RX>;
-  readonly #authorizer: Memoized<ErasedAuthorize<Event.Any>, EAX, RAX>;
+    const serve = memoized(
+      Effect.gen(function* () {
+        const before: ErasedAuthorize<Event.Any> = isPublic
+          ? () => Effect.void
+          : yield* authorizer.key;
 
-  constructor(
-    events: readonly E[],
-    running: Running<EX, RX>,
-    authorizer: Memoized<ErasedAuthorize<Event.Any>, EAX, RAX>
-  ) {
-    this.events = events;
-    this.#running = running;
-    this.#authorizer = authorizer;
-  }
-
-  static share(
-    events: readonly Event.Any[],
-    app: AnyEventImplementation
-  ): AnyEventImplementation {
-    const source = EventImplementation.own(app);
-
-    return new EventImplementation(events, source.#running, source.#authorizer);
-  }
-
-  static layerOf(
-    app: AnyEventImplementation
-  ): Layer.Layer<never, unknown, unknown> {
-    const source = EventImplementation.own(app);
-
-    const runs: Layer.Layer<never, unknown, unknown> = Layer.mergeAll(
-      Layer.empty,
-      ...EventImplementation.held(app).map(([, run]) => run.layer)
+        return guarded(event, yield* run.key, before);
+      })
     );
 
-    return builderLayer(app.events, { layer: runs }, source.#authorizer);
-  }
+    return {
+      _tag: "Event",
+      contract: event,
+      serve: {
+        key: serve.key,
+        layer: Layer.provide(
+          serve.layer,
+          isPublic ? run.layer : Layer.merge(run.layer, authorizer.layer)
+        ),
+      },
+    } as const;
+  });
 
-  static feedsOf(
-    app: AnyEventImplementation
-  ): Effect.Effect<readonly Feed[], never, unknown> {
-    const source = EventImplementation.own(app);
+export const sourcesOf = (
+  single: boolean,
+  sources: ErasedValue
+): ((event: Event.Any) => Memoized<Run, unknown, unknown>) => {
+  const sourceOf = (built: ErasedValue, name: string) => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const record = built as Readonly<Record<string, ErasedValue>>;
 
-    return Effect.gen(function* () {
-      const before = app.events.some((event) => event.caller !== Anyone)
-        ? yield* source.#authorizer.key
-        : () => Effect.void;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return (single ? built : record[name]) as ErasedSource;
+  };
 
-      return yield* Effect.forEach(
-        EventImplementation.held(app),
-        ([event, run]) =>
-          Effect.map(Effect.service(run.key), (ran) =>
-            guarded(event, ran, before)
-          )
-      );
-    });
-  }
-
-  private static held(app: AnyEventImplementation): Running {
-    return EventImplementation.own(app).#running.filter(([event]) =>
-      app.events.includes(event)
-    );
-  }
-
-  private static own<App extends AnyEventImplementation>(app: App): App {
-    if (!(#running in app)) {
-      throw notMadeHere("Event");
-    }
-
-    return app;
-  }
-}
-
-/** Any event implementation, with its events and channels erased. */
-export type AnyEventImplementation<E extends Event.Any = Event.Any> =
-  EventImplementation<E, unknown, unknown, unknown, unknown, unknown, unknown>;
-
-export const eventsOf = (served: Served): readonly AnyEventImplementation[] =>
-  Arr.ensure(served).filter((app): app is AnyEventImplementation =>
-    Predicate.isTagged(app, "EventImplementation")
+  const built = memoized(
+    Effect.isEffect(sources) ? sources : Effect.succeed(sources)
   );
 
-export const eventKind: ContractKind<AnyEventImplementation, Event.Any> = {
-  noun: "event",
-  holds: (app) => app.events,
-  share: (own, app) => EventImplementation.share(own, app),
+  return (event) => {
+    const run = memoized(
+      Effect.flatMap(Effect.service(built.key), (value) =>
+        runOf(event, sourceOf(value, event.name))
+      )
+    );
+
+    return { key: run.key, layer: Layer.provide(run.layer, built.layer) };
+  };
 };
-
-export const acquireFeeds = (
-  events: readonly AnyEventImplementation[]
-): Effect.Effect<readonly Feed[], never, unknown> =>
-  Effect.map(
-    Effect.forEach(events, (app) => EventImplementation.feedsOf(app)),
-    (feeds) => feeds.flat()
-  );
-
-export type EventOf<App> = App extends {
-  readonly events: ReadonlyArray<infer E extends Event.Any>;
-}
-  ? E
-  : never;
-
-type IdentityOf<K> = K extends Context.Key<infer I, unknown> ? I : never;
-
-type RequestOf<R, Name> = Name extends keyof R ? R[Name] : never;
-
-export type EventRequestOf<App, E extends Event.Any> = App extends {
-  readonly events: ReadonlyArray<infer Held>;
-  readonly "~eventRequest": infer R;
-  readonly "~eventAuthorizeRequest": infer RA;
-}
-  ? E extends Held
-    ? | RequestOf<R, E["name"]>
-      | (E["caller"] extends typeof Anyone
-          ? never
-          : RA | IdentityOf<E["caller"]>)
-    : never
-  : never;
-
-export type ServingEvents<App, Listed extends Event.Any> =
-  EventOf<App> extends infer E extends Event.Any ? ServingOf<E, Listed> : never;
-
-export type HoldingEvents<App, Listed extends Event.Any> = App extends unknown
-  ? [ServingEvents<App, Listed>] extends [never]
-    ? never
-    : App
-  : never;
-
-type ServesProtected<App, Listed extends Event.Any> = [
-  Protected<ServingEvents<App, Listed>>,
-] extends [never]
-  ? false
-  : true;
-
-export type EventServedRequest<
-  App,
-  Listed extends Event.Any = EventOf<App>,
-> = App extends {
-  readonly "~eventRequest": infer R;
-  readonly "~eventAuthorizeRequest": infer RA;
-}
-  ? [ServingEvents<App, Listed>] extends [never]
-    ? never
-    : | EndpointRequest<R, ServingEvents<App, Listed>>
-      | (ServesProtected<App, Listed> extends true
-          ? Exclude<
-              RA,
-              IdentityOf<Protected<ServingEvents<App, Listed>>["caller"]>
-            >
-          : never)
-  : never;
-
-type EndpointRequest<R, E extends Event.Any> = E extends unknown
-  ? E["caller"] extends typeof Anyone
-    ? RequestOf<R, E["name"]>
-    : Exclude<RequestOf<R, E["name"]>, IdentityOf<E["caller"]>>
-  : never;
-
-export type EventBuildError<
-  App,
-  Listed extends Event.Any = EventOf<App>,
-> = App extends {
-  readonly "~eventBuildError": infer EX;
-  readonly "~eventAuthorizeBuildError": infer EAX;
-}
-  ? [ServingEvents<App, Listed>] extends [never]
-    ? never
-    : EX | (ServesProtected<App, Listed> extends true ? EAX : never)
-  : never;
-
-export type EventBuildServices<
-  App,
-  Listed extends Event.Any = EventOf<App>,
-> = App extends {
-  readonly "~eventBuildServices": infer RX;
-  readonly "~eventAuthorizeBuildServices": infer RAX;
-}
-  ? [ServingEvents<App, Listed>] extends [never]
-    ? never
-    : RX | (ServesProtected<App, Listed> extends true ? RAX : never)
-  : never;

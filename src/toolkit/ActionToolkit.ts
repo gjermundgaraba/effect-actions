@@ -5,29 +5,16 @@ import { Prompt, Tool, Toolkit } from "effect/ai";
 import type * as Action from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
 import { projectedErrors } from "../contract/declared.js";
+import { wholeOf } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
 import { hintsOf } from "../contract/hints.js";
-import {
-  acquire,
-  actionKind,
-  Implementation,
-  select,
-  toList,
-  wholeOf,
-} from "../contract/implementation.js";
+import { Implementation } from "../contract/implementation.js";
 import type {
   ActionOf,
-  AnyImplementation,
   BuildServices,
   BuildError,
   Holding,
-  Known,
-  Member,
-  Offered,
-  OptionalUnless,
   RequestOf,
-  SelectedOf,
-  ServedActions,
   Serving,
   ErasedValue,
 } from "../contract/implementation.js";
@@ -35,7 +22,15 @@ import { liftedFrom, liftOf } from "../contract/lift.js";
 import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import { progressSink } from "../contract/progress.js";
-import { provideServed } from "../contract/serving.js";
+import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
+import type {
+  Known,
+  Member,
+  Offered,
+  OptionalUnless,
+  SelectedOf,
+  ServedActions,
+} from "../contract/serving.js";
 import { toolSuccessOf } from "../contract/stream.js";
 import type { ToolSuccess } from "../contract/stream.js";
 
@@ -294,17 +289,17 @@ export function make(
   apps: ServedActions,
   options?: Options<Action.Any>
 ): ErasedTools {
-  const served = select(actionKind, toList(apps), options?.actions);
+  const served = selectFrom(apps, options?.actions);
 
   const needsApproval = options?.needsApproval;
 
   assertOnce(
     "tool",
-    served.flatMap((app) => app.actions),
+    served.flatMap((app) => app.contracts),
     heldOnce
   );
 
-  const toolOf = (action: Action.Any, app: AnyImplementation) =>
+  const toolOf = (action: Action.Any, key: string) =>
     Object.assign(
       needsApproval === undefined
         ? jsonToolOf(action)
@@ -318,19 +313,21 @@ export function make(
               ? Effect.orElseSucceed(decided, () => true)
               : decided;
           }),
-      { id: `${Implementation.runKey(app)}/${action.name}` }
+      { id: `${key}/${action.name}` }
     );
 
   const toolkit = Toolkit.make(
-    ...served.flatMap((app) =>
-      app.actions.map((action) =>
-        annotateFromContract(toolOf(action, app), action)
+    ...served
+      .flatMap((app) => Implementation.entriesOf(app))
+      .flatMap(({ _tag, contract, serve }) =>
+        _tag === "Action"
+          ? [annotateFromContract(toolOf(contract, serve.key.key), contract)]
+          : []
       )
-    )
   );
 
   const layer = toolkit.toLayer(
-    Effect.map(acquire(served, undefined), (bound) =>
+    Effect.map(servedOf(served, undefined), ({ bound }) =>
       Object.fromEntries(
         bound.map(([action, dispatched]) => {
           const run = wholeOf(dispatched);

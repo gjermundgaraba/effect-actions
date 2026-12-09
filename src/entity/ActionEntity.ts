@@ -29,29 +29,24 @@ import type {
 } from "../authentication/provider.js";
 import * as Action from "../contract/Action.js";
 import type { Call } from "../contract/call.js";
+import { actionEntries } from "../contract/dispatch.js";
+import type { Written, WrittenHandler } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
-import { EventImplementation } from "../contract/feed.js";
+import { eventEntries } from "../contract/feed.js";
+import type { Run } from "../contract/feed.js";
+import { Implementation } from "../contract/implementation.js";
 import type {
-  EventBuildServices,
-  EventServedRequest,
-  HoldingEvents,
-  Run,
-  ServingEvents,
-} from "../contract/feed.js";
-import { Implementation, memoized } from "../contract/implementation.js";
-import type {
+  Contract as AnyContract,
   ErasedAuthorize,
   ErasedValue,
   Holding,
-  Member,
-  Served,
-  Written,
-  WrittenHandler,
 } from "../contract/implementation.js";
 import type { Only } from "../contract/listed.js";
+import { memoized } from "../contract/memo.js";
 import { reported } from "../contract/reported.js";
 import { buildersOf, servingOf } from "../contract/serving.js";
+import type { Member, Served } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
 import { Wake } from "../contract/wake.js";
 import { polling } from "../contract/watch.js";
@@ -458,10 +453,9 @@ type PerCall<
   B extends ActionRpc.Any,
   Apps extends Served,
   ROut,
-  A extends Action.Any = B["actions"][number],
-  E extends Event.Any = B["events"][number],
+  C extends AnyContract = B["actions"][number] | B["events"][number],
 > = Exclude<
-  RemoteRequest<Member<Apps>, A> | EventServedRequest<Member<Apps>, E>,
+  RemoteRequest<Member<Apps>, C>,
   | Activation
   | HttpServerRequest.HttpServerRequest
   | HttpServerRequest.ParsedSearchParams
@@ -489,19 +483,16 @@ type EntityLayer<
   Handlers,
   RX,
   RW,
-  A extends Action.Any = B["actions"][number],
-  E extends Event.Any = B["events"][number],
+  C extends AnyContract = B["actions"][number] | B["events"][number],
 > = Layer.Layer<
   never,
   never,
   | Exclude<
-      | ServerBuildServices<Holding<Member<Apps>, A>, A>
-      | EventBuildServices<HoldingEvents<Member<Apps>, E>, E>
+      | ServerBuildServices<Holding<Member<Apps>, C>, C>
       | ServedProvider<
           Member<Apps>,
-          A,
-          B extends { readonly authentication: infer D } ? D : never,
-          ServingEvents<Member<Apps>, E>
+          C,
+          B extends { readonly authentication: infer D } ? D : never
         >
       | RX
       | RW
@@ -599,11 +590,11 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
 ): Layer.Layer<never, never, unknown> {
   const { binding } = entity;
 
-  const { apps, events, authentication } = servingOf(binding, served, {
+  const { apps, authentication } = servingOf(binding, served, {
     actions: [...binding.actions, ...binding.events],
   });
 
-  const [first, ...rest] = buildersOf(apps, events);
+  const [first, ...rest] = buildersOf(apps);
 
   const build = Effect.gen(function* () {
     const address = yield* Cluster.CurrentAddress;
@@ -679,7 +670,6 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
     const { handlers } = yield* Effect.provideContext(
       handlersOf(binding, {
         apps,
-        events,
         authentication,
         server: { _tag: "ActionEntity.layer", check },
       }),
@@ -1018,7 +1008,7 @@ type Nothing<C extends Action.Any | Event.Any> = {
 };
 
 /**
- * The implementations of `entity`'s actions and event types that any surface serves beside its
+ * The implementation of `entity`'s actions and event types that any surface serves beside its
  * own, `ActionHttp.layer`, `ActionRpc.layer` or `ActionMcp.layerHttp`, one for every action the
  * entity lists, those no surface's binding lists included: each call sent through
  * `Entity.client` to the entity its contract's key names for its input, with the caller's
@@ -1051,19 +1041,11 @@ export const reaching = <
 >(
   entity: Entity<Type, B, N>,
   options: EntityCallOptions = {}
-): ReadonlyArray<
-  | Implementation<
-      B["actions"][number],
-      Nothing<B["actions"][number]>,
-      never,
-      Sharding.Sharding
-    >
-  | EventImplementation<
-      B["events"][number],
-      Nothing<B["events"][number]>,
-      never,
-      Sharding.Sharding
-    >
+): Implementation<
+  B["actions"][number] | B["events"][number],
+  Nothing<B["actions"][number] | B["events"][number]>,
+  never,
+  Sharding.Sharding
 > => {
   const { binding } = entity;
 
@@ -1133,47 +1115,20 @@ export const reaching = <
     };
   };
 
-  return [
-    ...(binding.actions.length === 0
-      ? []
-      : [
-          new Implementation<
-            B["actions"][number],
-            Nothing<B["actions"][number]>,
-            never,
-            Sharding.Sharding
-          >(
-            binding.actions,
-            memoized(
-              Effect.map(reaches, (reach): Written =>
-                binding.actions.map((action) => [
-                  action,
-                  handlerOf(action, reach),
-                ])
-              )
-            ),
-            memoized(Effect.succeed<ErasedAuthorize>(Action.allowAll))
-          ),
-        ]),
-    ...(binding.events.length === 0
-      ? []
-      : [
-          new EventImplementation<
-            B["events"][number],
-            Nothing<B["events"][number]>,
-            never,
-            Sharding.Sharding
-          >(
-            binding.events,
-            binding.events.map(
-              (event) =>
-                [
-                  event,
-                  memoized(Effect.map(reaches, (reach) => runOf(event, reach))),
-                ] as const
-            ),
-            memoized(Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll))
-          ),
-        ]),
-  ];
+  return new Implementation([
+    ...actionEntries(
+      binding.actions,
+      memoized(
+        Effect.map(reaches, (reach): Written =>
+          binding.actions.map((action) => [action, handlerOf(action, reach)])
+        )
+      ),
+      memoized(Effect.succeed<ErasedAuthorize<Action.Any>>(Action.allowAll))
+    ),
+    ...eventEntries(
+      binding.events,
+      (event) => memoized(Effect.map(reaches, (reach) => runOf(event, reach))),
+      memoized(Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll))
+    ),
+  ]);
 };

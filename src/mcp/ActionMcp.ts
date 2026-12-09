@@ -30,40 +30,35 @@ import { inputParseOptions } from "../contract/call.js";
 import { Anyone, assertAuthentication } from "../contract/caller.js";
 import type { Codec } from "../contract/codec.js";
 import { projectedErrors } from "../contract/declared.js";
+import { wholeOf } from "../contract/dispatch.js";
+import type { ErasedHandler } from "../contract/dispatch.js";
 import type * as Event from "../contract/Event.js";
-import type {
-  EventBuildError,
-  EventBuildServices,
-  EventOf,
-  EventRequestOf,
-  EventServedRequest,
-  HoldingEvents,
-} from "../contract/feed.js";
 import { hintsOf } from "../contract/hints.js";
-import { acquire, wholeOf } from "../contract/implementation.js";
 import type {
   Protected,
-  ActionOf,
   AnyImplementation,
+  Contract,
   BuildServices,
   BuildError,
-  ErasedHandler,
+  ContractOf,
   ErasedValue,
   Holding,
-  Member,
-  Known,
-  SelectedEventsOf,
-  SelectedOf,
-  Selection,
-  Served,
-  ServedRequest,
+  RequestOf,
 } from "../contract/implementation.js";
 import { liftedFrom, liftOf } from "../contract/lift.js";
 import type { Lift, Lifted } from "../contract/lift.js";
+import { split } from "../contract/listed.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
-import { provideServed, selectFrom } from "../contract/serving.js";
+import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
+import type {
+  Known,
+  Member,
+  SelectedOf,
+  Selection,
+  Served,
+} from "../contract/serving.js";
 import { toolSuccessOf } from "../contract/stream.js";
-import { servingFeeds } from "../contract/webhooks.js";
+import { servingWebhooks } from "../contract/webhooks.js";
 import { withStderrConsole } from "../stdio/console.js";
 import { eventSchemasOf, withEvents } from "./bridge.js";
 import type { Serving } from "./bridge.js";
@@ -232,22 +227,9 @@ type Features<R> = Exclude<
 
 type FeatureRequest<R> = McpServer.McpRequest.Only<"Requires", R>;
 
-type Contracts<Apps extends Served, O> =
-  | SelectedOf<O, Apps>
-  | SelectedEventsOf<O, Apps>;
-
 type ServerError<Apps extends Served, O> =
   | BuildError<Holding<Member<Apps>, SelectedOf<O, Apps>>, SelectedOf<O, Apps>>
-  | EventBuildError<
-      HoldingEvents<Member<Apps>, SelectedEventsOf<O, Apps>>,
-      SelectedEventsOf<O, Apps>
-    >
   | Cause.IllegalArgumentError;
-
-type EventServices<Apps extends Served, O> = EventBuildServices<
-  HoldingEvents<Member<Apps>, SelectedEventsOf<O, Apps>>,
-  SelectedEventsOf<O, Apps>
->;
 
 const assertToolsServable = (
   lifted: ReadonlyArray<readonly [Action.Any, Lift]>
@@ -396,11 +378,11 @@ const encoder = (schema: Codec) => {
 };
 
 const registerTools = Effect.fnUntraced(function* (
-  apps: readonly AnyImplementation[],
+  apps: ReadonlyArray<AnyImplementation<Contract>>,
   authentication: Authentication | undefined
 ) {
   const registry = yield* McpServer.McpServer;
-  const bound = yield* acquire(apps, authentication);
+  const { bound } = yield* servedOf(apps, authentication);
   const built = yield* Effect.context<unknown>();
 
   for (const [action, dispatched] of bound) {
@@ -558,25 +540,20 @@ const servingEvents = <P extends readonly McpProtocol.AnyProtocolAdapter[]>(
     : [withEvents(stateless, serving), ...rest];
 
 const server = <Out, E, R>(
-  apps: readonly AnyImplementation[],
+  apps: ReadonlyArray<AnyImplementation<Contract>>,
   serving: Serving,
   transport: (
     registrations: Layer.Layer<never, unknown, unknown>
   ) => Layer.Layer<Out, E, R>,
   features: Layer.Layer<never, unknown, unknown> = Layer.empty
 ) => {
-  const { events, authentication } = serving;
+  const { authentication } = serving;
+  const { actions } = split(apps.flatMap((app) => app.contracts));
 
-  assertOnce(
-    "MCP tool",
-    apps.flatMap((app) => app.actions),
-    heldOnce
-  );
+  assertOnce("MCP tool", actions, heldOnce);
 
-  const lifted = apps.flatMap((app) =>
-    app.actions.map(
-      (action) => [action, liftOf(toolSuccessOf(action.success))] as const
-    )
+  const lifted = actions.map(
+    (action) => [action, liftOf(toolSuccessOf(action.success))] as const
   );
 
   assertToolsServable(lifted);
@@ -598,7 +575,8 @@ const server = <Out, E, R>(
       );
     }
 
-    yield* servingFeeds(serving.events, serving.authentication);
+    const { feeds } = yield* servedOf(apps, authentication);
+    yield* servingWebhooks(feeds, authentication);
     yield* registerTools(apps, authentication);
   });
 
@@ -607,7 +585,7 @@ const server = <Out, E, R>(
       transport(Layer.effectDiscard(register).pipe(Layer.provide(features)))
     ),
     Layer.fresh,
-    provideServed(apps, events)
+    provideServed(apps)
   );
 };
 
@@ -735,23 +713,18 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  */
 export function layerHttp<
   const Apps extends Served,
-  const O extends Selection<ActionOf<Member<Apps>> | EventOf<Member<Apps>>> =
-    {},
+  const O extends Selection<ContractOf<Member<Apps>>> = {},
   E = never,
   R = never,
   const D extends Authentication | undefined = undefined,
 >(
   implementations: Apps,
-  options: LayerHttpOptions<
-    E,
-    R,
-    ActionOf<Member<Apps>> | EventOf<Member<Apps>>
-  > &
+  options: LayerHttpOptions<E, R, ContractOf<Member<Apps>>> &
     O &
     NoInfer<Known<O, LayerHttpOptions<E, R>>> &
-    NoInfer<RequiredAuthentication<Contracts<Apps, O>>> &
-    Matching<NoInfer<Contracts<Apps, O>>, NoInfer<D>> &
-    Inferring<D, NoInfer<Contracts<Apps, O>>>
+    NoInfer<RequiredAuthentication<SelectedOf<O, Apps>>> &
+    Matching<NoInfer<SelectedOf<O, Apps>>, NoInfer<D>> &
+    Inferring<D, NoInfer<SelectedOf<O, Apps>>>
 ): Layer.Layer<
   never,
   ServerError<Apps, O> | E,
@@ -759,14 +732,11 @@ export function layerHttp<
       Holding<Member<Apps>, SelectedOf<O, Apps>>,
       SelectedOf<O, Apps>
     >
-  | EventServices<Apps, O>
   | HttpRouter.HttpRouter
   | HttpRouter.Request.From<
       "Requires",
       HttpToolRequestContext<
-        | RemoteRequest<Member<Apps>, SelectedOf<O, Apps>>
-        | EventServedRequest<Member<Apps>, SelectedEventsOf<O, Apps>>
-        | FeatureRequest<R>
+        RemoteRequest<Member<Apps>, SelectedOf<O, Apps>> | FeatureRequest<R>
       >
     >
   | ProviderOf<D>
@@ -784,14 +754,17 @@ export function layerHttp(
     ...options
   }: LayerHttpOptions<unknown, unknown>
 ) {
-  const { apps: selected, events } = selectFrom(apps, actions);
-  const served = selected.flatMap((app) => app.actions);
-  const listed = events.flatMap((app) => app.events);
-  assertAuthentication(served, authentication);
-  assertAuthentication(listed, authentication, "event");
-  assertEventsServable(listed);
+  const selected = selectFrom(apps, actions);
 
-  const serving = { events, authentication };
+  const { actions: served, events } = split(
+    selected.flatMap((app) => app.contracts)
+  );
+
+  assertAuthentication(served, authentication);
+  assertAuthentication(events, authentication, "event");
+  assertEventsServable(events);
+
+  const serving = { apps: selected, events, authentication };
 
   const transport = server(
     selected,
@@ -823,7 +796,7 @@ export function layerHttp(
     );
   }
 
-  const required = requiresAuthentication(served, listed);
+  const required = requiresAuthentication(served, events);
 
   const middleware = HttpRouter.middleware(
     Effect.map(
@@ -874,17 +847,12 @@ export interface RunStdioOptions<
  */
 export function runStdio<
   const Apps extends Served,
-  const O extends Selection<ActionOf<Member<Apps>> | EventOf<Member<Apps>>> =
-    {},
+  const O extends Selection<ContractOf<Member<Apps>>> = {},
   E = never,
   R = never,
 >(
   implementations: Apps,
-  options: RunStdioOptions<
-    E,
-    R,
-    ActionOf<Member<Apps>> | EventOf<Member<Apps>>
-  > &
+  options: RunStdioOptions<E, R, ContractOf<Member<Apps>>> &
     O &
     NoInfer<Known<O, RunStdioOptions<E, R>>>
 ): Effect.Effect<
@@ -894,11 +862,9 @@ export function runStdio<
       Holding<Member<Apps>, SelectedOf<O, Apps>>,
       SelectedOf<O, Apps>
     >
-  | EventServices<Apps, O>
   | Stdio.Stdio
   | ToolRequestContext<
-      | ServedRequest<Member<Apps>, SelectedOf<O, Apps>>
-      | EventRequestOf<Member<Apps>, SelectedEventsOf<O, Apps>>
+      | RequestOf<Member<Apps>, SelectedOf<O, Apps>>
       | Exclude<FeatureRequest<R>, Scope.Scope>
     >
   | Features<R>
@@ -907,10 +873,11 @@ export function runStdio(
   apps: Served,
   { actions, features, ...options }: RunStdioOptions<unknown, unknown>
 ) {
-  const { apps: selected, events } = selectFrom(apps, actions);
-  assertEventsServable(events.flatMap((app) => app.events));
+  const selected = selectFrom(apps, actions);
+  const { events } = split(selected.flatMap((app) => app.contracts));
+  assertEventsServable(events);
 
-  const serving = { events, authentication: undefined };
+  const serving = { apps: selected, events, authentication: undefined };
 
   const transport = server(
     selected,

@@ -24,7 +24,7 @@ export const makeTestHttp = <E>(apps: Frees<E>, options?: ActionHttp.Options) =>
   serve(
     ActionHttp.layer(
       ActionHttp.make(
-        Arr.ensure(apps).flatMap((app) => app.actions),
+        Arr.ensure(apps).flatMap((app) => app.contracts),
         options ?? {}
       ),
       apps

@@ -47,7 +47,7 @@ export interface Transport<E, R> {
   ) => Effect.Effect<Page, E, R>;
   readonly stream: (cursor: string | null) => Stream.Stream<Fed, E, R>;
   readonly webhook?: WebhookTransport<E, R> | undefined;
-  readonly transient?: ((error: E) => boolean) | undefined;
+  readonly transient: (error: E) => boolean;
 }
 
 const reconnectDelay = Duration.seconds(1);
@@ -92,7 +92,7 @@ const pushRefused = Predicate.compose(
 );
 
 const reconnecting = <E, R>(
-  transient: ((error: E) => boolean) | undefined,
+  transient: (error: E) => boolean,
   reconnect: Event.WatchOptions["reconnect"],
   open: (cursor: string | null) => Stream.Stream<Fed, E, R>,
   cursor: string | null,
@@ -108,15 +108,12 @@ const reconnecting = <E, R>(
     )
   );
 
-  const reopened =
-    transient === undefined
-      ? once.pipe(Stream.retry(afterFailures<E>(isUnavailable, reconnect)))
-      : once.pipe(
-          Stream.repeat(Schedule.spaced(reconnectDelay)),
-          Stream.retry(
-            afterFailures(Predicate.or(transient, isUnavailable), reconnect)
-          )
-        );
+  const reopened = once.pipe(
+    Stream.repeat(Schedule.spaced(reconnectDelay)),
+    Stream.retry(
+      afterFailures(Predicate.or(transient, isUnavailable), reconnect)
+    )
+  );
 
   return polled === undefined
     ? reopened
@@ -133,7 +130,7 @@ const closing = <E, R>(closed: Effect.Effect<void, E, R>) =>
 export const polling =
   <E, R>(
     { poll }: Pick<Transport<E, R>, "poll">,
-    transient: ((error: E) => boolean) | undefined,
+    transient: (error: E) => boolean,
     reconnect?: Event.WatchOptions["reconnect"]
   ) =>
   (cursor: string | null): Stream.Stream<Fed, E, R> =>

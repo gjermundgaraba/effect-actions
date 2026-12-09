@@ -92,7 +92,7 @@ export const inProcess = () => {
 
   type ErasedWatching = ReturnType<
     typeof Action.client<
-      Event.AnyImplementation,
+      Action.AnyImplementation<Event.Any>,
       { readonly actions: readonly [typeof Ticked] }
     >
   >;

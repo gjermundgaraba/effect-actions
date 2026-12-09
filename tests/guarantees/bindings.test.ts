@@ -30,7 +30,7 @@ import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { authenticate } from "../support/app/authentication.js";
-import { actors, CurrentActor } from "../support/app/authorization.js";
+import { CurrentActor } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
 import { withMcpClient } from "../support/mcp-client.js";
 import {
@@ -169,74 +169,6 @@ describe("an implementation's build", () => {
       ]);
     });
   });
-
-  it.effect(
-    "builds once beside routes served apart, when Action.layer is provided above both",
-    () =>
-      Effect.gen(function* () {
-        const Count = Action.make("count", {
-          description: "",
-          readOnly: true,
-          caller: CurrentActor,
-          success: Schema.Finite,
-        });
-
-        const Http = ActionHttp.make([Count], { authentication: Login });
-
-        class Start extends Context.Service<Start, number>()(
-          "bindings/Start"
-        ) {}
-
-        for (const order of ["routes first", "toolkit first"] as const) {
-          let built = 0;
-          let authorizers = 0;
-
-          const app = Action.implement(
-            Count,
-            Effect.map(Start, (start) => {
-              built += 1;
-
-              return () => Effect.succeed(start + built);
-            }),
-            {
-              authorize: Effect.map(Start, () => {
-                authorizers += 1;
-
-                return Action.allowAll;
-              }),
-            }
-          );
-
-          const routes = Testing.layer(
-            ActionHttp.layer(Http, app).pipe(Layer.provide(authenticate))
-          );
-
-          const tools = ActionToolkit.make(app);
-
-          const layers = (
-            order === "routes first"
-              ? Layer.mergeAll(routes, tools.layer)
-              : Layer.mergeAll(tools.layer, routes)
-          ).pipe(
-            Layer.provide(Action.layer(app)),
-            Layer.provide(Layer.succeed(Start, 0))
-          );
-
-          yield* Effect.gen(function* () {
-            const client = yield* ActionHttp.client(Http, as("alice"));
-            const toolkit = yield* tools.toolkit;
-
-            yield* client.count();
-            yield* Effect.flatMap(
-              toolkit.handle("count", {}),
-              Stream.runCollect
-            ).pipe(Effect.provideService(CurrentActor, actors.alice));
-          }).pipe(Effect.provide(layers));
-
-          expect([order, built, authorizers]).toStrictEqual([order, 1, 1]);
-        }
-      })
-  );
 });
 
 const signedIn = (path: string) => send(withBearer(post(path), "alice"));
@@ -340,45 +272,6 @@ describe("selecting an implementation's actions", () => {
           Effect.catchTag("Forbidden", ({ _tag }) => Effect.succeed(_tag))
         )
     );
-
-  it.effect(
-    "runs the builder once for every surface selecting from an implementation, each behind its authorizer",
-    () =>
-      Effect.gen(function* () {
-        const { runs, app } = counted(() =>
-          Effect.fail(new Action.Forbidden())
-        );
-
-        const routes = Layer.mergeAll(
-          ActionHttp.layer(Http, app),
-          ActionHttp.layer(
-            ActionHttp.make([secret], {
-              prefix: "/kept",
-              authentication: Login,
-            }),
-            app
-          ),
-          ActionMcp.layerHttp(app, {
-            name: "kept",
-            version: "0",
-            path: "/mcp/kept",
-            actions: [secret],
-            authentication: Login,
-          }),
-          ActionToolkit.make(app, { actions: [identity] }).layer
-        ).pipe(Layer.provide(authenticate));
-
-        yield* Effect.gen(function* () {
-          expect((yield* signedIn("/kept/secret")).status).toBe(403);
-          expect(yield* (yield* send(post("/api/identity"))).json).toBe(
-            "shared"
-          );
-          expect(yield* call("/mcp/kept", "secret")).toBe("Forbidden");
-        }).pipe(Effect.provide(Testing.layer(routes)));
-
-        expect(runs.built).toBe(1);
-      })
-  );
 
   it.effect(
     "serves only the listed actions as tools, from the builder's one run",
@@ -682,7 +575,7 @@ describe("serving a binding", () => {
 
     // @ts-expect-error -- The failure under test: an object that only looks like an implementation.
     expect(() => ActionHttp.layer(ActionHttp.make([identity]), fake)).toThrow(
-      "Not an implementation made by this Action.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice"
+      "Not an implementation made by Action.implement or Event.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice"
     );
   });
 

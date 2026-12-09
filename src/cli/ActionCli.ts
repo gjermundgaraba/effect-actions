@@ -1,4 +1,4 @@
-import { Cause, Effect, Logger, Runtime, Stream } from "effect";
+import { Array as Arr, Cause, Effect, Logger, Runtime, Stream } from "effect";
 import { Command } from "effect/cli";
 import type { CliError } from "effect/cli";
 import type { HttpClient } from "effect/http";
@@ -11,46 +11,41 @@ import {
   eventErrors,
 } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
+import { Dispatched } from "../contract/dispatch.js";
 import type * as Event from "../contract/Event.js";
-import type {
-  EventBuildError,
-  EventBuildServices,
-  EventOf,
-  EventRequestOf,
-  ServingEvents,
-} from "../contract/feed.js";
-import {
-  acquire,
-  Implementation,
-  assertHeld,
-  notHeld,
-  toList,
-  Dispatched,
-} from "../contract/implementation.js";
+import { Implementation } from "../contract/implementation.js";
 import type {
   ActionOf,
   AnyImplementation,
+  Contract,
+  ContractOf,
   ErasedValue,
   BuildServices,
   BuildError,
   Holding,
-  Member,
   RequestOf,
-  Known,
-  Selected,
-  SelectedEvents,
-  SelectedEventsOf,
-  SelectedOf,
-  Selection,
-  Served,
-  ServedActions,
+  Serving,
 } from "../contract/implementation.js";
-import { selection } from "../contract/listed.js";
+import { selection, split } from "../contract/listed.js";
 import { assertDistinct, assertKnown } from "../contract/names.js";
 import { progressSink } from "../contract/progress.js";
 import type { CallOptions } from "../contract/progress.js";
 import type { Receiving } from "../contract/receiving.js";
-import { selectFrom } from "../contract/serving.js";
+import {
+  assertHeld,
+  notHeld,
+  selectFrom,
+  servedOf,
+} from "../contract/serving.js";
+import type {
+  Known,
+  Member,
+  Selected,
+  SelectedOf,
+  Selection,
+  Served,
+  ServedActions,
+} from "../contract/serving.js";
 import type { WatchArgs } from "../contract/watch.js";
 import { client as httpClient } from "../http/ActionHttp.js";
 import type { Any as AnyHttp, Client, WatchError } from "../http/ActionHttp.js";
@@ -192,7 +187,7 @@ type Local<App, A extends Action.Any> = Effect.Effect<
 >;
 
 const runWithBuildOfItsOwn = (
-  app: AnyImplementation,
+  app: AnyImplementation<Contract>,
   action: Action.Any,
   input: ErasedValue,
   onProgress: CallOptions<unknown>["onProgress"]
@@ -200,14 +195,16 @@ const runWithBuildOfItsOwn = (
   const thisActionOnly = Implementation.share([action], app);
   const sink = progressSink(onProgress);
 
-  const answers = Effect.map(acquire([thisActionOnly], undefined), (bound) =>
-    Stream.flatMap(
-      Stream.fromIterable(bound),
-      ([, dispatched]): Stream.Stream<ErasedValue, unknown, unknown> =>
-        Dispatched.$is("Elements")(dispatched)
-          ? dispatched.run(input, sink)
-          : Stream.fromEffect(dispatched.run(input, sink))
-    )
+  const answers = Effect.map(
+    servedOf([thisActionOnly], undefined),
+    ({ bound }) =>
+      Stream.flatMap(
+        Stream.fromIterable(bound),
+        ([, dispatched]): Stream.Stream<ErasedValue, unknown, unknown> =>
+          Dispatched.$is("Elements")(dispatched)
+            ? dispatched.run(input, sink)
+            : Stream.fromEffect(dispatched.run(input, sink))
+      )
   );
 
   return Stream.unwrap(answers).pipe(
@@ -216,11 +213,11 @@ const runWithBuildOfItsOwn = (
 };
 
 const theImplementationOf = (
-  apps: readonly AnyImplementation[],
+  apps: ReadonlyArray<AnyImplementation<Contract>>,
   action: Action.Any
-): AnyImplementation => {
+): AnyImplementation<Contract> => {
   const [app, ...others] = apps.filter((candidate) =>
-    candidate.actions.includes(action)
+    candidate.contracts.includes(action)
   );
 
   if (app === undefined) {
@@ -239,7 +236,7 @@ const theImplementationOf = (
 };
 
 const inProcess = <A extends Action.Any>(
-  apps: readonly AnyImplementation[],
+  apps: ReadonlyArray<AnyImplementation<Contract>>,
   action: A,
   options: CommandOptions<A> | undefined
 ) => {
@@ -282,19 +279,31 @@ const overHttp = <A extends Action.Any>(
   );
 };
 
-type LocalCall<Apps extends Served, O> = [SelectedOf<O, Apps>] extends [never]
+type LocalCall<Apps extends Served, O> = [
+  Extract<SelectedOf<O, Apps>, Action.Any>,
+] extends [never]
   ? never
-  : Local<Holding<Member<Apps>, SelectedOf<O, Apps>>, SelectedOf<O, Apps>>;
+  : Local<
+      Holding<Member<Apps>, Extract<SelectedOf<O, Apps>, Action.Any>>,
+      Extract<SelectedOf<O, Apps>, Action.Any>
+    >;
+
+type WatchedOf<App, Listed extends Event.Any> = Extract<
+  Serving<App, Listed>,
+  Event.Any
+>;
 
 type LocalWatch<App, Listed extends Event.Any> = [
-  ServingEvents<App, Listed>,
+  WatchedOf<App, Listed>,
 ] extends [never]
   ? never
   : Effect.Effect<
       void,
-      Event.SubscriptionError | Action.BuiltIn | EventBuildError<App, Listed>,
-      | EventRequestOf<App, ServingEvents<App, Listed>>
-      | EventBuildServices<App, Listed>
+      | Event.SubscriptionError
+      | Action.BuiltIn
+      | BuildError<Holding<App, Listed>, Listed>,
+      | RequestOf<App, WatchedOf<App, Listed>>
+      | BuildServices<Holding<App, Listed>, Listed>
     >;
 
 type Watched<M, E extends Event.Any> = M extends {
@@ -458,7 +467,7 @@ export const command = <
   Effect.Services<Local<Owning<Member<Apps>, A>, A>>
 > =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  inProcess(toList(implementations), action, options) as never;
+  inProcess(Arr.ensure(implementations), action, options) as never;
 
 /**
  * Project one action of an HTTP binding into a native Effect CLI command, derived as `command`
@@ -552,7 +561,7 @@ type NeededEvents<
   L extends readonly unknown[],
   All extends Event.Any,
 > = "actions" extends (O extends unknown ? keyof O : never)
-  ? SelectedEvents<O, All>
+  ? Selected<O, All>
   : Extract<L[number], All>;
 
 type RemoteKeys<Keys> = Keys & { readonly client?: unknown };
@@ -601,13 +610,12 @@ type CallServices<C, A extends Action.Any> =
  */
 export const make = <
   const Apps extends Served,
-  const O extends Selection<ActionOf<Member<Apps>> | EventOf<Member<Apps>>> =
-    {},
+  const O extends Selection<ContractOf<Member<Apps>>> = {},
   const Own extends Subcommands = [],
 >(
   implementations: Apps,
   options: O &
-    NoInfer<Options<ActionOf<Member<Apps>> | EventOf<Member<Apps>>>> &
+    NoInfer<Options<ContractOf<Member<Apps>>>> &
     NoInfer<KnownOptions<O, Options, ActionOf<Member<Apps>>>> & {
       readonly subcommands?: Own | undefined;
     }
@@ -617,32 +625,38 @@ export const make = <
   {},
   | Failing<
       Effect.Error<
-        LocalCall<Apps, O> | LocalWatch<Member<Apps>, SelectedEventsOf<O, Apps>>
+        | LocalCall<Apps, O>
+        | LocalWatch<Member<Apps>, Extract<SelectedOf<O, Apps>, Event.Any>>
       >
     >
   | Command.Error<OwnCommand<Own>>,
   | Effect.Services<
-      LocalCall<Apps, O> | LocalWatch<Member<Apps>, SelectedEventsOf<O, Apps>>
+      | LocalCall<Apps, O>
+      | LocalWatch<Member<Apps>, Extract<SelectedOf<O, Apps>, Event.Any>>
     >
   | Command.Services<OwnCommand<Own>>
 > => {
-  const apps = toList(implementations);
-  const { apps: served, events } = selectFrom(implementations, options.actions);
+  const apps = Arr.ensure(implementations);
+  const served = selectFrom(implementations, options.actions);
 
   const commands = checkedCommandsOf(
     options.commands,
-    apps.flatMap((app) => app.actions)
+    split(apps.flatMap((app) => app.contracts)).actions
   );
 
   const group = aggregateCommand(
     options.name,
-    served.flatMap((app) => app.actions),
+    split(served.flatMap((app) => app.contracts)).actions,
     commands,
     options.subcommands ?? [],
     (action, syntax) => inProcess(served, action, syntax),
-    events.flatMap((app) =>
-      app.events.map((event) =>
-        watched(event, Action.client(app), eventErrors(event, { error: [] }))
+    served.flatMap((app) =>
+      split(app.contracts).events.map((event) =>
+        watched(
+          event,
+          Action.client(app, { actions: [event] }),
+          eventErrors(event, { error: [] })
+        )
       )
     )
   );
@@ -692,11 +706,11 @@ export function remote<
   {},
   | Failing<
       | CallFailure<H, C, Selected<O, H["actions"][number]>>
-      | WatchFailure<H, C, SelectedEvents<O, H["events"][number]>>
+      | WatchFailure<H, C, Selected<O, H["events"][number]>>
     >
   | Command.Error<OwnCommand<Own>>,
   | CallServices<C, Selected<O, H["actions"][number]>>
-  | WatchServices<C, SelectedEvents<O, H["events"][number]>>
+  | WatchServices<C, Selected<O, H["events"][number]>>
   | Command.Services<OwnCommand<Own>>
 >;
 export function remote(

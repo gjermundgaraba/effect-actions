@@ -1,4 +1,4 @@
-import { Context, Effect, Function } from "effect";
+import { Context, Effect } from "effect";
 
 import type * as Action from "./Action.js";
 import type { Codec } from "./codec.js";
@@ -22,13 +22,6 @@ export interface Keyed {
   readonly principal: (identity: Action.Any["input"]["Type"]) => string;
   readonly schema?: Codec | undefined;
 }
-
-export const CallerKeyed = Context.Reference<Keyed | undefined>(
-  "effect-actions/CallerKeyed",
-  {
-    defaultValue: Function.constUndefined,
-  }
-);
 
 export const principalOf = (
   called: Pick<Called, "caller">,

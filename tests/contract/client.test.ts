@@ -39,6 +39,11 @@ const Ping = Action.make("ping", {
   success: Schema.Finite,
 });
 
+const defectsOf = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit)
+    ? exit.cause.reasons.filter(Cause.isDieReason).map(({ defect }) => defect)
+    : [];
+
 describe("Action.client", () => {
   it.effect(
     "calls each action with its input, behind its authorize, as the caller around each call",
@@ -537,21 +542,20 @@ describe("Action.client", () => {
         });
 
         const client = yield* Action.client(app);
-        const unencoded = yield* defectOf(client.count());
-        const undeclared = yield* Effect.exit(client.ping());
 
-        const failureThenSchemaError = Exit.isFailure(undeclared)
-          ? undeclared.cause.reasons
-              .filter(Cause.isDieReason)
-              .map(({ defect }) => defect)
-          : [];
+        const [unencodedFailure, unencoded] = defectsOf(
+          yield* Effect.exit(client.count())
+        );
 
+        const undeclared = defectsOf(yield* Effect.exit(client.ping()));
+
+        expect(unencodedFailure).toBeInstanceOf(Counted);
         expect(Schema.isSchemaError(unencoded) && unencoded.message).toContain(
           'at ["count"]'
         );
-        expect(failureThenSchemaError).toHaveLength(2);
-        expect(failureThenSchemaError[0]).toBeInstanceOf(Unlisted);
-        expect(Schema.isSchemaError(failureThenSchemaError[1])).toBe(true);
+        expect(undeclared).toHaveLength(2);
+        expect(undeclared[0]).toBeInstanceOf(Unlisted);
+        expect(Schema.isSchemaError(undeclared[1])).toBe(true);
       })
   );
 
@@ -860,7 +864,7 @@ describe("Action.client", () => {
 
     // @ts-expect-error -- A copy of an implementation is not one.
     expect(() => Action.client(copy)).toThrow(
-      "Not an implementation made by this Action.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice"
+      "Not an implementation made by Action.implement or Event.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice"
     );
   });
 });

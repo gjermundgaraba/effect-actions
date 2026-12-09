@@ -8,12 +8,11 @@ import type { Anyone } from "../contract/caller.js";
 import type { Codec } from "../contract/codec.js";
 import { Unauthenticated } from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
-import type * as Event from "../contract/Event.js";
-import type { EventOf, ServingEvents } from "../contract/feed.js";
 import type {
   BuildServices,
+  Contract,
   Protected,
-  ServedRequest,
+  RequestOf,
   Serving,
 } from "../contract/implementation.js";
 
@@ -202,34 +201,33 @@ export type Matching<A extends Pick<Action.Any, "caller">, D> =
           readonly "Authentication descriptor does not cover every protected action": never;
         };
 
-type PublicRequest<App, A extends Action.Any> = ServedRequest<
+type PublicRequest<App, C extends Contract> = RequestOf<
   App,
-  Extract<A, { readonly caller: typeof Anyone }>
+  Extract<C, { readonly caller: typeof Anyone }>
 >;
 
-type ProtectedRequestLessIdentity<App, A extends Action.Any> = Exclude<
-  ServedRequest<App, Protected<A>>,
-  Identity<Protected<A>>
+type ProtectedRequestLessIdentity<App, C extends Contract> = Exclude<
+  RequestOf<App, Protected<C>>,
+  Identity<Protected<C>>
 >;
 
-export type RemoteRequest<App, A extends Action.Any> =
-  | PublicRequest<App, A>
-  | ProtectedRequestLessIdentity<App, A>;
+export type RemoteRequest<App, C extends Contract> =
+  | PublicRequest<App, C>
+  | ProtectedRequestLessIdentity<App, C>;
 
-export type LayerIdentity<App, A extends Action.Any, E extends Event.Any> = [
-  | Extract<Serving<App, A>, { readonly caller: typeof Anyone }>
-  | Extract<ServingEvents<App, E>, { readonly caller: typeof Anyone }>,
+export type LayerIdentity<App, C extends Contract> = [
+  Extract<Serving<App, C>, { readonly caller: typeof Anyone }>,
 ] extends [never]
-  ? Identity<Protected<Serving<App, A>> | Protected<ServingEvents<App, E>>>
+  ? Identity<Protected<Serving<App, C>>>
   : never;
 
-export type ServerBuildServices<App, A extends Action.Any> = App extends unknown
-  ? BuildServices<App, A> extends infer R
-    ? R extends Identity<Protected<A>>
+export type ServerBuildServices<App, C extends Contract> = App extends unknown
+  ? BuildServices<App, C> extends infer R
+    ? R extends Identity<Protected<C>>
       ? {
           readonly "A builder yields the caller, which a server has per request: yield it in a handler or an authorizer": {
             readonly caller: R;
-            readonly builderOf: Serving<App, A>["name"];
+            readonly builderOf: Serving<App, C>["name"];
           };
         }
       : R
@@ -245,12 +243,9 @@ export type VerifierError<
     ? E[number]
     : never;
 
-export type ServedProvider<
-  App,
-  A extends Action.Any,
-  D,
-  E extends Event.Any = EventOf<App>,
-> = [Protected<Serving<App, A>> | Protected<E>] extends [never]
+export type ServedProvider<App, C extends Contract, D> = [
+  Protected<Serving<App, C>>,
+] extends [never]
   ? never
   : ProviderOf<D>;
 

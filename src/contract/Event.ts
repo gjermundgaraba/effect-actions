@@ -16,19 +16,16 @@ import { Anyone, assertCaller } from "./caller.js";
 import { codecOf } from "./codec.js";
 import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
 import type { Refusal, Unavailable } from "./errors.js";
-import { EventImplementation, sourcesOf } from "./feed.js";
+import { eventEntries, sourcesOf } from "./feed.js";
 import type { Events, KeyOptions } from "./hub.js";
-import type { ErasedValue, Protected } from "./implementation.js";
+import { Implementation } from "./implementation.js";
+import type { Authorize, ErasedValue, Protected } from "./implementation.js";
 import { assertEventName, assertOnce } from "./names.js";
 import type { Gap, OccurrenceSchema } from "./occurrence.js";
-
-export type { EventImplementation as Implementation } from "./feed.js";
 
 export { Events, layerMemory } from "./hub.js";
 
 export type { KeyOptions } from "./hub.js";
-
-export type { AnyEventImplementation as AnyImplementation } from "./feed.js";
 
 const TypeId = "~@gjermundgaraba/effect-actions/Event";
 
@@ -621,14 +618,6 @@ export interface WatchOptions<E = never> {
   readonly reconnect?: Schedule.Schedule<unknown> | undefined;
 }
 
-/**
- * Authorization for protected event types: it refuses, and fails with nothing else. It runs for
- * every subscription of a protected event type, before its source.
- */
-export type Authorize<E extends Any, R = never> = (
-  event: E
-) => Effect.Effect<void, Refusal, R>;
-
 /** Every authenticated subscriber may subscribe to a protected event type. */
 export const allowAll: Authorize<Any> = () => Effect.void;
 
@@ -671,7 +660,7 @@ type Implemented<
   RA,
   EAX,
   RAX,
-> = EventImplementation<
+> = Implementation<
   EventsOf<T>,
   {
     readonly [K in NamesOf<T>]: Exclude<
@@ -755,15 +744,7 @@ export function implement(
   events: Target,
   sources: ErasedValue,
   options?: { readonly authorize?: ErasedAuthorizer<Any> }
-): EventImplementation<
-  Any,
-  unknown,
-  unknown,
-  unknown,
-  unknown,
-  unknown,
-  unknown
-> {
+): Implementation<Any, unknown, unknown, unknown, unknown, unknown, unknown> {
   const listed = Arr.ensure(events);
 
   assertOnce("event", listed);
@@ -774,9 +755,7 @@ export function implement(
     options?.authorize
   );
 
-  return new EventImplementation(
-    listed,
-    sourcesOf(listed, !Array.isArray(events), sources),
-    authorizer
+  return new Implementation(
+    eventEntries(listed, sourcesOf(!Array.isArray(events), sources), authorizer)
   );
 }

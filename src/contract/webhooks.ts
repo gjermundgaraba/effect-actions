@@ -3,8 +3,7 @@ import { Context, Effect, Option } from "effect";
 import { Anyone } from "./caller.js";
 import type { Keyed } from "./caller.js";
 import type * as Event from "./Event.js";
-import { acquireFeeds } from "./feed.js";
-import type { AnyEventImplementation, Feed } from "./feed.js";
+import type { Feed } from "./feed.js";
 import { deliveryUnsupported } from "./subscribe.js";
 import type {
   AnyWebhookCancellation,
@@ -118,12 +117,11 @@ export const webhookAnswers = (
   };
 };
 
-export const servingFeeds = Effect.fnUntraced(function* (
-  events: readonly AnyEventImplementation[],
+export const servingWebhooks = Effect.fnUntraced(function* (
+  feeds: readonly Feed[],
   keyed: Keyed | undefined,
   holds: (feed: Feed) => boolean = () => true
 ) {
-  const feeds = yield* acquireFeeds(events);
   const webhooks = yield* Effect.serviceOption(Webhooks);
   const delivered = feeds.filter(deliversByWebhook).filter(holds);
 
@@ -131,5 +129,5 @@ export const servingFeeds = Effect.fnUntraced(function* (
     yield* webhooks.value.serve(delivered, keyed);
   }
 
-  return { feeds, webhooks };
+  return webhooks;
 });

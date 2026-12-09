@@ -32,7 +32,7 @@ import {
   Unavailable,
 } from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
-import type { Known } from "../contract/implementation.js";
+import type { Known } from "../contract/serving.js";
 import { providerOf, requesting, schemesOf } from "./provider.js";
 import type {
   Admitting,

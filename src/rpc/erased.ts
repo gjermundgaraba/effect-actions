@@ -34,15 +34,17 @@ import { Anyone, principalOf } from "../contract/caller.js";
 import type { Codec } from "../contract/codec.js";
 import { bindingErrors, eventErrors } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
-import { Unavailable } from "../contract/errors.js";
-import * as Event from "../contract/Event.js";
-import { acquireFeeds } from "../contract/feed.js";
-import type { AnyEventImplementation, Feed } from "../contract/feed.js";
-import { acquire, Dispatched } from "../contract/implementation.js";
+import { Dispatched } from "../contract/dispatch.js";
 import type {
-  AnyImplementation,
   ErasedHandler,
   ErasedStreamHandler,
+} from "../contract/dispatch.js";
+import { Unavailable } from "../contract/errors.js";
+import * as Event from "../contract/Event.js";
+import type { Feed } from "../contract/feed.js";
+import type {
+  AnyImplementation,
+  Contract,
   ErasedValue,
 } from "../contract/implementation.js";
 import { pageOf, rpcPageOf } from "../contract/pages.js";
@@ -50,6 +52,7 @@ import { answerFrom, elementsFrom } from "../contract/progress.js";
 import type { Reporting, Progressed } from "../contract/progress.js";
 import { PushedOf, queuedPush, SubscriptionOf } from "../contract/push.js";
 import { concealed, reported } from "../contract/reported.js";
+import { servedOf } from "../contract/serving.js";
 import { answeringOf, Answering } from "../contract/stream.js";
 import {
   deliveryUnsupported,
@@ -61,7 +64,7 @@ import { watching } from "../contract/watch.js";
 import type { Transport } from "../contract/watch.js";
 import {
   offersWebhook,
-  servingFeeds,
+  servingWebhooks,
   webhookAnswers,
 } from "../contract/webhooks.js";
 import type { WebhookHolder } from "../contract/webhooks.js";
@@ -851,15 +854,14 @@ export type InputCheck = (
 type Checking = (input: ErasedValue) => Effect.Effect<void, Action.Forbidden>;
 
 interface HandlersOptions {
-  readonly apps: readonly AnyImplementation[];
-  readonly events: readonly AnyEventImplementation[];
+  readonly apps: ReadonlyArray<AnyImplementation<Contract>>;
   readonly authentication: Authentication | undefined;
   readonly server: Server;
 }
 
 export const handlersOf = Effect.fnUntraced(function* (
   binding: Declaring,
-  { apps, events, authentication, server }: HandlersOptions
+  { apps, authentication, server }: HandlersOptions
 ) {
   const holdsWebhooks = server._tag === "ActionEntity.layer";
 
@@ -876,11 +878,11 @@ export const handlersOf = Effect.fnUntraced(function* (
       ? undefined
       : yield* authenticatingOf(authentication);
 
-  const bound = yield* acquire(apps, authentication);
+  const { bound, feeds } = yield* servedOf(apps, authentication);
 
-  const { feeds, webhooks } = holdsWebhooks
-    ? yield* servingFeeds(events, authentication, ({ polls }) => !polls)
-    : { feeds: yield* acquireFeeds(events), webhooks: Option.none() };
+  const webhooks = holdsWebhooks
+    ? yield* servingWebhooks(feeds, authentication, ({ polls }) => !polls)
+    : Option.none();
 
   const heldAnswers = (feed: Feed) => {
     const answers = webhookAnswers(feed, authentication, webhooks);

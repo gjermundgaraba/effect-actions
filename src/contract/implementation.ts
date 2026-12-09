@@ -1,335 +1,58 @@
-import {
-  Array as Arr,
-  Cause,
-  Context,
-  Data,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Predicate,
-  References,
-  Schema,
-  Stream,
-} from "effect";
-import type { Scope, Tracer } from "effect";
+import { Layer } from "effect";
+import type { Context, Effect } from "effect";
 
 import type * as Action from "./Action.js";
-import { Anyone, CallerKeyed } from "./caller.js";
-import type { Keyed } from "./caller.js";
-import type { Codec } from "./codec.js";
-import { projectedErrors } from "./declared.js";
-import { Unauthenticated } from "./errors.js";
+import type { Anyone, Keyed } from "./caller.js";
+import type { Dispatched } from "./dispatch.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
-import type { AnyEventImplementation, EventOf } from "./feed.js";
-import { reportedTo, streamReportedTo } from "./progress.js";
-import type { Reporting } from "./progress.js";
-import { elementOf } from "./stream.js";
-
-export const uniqueKey = (): string => Math.random().toString(36).slice(2);
+import type { Feed } from "./feed.js";
+import type { Memoized } from "./memo.js";
 
 export type ErasedValue = Action.Any["input"]["Type"];
 
-export type WrittenHandler<R> = {
-  bivarianceHack(
-    input: ErasedValue,
-    reporting?: Reporting
-  ):
-    | Effect.Effect<ErasedValue, ErasedValue, R>
-    | Stream.Stream<ErasedValue, ErasedValue, R>;
-}["bivarianceHack"];
-
-export type Handlers<R> = Readonly<Record<string, WrittenHandler<R>>>;
-
-export type ErasedHandler<R> = (
-  input: ErasedValue,
-  reporting?: Reporting
-) => Effect.Effect<ErasedValue, ErasedValue, R>;
-
-export type Keeping = (
-  handle: ErasedHandler<unknown>
-) => ErasedHandler<unknown>;
-
-export type ErasedStreamHandler<R> = (
-  input: ErasedValue,
-  reporting?: Reporting
-) => Stream.Stream<ErasedValue, ErasedValue, R>;
-
-export type Dispatched = Data.TaggedEnum<{
-  readonly Value: { readonly run: ErasedHandler<unknown> };
-  readonly Progressed: {
-    readonly success: Codec;
-    readonly run: ErasedHandler<unknown>;
-  };
-  readonly Elements: {
-    readonly element: Codec;
-    readonly run: ErasedStreamHandler<unknown>;
-  };
-}>;
-
-export const Dispatched = Data.taggedEnum<Dispatched>();
-
-export const wholeOf: (dispatched: Dispatched) => ErasedHandler<unknown> =
-  Dispatched.$match({
-    Value: ({ run }) => run,
-    Progressed: ({ run }) => run,
-    Elements:
-      ({ run }): ErasedHandler<unknown> =>
-      (input, reporting) =>
-        Stream.runCollect(run(input, reporting)),
-  });
-
-const notAStream = new Error(
-  "A handler answered otherwise than its action's success declares"
-);
+export type Contract = Action.Any | Event.Any;
 
 /**
  * Authorization for protected contracts: it refuses, and fails with nothing else. It runs only for
- * protected actions, after authentication and before the handler.
+ * protected actions and event types, after authentication and before the handler or the source.
  */
-export type Authorize<A extends Action.Any, R = never> = (
-  action: A
+export type Authorize<C extends Contract, R = never> = (
+  contract: C
 ) => Effect.Effect<void, Refusal, R>;
 
-export type ErasedAuthorize<C = Action.Any> = (
+export type ErasedAuthorize<C = Contract> = (
   contract: C
 ) => Effect.Effect<void, unknown, unknown>;
 
-export type Bound = ReadonlyArray<readonly [Action.Any, Dispatched]>;
-
-export type Written = ReadonlyArray<
-  readonly [Action.Any, WrittenHandler<unknown>, Keeping?]
->;
-
-export interface Memoized<S, E, R> {
-  readonly key: Context.Key<S, S>;
-  readonly layer: Layer.Layer<S, E, R>;
-}
-
-export const memoized = <S, E, R>(
-  build: Effect.Effect<S, E, R>
-): Memoized<S, E, Exclude<R, Scope.Scope>> => {
-  const key = Context.Service<S>(
-    `effect-actions/Implementation/${uniqueKey()}`
-  );
-
-  return { key, layer: Layer.effect(key, build) };
-};
-
-export const builderLayer = <S, E, R, SA, EA, RA>(
-  contracts: ReadonlyArray<Pick<Action.Any, "caller">>,
-  built: Pick<Memoized<S, E, R>, "layer">,
-  authorizer: Memoized<SA, EA, RA>
-): Layer.Layer<never, E | EA, R | RA> =>
-  contracts.some((contract) => contract.caller !== Anyone)
-    ? Layer.merge(built.layer, authorizer.layer)
-    : built.layer;
-
-export const notMadeHere = (module: "Action" | "Event"): Error =>
-  new Error(
-    `Not an implementation made by this ${module}.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice`
-  );
-
-const asDefects = (
-  reason: Cause.Fail<ErasedValue>,
-  rejected: Cause.Cause<Schema.SchemaError>
-) => {
-  const trace = Context.makeUnsafe(reason.annotations);
-
-  return [
-    Cause.makeDieReason(reason.error).annotate(trace),
-    Cause.makeDieReason(Cause.squash(rejected)).annotate(trace),
-  ];
-};
-
-const failsOnly = (cause: Cause.Cause<ErasedValue>): boolean =>
-  cause.reasons.every(Cause.isFailReason);
-
-const noteAnswer = (cause: Cause.Cause<ErasedValue>) => {
-  const error: unknown = Option.getOrUndefined(Cause.findErrorOption(cause));
-
-  return Effect.annotateCurrentSpan(
-    "error.type",
-    Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
-      ? error._tag
-      : "_OTHER"
-  );
-};
-
-const withAnsweringSpan =
-  (name: string, options: Tracer.SpanOptions) =>
-  <A, R>(stream: Stream.Stream<A, ErasedValue, R>) =>
-    Stream.suspend(() => {
-      let answer: Cause.Cause<ErasedValue> | undefined;
-
-      return stream.pipe(
-        Stream.catchCause((cause) =>
-          failsOnly(cause)
-            ? Stream.fromEffectDrain(
-                Effect.andThen(
-                  noteAnswer(cause),
-                  Effect.sync(() => {
-                    answer = cause;
-                  })
-                )
-              )
-            : Stream.failCause(cause)
-        ),
-        Stream.withSpan(name, options),
-        Stream.concat(
-          Stream.suspend(() =>
-            answer === undefined ? Stream.empty : Stream.failCause(answer)
-          )
-        )
-      );
-    });
-
-const dispatch = (
-  action: Action.Any,
-  handle: WrittenHandler<unknown>,
-  before: ErasedAuthorize,
-  keyed: Keyed | undefined,
-  keeping: Keeping | undefined
-): Dispatched => {
-  const actionAttributes = {
-    "action.name": action.name,
-    "action.read_only": action.readOnly,
-  };
-
-  const authentication =
-    action.caller === Anyone
-      ? Effect.void
-      : Effect.flatMap(Effect.serviceOption(action.caller), (actor) =>
-          Option.isSome(actor)
-            ? Effect.void
-            : Effect.fail(new Unauthenticated())
-        );
-
-  const authorization =
-    action.caller === Anyone
-      ? Effect.void
-      : Effect.suspend(() => before(action));
-
-  const validate = Schema.decodeUnknownEffect(
-    Schema.toType(Schema.Union(projectedErrors(action)))
-  );
-
-  const declaredOrDefect = Effect.fnUntraced(function* (
-    cause: Cause.Cause<ErasedValue>
-  ) {
-    const reasons: Array<Cause.Reason<ErasedValue>> = [];
-
-    for (const reason of cause.reasons) {
-      if (Cause.isFailReason(reason)) {
-        const validated = yield* Effect.exit(validate(reason.error));
-
-        reasons.push(
-          ...(Exit.isSuccess(validated)
-            ? [reason]
-            : asDefects(reason, validated.cause))
-        );
-      } else {
-        reasons.push(reason);
-      }
+export type Entry =
+  | {
+      readonly _tag: "Action";
+      readonly contract: Action.Any;
+      readonly serve: Memoized<
+        (keyed: Keyed | undefined) => Dispatched,
+        unknown,
+        unknown
+      >;
     }
-
-    return yield* Effect.failCause(Cause.fromReasons(reasons));
-  });
-
-  const admitted = Effect.andThen(authentication, authorization);
-
-  const span = { attributes: actionAttributes };
-  const trace = { captureStackTrace: false };
-
-  const element = elementOf(action.success);
-
-  if (element !== undefined) {
-    const streamed = (answer: ReturnType<WrittenHandler<unknown>>) =>
-      Stream.isStream(answer) ? Stream.scoped(answer) : Stream.die(notAStream);
-
-    return Dispatched.Elements({
-      element,
-      run: (input, sink) =>
-        Stream.unwrap(
-          Effect.map(admitted, () =>
-            streamReportedTo(action.progress, sink, (reporting) =>
-              streamed(handle(input, reporting))
-            )
-          )
-        ).pipe(
-          Stream.catchCause((cause) =>
-            Stream.fromEffect(declaredOrDefect(cause))
-          ),
-          Stream.updateService(
-            References.CurrentLogAnnotations,
-            (annotations) => ({
-              ...annotations,
-              ...actionAttributes,
-            })
-          ),
-          withAnsweringSpan(action.name, { ...span, ...trace })
-        ),
-    });
-  }
-
-  const value: ErasedHandler<unknown> = (input, reporting) => {
-    const answer = handle(input, reporting);
-
-    return Stream.isStream(answer) ? Effect.die(notAStream) : answer;
-  };
-
-  const recorded = keeping === undefined ? value : keeping(value);
-
-  const run: ErasedHandler<unknown> = (input, sink) =>
-    Effect.suspend(() => {
-      let answer: Cause.Cause<ErasedValue> | undefined;
-
-      return Effect.scoped(
-        admitted.pipe(
-          Effect.andThen(
-            Effect.suspend(() =>
-              reportedTo(action.progress, sink, (reporting) =>
-                recorded(input, reporting)
-              )
-            )
-          ),
-          Effect.provideService(CallerKeyed, keyed),
-          Effect.catchCause(declaredOrDefect)
-        )
-      ).pipe(
-        Effect.annotateLogs(actionAttributes),
-        Effect.catchCauseIf(failsOnly, (cause) =>
-          Effect.andThen(
-            noteAnswer(cause),
-            Effect.sync(() => {
-              answer = cause;
-            })
-          )
-        ),
-        Effect.withSpan(action.name, span, trace),
-        Effect.tap(() =>
-          answer === undefined ? Effect.void : Effect.failCause(answer)
-        )
-      );
-    });
-
-  return action.progress === undefined
-    ? Dispatched.Value({ run })
-    : Dispatched.Progressed({ success: action.success, run });
-};
+  | {
+      readonly _tag: "Event";
+      readonly contract: Event.Any;
+      readonly serve: Memoized<Feed, unknown, unknown>;
+    };
 
 /**
- * Actions bound to their handlers and their authorizer: everything one `Action.implement` call
- * produced, one builder serving every surface. The private fields make this class nominal: a structurally similar object, including one made by
- * spreading an implementation, is not an implementation. Its type parameters may be written
- * out, as a package emitting declarations prints them: `A` its actions, `RequestServices` each
- * action name's handler's request-time requirements, `EX` and `RX` the failures and services of
- * its handlers' builder, `RA` what its authorizer reads per request, and `EAX` and `RAX` the
+ * Actions and event types bound to their handlers, sources and authorizer: everything one
+ * `Action.implement` or `Event.implement` call produced, one builder serving every surface. The
+ * private field makes this class nominal: a structurally similar object, including one made by
+ * spreading an implementation, is not an implementation. Its type parameters may be written out,
+ * as a package emitting declarations prints them: `C` its contracts, `RequestServices` each
+ * contract name's handler's or source's request-time requirements, `EX` and `RX` the failures and
+ * services of its builder, `RA` what its authorizer reads per request, and `EAX` and `RAX` the
  * failures and services of the authorizer's builder.
  */
 export class Implementation<
-  A extends Action.Any,
+  C extends Contract,
   RequestServices,
   EX,
   RX,
@@ -344,171 +67,83 @@ export class Implementation<
   declare readonly "~authorizeBuildError": EAX;
   declare readonly "~authorizeBuildServices": RAX;
 
-  /** The contracts this implementation answers. */
-  readonly actions: readonly A[];
-  readonly #handlers: Memoized<Written, EX, RX>;
-  readonly #authorizer: Memoized<ErasedAuthorize, EAX, RAX>;
+  /** The actions and event types this implementation answers. */
+  readonly contracts: readonly C[];
+  readonly #entries: readonly Entry[];
 
-  constructor(
-    actions: readonly A[],
-    handlers: Memoized<Written, EX, RX>,
-    authorizer: Memoized<ErasedAuthorize, EAX, RAX>
-  ) {
-    this.actions = actions;
-    this.#handlers = handlers;
-    this.#authorizer = authorizer;
+  constructor(entries: readonly Entry[]) {
+    this.#entries = entries;
+
+    const contracts: readonly Contract[] = entries.map(
+      ({ contract }) => contract
+    );
+
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    this.contracts = contracts as readonly C[];
   }
 
   static share(
-    actions: readonly Action.Any[],
-    app: AnyImplementation
-  ): AnyImplementation {
-    const source = Implementation.own(app);
-
-    return new Implementation(actions, source.#handlers, source.#authorizer);
+    contracts: readonly Contract[],
+    app: AnyImplementation<Contract>
+  ): AnyImplementation<Contract> {
+    return new Implementation(
+      Implementation.entriesOf(app).filter(({ contract }) =>
+        contracts.includes(contract)
+      )
+    );
   }
 
-  static runKey(app: AnyImplementation): string {
-    return Implementation.own(app).#handlers.key.key;
-  }
-
-  static layerOf(app: AnyImplementation): Layer.Layer<never, unknown, unknown> {
-    const source = Implementation.own(app);
-
-    return builderLayer(app.actions, source.#handlers, source.#authorizer);
-  }
-
-  static boundOf(
-    app: AnyImplementation,
-    keyed: Keyed | undefined
-  ): Effect.Effect<Bound, never, unknown> {
-    const { actions } = app;
-    const source = Implementation.own(app);
-
-    return Effect.gen(function* () {
-      const bound = yield* source.#handlers.key;
-
-      const before = actions.some((action) => action.caller !== Anyone)
-        ? yield* source.#authorizer.key
-        : () => Effect.void;
-
-      return actions.flatMap((action) =>
-        bound.flatMap(([held, handle, keeping]) =>
-          held === action
-            ? [
-                [
-                  action,
-                  dispatch(action, handle, before, keyed, keeping),
-                ] as const,
-              ]
-            : []
-        )
+  static entriesOf(app: AnyImplementation<Contract>): readonly Entry[] {
+    if (!(#entries in app)) {
+      throw new Error(
+        "Not an implementation made by Action.implement or Event.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice"
       );
-    });
-  }
-
-  private static own<App extends AnyImplementation>(app: App): App {
-    if (!(#handlers in app)) {
-      throw notMadeHere("Action");
     }
 
-    return app;
+    return app.#entries;
+  }
+
+  static layerOf(
+    app: AnyImplementation<Contract>
+  ): Layer.Layer<never, unknown, unknown> {
+    return Layer.mergeAll(
+      Layer.empty,
+      ...Implementation.entriesOf(app).map(({ serve }) => serve.layer)
+    );
   }
 }
 
 /**
- * Any implementation, with its actions and channels erased: the constraint of a helper generic over
- * implementations, `<App extends Action.AnyImplementation>`, whatever surface it passes them to;
- * `AnyImplementation<A>` is one of the actions `A`. Each parameter is covariant, so `unknown`
- * admits every implementation, while a value of this type owes `unknown`, which no surface can be
- * given.
+ * Any implementation, with its contracts and channels erased: the constraint of a helper generic
+ * over implementations, `<App extends Action.AnyImplementation>`, whatever surface it passes them
+ * to; `AnyImplementation<C>` is one of the contracts `C`, `AnyImplementation<Event.Any>` one
+ * of event types. Each parameter is covariant, so
+ * `unknown` admits every implementation, while a value of this type owes `unknown`, which no
+ * surface can be given.
  */
-export type AnyImplementation<A extends Action.Any = Action.Any> =
-  Implementation<A, unknown, unknown, unknown, unknown, unknown, unknown>;
-
-export type Served =
-  | AnyImplementation
-  | AnyEventImplementation
-  | ReadonlyArray<AnyImplementation | AnyEventImplementation>;
-
-export type ServedActions = AnyImplementation | readonly AnyImplementation[];
-
-export type Member<S> = S extends ReadonlyArray<infer App> ? App : S;
-
-export interface Selection<C extends Action.Any | Event.Any> {
-  readonly actions?: readonly C[] | undefined;
-}
-
-export type Selected<O, All extends Action.Any> = O extends {
-  readonly actions: ReadonlyArray<infer C>;
-}
-  ? Extract<C, Action.Any>
-  : All;
-
-export type SelectedEvents<O, All extends Event.Any> = O extends {
-  readonly actions: ReadonlyArray<infer C>;
-}
-  ? Extract<C, Event.Any>
-  : All;
-
-export type MiddlewareOf<O, L extends readonly unknown[]> = O extends {
-  readonly middleware: infer M extends L;
-}
-  ? M
-  : O extends { readonly middleware?: infer M extends L | undefined }
-    ? "middleware" extends keyof O
-      ? ReadonlyArray<NonNullable<M>[number]>
-      : []
-    : [];
-
-export type SelectedOf<O, Apps extends Served> = Selected<
-  O,
-  ActionOf<Member<Apps>>
+export type AnyImplementation<C extends Contract = Action.Any> = Implementation<
+  C,
+  unknown,
+  unknown,
+  unknown,
+  unknown,
+  unknown,
+  unknown
 >;
 
-export type SelectedEventsOf<O, Apps extends Served> = SelectedEvents<
-  O,
-  EventOf<Member<Apps>>
->;
-
-export type Offered<O, All extends Action.Any | Event.Any> = [
-  Listing<O>,
-] extends [never]
-  ? All
-  : Extract<All, Listing<O> extends ReadonlyArray<infer C> ? C : never>;
-
-type Listing<O> = O extends unknown
-  ? NonNullable<O["actions" & keyof O]>
-  : never;
-
-export type Known<O, Keys> = {
-  readonly [
-    K in Exclude<
-      O extends unknown ? keyof O : never,
-      keyof Keys
-    > as string extends K ? never : number extends K ? never : K
-  ]?: never;
-};
-
-export type OptionalUnless<O, Given> = {} extends O
-  ? [options?: Given]
-  : [options: Given];
-
-export const toList = (served: Served): readonly AnyImplementation[] =>
-  Arr.ensure(served).filter(
-    (app): app is AnyImplementation =>
-      !Predicate.isTagged(app, "EventImplementation")
-  );
-
-export type ActionOf<App> = App extends {
-  readonly actions: ReadonlyArray<infer A>;
+export type ContractOf<App> = App extends {
+  readonly contracts: ReadonlyArray<infer C>;
 }
-  ? A
+  ? C
   : never;
+
+export type ActionOf<App> = Extract<ContractOf<App>, Action.Any>;
+
+export type EventOf<App> = Extract<ContractOf<App>, Event.Any>;
 
 export type ServingOf<
-  Held extends Action.Any | Event.Any,
-  Listed extends Action.Any | Event.Any,
+  Held extends Contract,
+  Listed extends Contract,
 > = Held extends unknown
   ? [Held] extends [Listed]
     ? Held
@@ -519,192 +154,76 @@ export type ServingOf<
         : Held
   : never;
 
-export type Serving<App, Listed extends Action.Any> =
-  ActionOf<App> extends infer A extends Action.Any
-    ? ServingOf<A, Listed>
+export type Serving<App, Listed extends Contract> =
+  ContractOf<App> extends infer C extends Contract
+    ? ServingOf<C, Listed>
     : never;
 
-export type ServedRequest<App, Listed extends Action.Any> = App extends unknown
-  ? RequestOf<App, Serving<App, Listed>>
-  : never;
-
-export type Holding<App, Listed extends Action.Any> = App extends unknown
+export type Holding<App, Listed extends Contract> = App extends unknown
   ? [Serving<App, Listed>] extends [never]
     ? never
     : App
   : never;
 
-export const notHeld = {
-  byImplementation: {
-    why: "no implementation holds it",
-    fix: "pass the implementation holding it, or list the contract it implements",
-    holder: "they do not hold: list the one they hold",
-  },
-  byBinding: {
-    why: "the binding does not hold it",
-    fix: "add it to the binding's actions",
-    holder: "it does not hold: list the one it holds",
-  },
-} as const;
-
-const markingOthers = (
-  actions: ReadonlyArray<Pick<Action.Any, "name">>,
-  names: ReadonlySet<string>
-) =>
-  actions
-    .map(({ name }) => (names.has(name) ? `${name} (another contract)` : name))
-    .join(", ");
-
-export const assertHeld = <C extends Pick<Action.Any, "name">>(
-  { why, fix, holder }: (typeof notHeld)[keyof typeof notHeld],
-  listed: readonly C[],
-  held: readonly C[]
-): void => {
-  const missing = listed.filter((action) => !held.includes(action));
-
-  if (missing.length > 0) {
-    const names = new Set(held.map(({ name }) => name));
-    const sameName = missing.some(({ name }) => names.has(name));
-
-    throw new Error(
-      `Listed in actions, but ${why}: ${markingOthers(missing, names)} (${fix}${sameName ? `; one marked (another contract) is a contract of that name ${holder}` : ""})`
-    );
-  }
-};
-
-export interface ContractKind<App, C> {
-  readonly noun: "action" | "event";
-  readonly holds: (app: App) => readonly C[];
-  readonly share: (own: readonly C[], app: App) => App;
-}
-
-export const actionKind: ContractKind<AnyImplementation, Action.Any> = {
-  noun: "action",
-  holds: (app) => app.actions,
-  share: (own, app) => Implementation.share(own, app),
-};
-
-export const select = <App, C extends Pick<Action.Any, "name">>(
-  { holds, share }: ContractKind<App, C>,
-  apps: readonly App[],
-  listed: readonly C[] | undefined
-): readonly App[] => {
-  if (listed === undefined) {
-    return apps;
-  }
-
-  assertHeld(notHeld.byImplementation, listed, apps.flatMap(holds));
-
-  return apps.flatMap((app) => {
-    const held = holds(app);
-    const own = held.filter((contract) => listed.includes(contract));
-
-    if (own.length === 0) {
-      return [];
-    }
-
-    return own.length === held.length ? [app] : [share(own, app)];
-  });
-};
-
-export type Protected<A extends Pick<Action.Any, "caller">> = A extends unknown
-  ? A["caller"] extends typeof Anyone
+export type Protected<C extends Pick<Contract, "caller">> = C extends unknown
+  ? C["caller"] extends typeof Anyone
     ? never
-    : A
+    : C
   : never;
 
-type ServiceOf<K> = K extends Context.Key<infer I, unknown> ? I : never;
+type IdentityOf<K> = K extends Context.Key<infer I, unknown> ? I : never;
 
-type AuthenticationOf<A extends Action.Any> = A["caller"] extends typeof Anyone
-  ? never
-  : ServiceOf<A["caller"]>;
-
-export type RequestOf<App, A extends Action.Any> = App extends {
+export type RequestOf<App, C extends Contract> = App extends {
   readonly "~request": infer R;
   readonly "~authorizeRequest": infer RA;
 }
-  ? A extends Action.Any
-    ? unknown extends R
-      ? unknown
-      : [A["name"] & keyof R] extends [never]
-        ? never
-        : | R[A["name"] & keyof R]
-          | (A["caller"] extends typeof Anyone ? never : RA)
-          | AuthenticationOf<A>
+  ? Serving<App, C> extends infer H extends Contract
+    ? H extends unknown
+      ? unknown extends R
+        ? unknown
+        : | R[H["name"] & keyof R]
+          | (H["caller"] extends typeof Anyone
+              ? never
+              : RA | IdentityOf<H["caller"]>)
+      : never
     : never
   : never;
 
-type OwnActions<App> = Extract<ActionOf<App>, Action.Any>;
+type ServesProtected<App, Listed extends Contract> = [
+  Protected<Serving<App, Listed>>,
+] extends [never]
+  ? false
+  : true;
 
 /**
- * What a surface serving the actions `Listed` of the implementations `App` fails with at startup:
- * their builders' and built authorizers' failures, an authorizer's only if a selected protected
- * action needs it.
+ * What a surface serving the contracts `Listed` of the implementations `App` fails with at
+ * startup: their builders' and built authorizers' failures, an authorizer's only if a selected
+ * protected contract needs it.
  */
 export type BuildError<
   App,
-  Listed extends Action.Any = OwnActions<App>,
+  Listed extends Contract = Extract<ContractOf<App>, Contract>,
 > = App extends {
   readonly "~buildError": infer EX;
   readonly "~authorizeBuildError": infer EAX;
 }
-  ? EX | ([Protected<Serving<App, Listed>>] extends [never] ? never : EAX)
+  ? [Serving<App, Listed>] extends [never]
+    ? never
+    : EX | (ServesProtected<App, Listed> extends true ? EAX : never)
   : never;
 
 /**
- * What a surface serving the actions `Listed` of the implementations `App` reads at startup: their
- * builders' and built authorizers' services.
+ * What a surface serving the contracts `Listed` of the implementations `App` reads at startup:
+ * their builders' and built authorizers' services.
  */
 export type BuildServices<
   App,
-  Listed extends Action.Any = OwnActions<App>,
+  Listed extends Contract = Extract<ContractOf<App>, Contract>,
 > = App extends {
   readonly "~buildServices": infer RX;
   readonly "~authorizeBuildServices": infer RAX;
 }
-  ? RX | ([Protected<Serving<App, Listed>>] extends [never] ? never : RAX)
+  ? [Serving<App, Listed>] extends [never]
+    ? never
+    : RX | (ServesProtected<App, Listed> extends true ? RAX : never)
   : never;
-
-export const provideBuilders =
-  (builders: ReadonlyArray<Layer.Layer<never, unknown, unknown>>) =>
-  <A, E, R>(layer: Layer.Layer<A, E, R>): Layer.Layer<A, unknown, unknown> => {
-    const [first, ...rest] = builders;
-
-    return first === undefined
-      ? layer
-      : Layer.provide(layer, Layer.mergeAll(first, ...rest));
-  };
-
-export const acquire = (
-  apps: readonly AnyImplementation[],
-  keyed: Keyed | undefined
-): Effect.Effect<Bound, never, unknown> =>
-  Effect.map(
-    Effect.forEach(apps, (app) => Implementation.boundOf(app, keyed)),
-    (bound) => bound.flat()
-  );
-
-export const builtWith = <A>(
-  builders: ReadonlyArray<Layer.Layer<never, unknown, unknown>>,
-  acquisition: Effect.Effect<A, never, unknown>
-): Effect.Effect<A, unknown, unknown> => {
-  const [first, ...rest] = builders;
-
-  return Effect.gen(function* () {
-    if (first === undefined) {
-      return yield* acquisition;
-    }
-
-    const current = yield* Effect.serviceOption(Layer.CurrentMemoMap);
-    const memoMap = Option.getOrElse(current, Layer.makeMemoMapUnsafe);
-    const scope = yield* Effect.scope;
-
-    const context = yield* Layer.buildWithMemoMap(
-      Layer.mergeAll(first, ...rest),
-      memoMap,
-      scope
-    );
-
-    return yield* Effect.provideContext(acquisition, context);
-  });
-};

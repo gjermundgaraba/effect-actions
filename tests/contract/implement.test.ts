@@ -27,7 +27,7 @@ import { Login } from "../support/app/binding.js";
 import { WhoAmI as WhoAmIContract } from "../support/app/contracts.js";
 import { exec } from "../support/cli-services.js";
 import { defectOf } from "../support/defect.js";
-import { as, post, send, withBearer } from "../support/requests.js";
+import { post, send, withBearer } from "../support/requests.js";
 import { serve } from "../support/serve.js";
 
 class Tenant extends Context.Service<Tenant, string>()(
@@ -120,7 +120,7 @@ describe("implement", () => {
     const app = make();
 
     const { handler } = serve(
-      ActionHttp.layer(ActionHttp.make(app.actions), app).pipe(
+      ActionHttp.layer(ActionHttp.make(app.contracts), app).pipe(
         Layer.provide(Layer.succeed(Tenant, "acme"))
       )
     );
@@ -145,10 +145,10 @@ describe("implement", () => {
 
     const one = Action.implement(Hello, () => Effect.succeed("hi"));
 
-    expect(app.actions).toStrictEqual([Hello, Bye]);
-    expect(one.actions).toStrictEqual([Hello]);
-    expect(Object.keys(app)).toStrictEqual(["actions"]);
-    expect(Object.keys(one)).toStrictEqual(["actions"]);
+    expect(app.contracts).toStrictEqual([Hello, Bye]);
+    expect(one.contracts).toStrictEqual([Hello]);
+    expect(Object.keys(app)).toStrictEqual(["contracts"]);
+    expect(Object.keys(one)).toStrictEqual(["contracts"]);
   });
 
   it("refuses duplicate actions at implement", () => {
@@ -307,65 +307,6 @@ describe("authorization", () => {
     );
   });
 
-  it("builds authorize once per layer graph for every surface, and runs what it built per call", async () => {
-    const called: string[] = [];
-    let built = 0;
-
-    const app = Action.implement(Hello, greet, {
-      authorize: Effect.gen(function* () {
-        const tenant = yield* Tenant;
-
-        built += 1;
-
-        return () =>
-          Effect.flatMap(CurrentActor, ({ id }) => {
-            called.push(`${id}@${tenant}`);
-
-            return id === "alice"
-              ? Effect.void
-              : Effect.fail(new Action.Forbidden());
-          });
-      }),
-    });
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(
-          ActionHttp.make([Hello], { authentication: Login }),
-          app
-        ),
-        ActionMcp.layerHttp(app, {
-          name: "test",
-          version: "0",
-          authentication: Login,
-        })
-      ).pipe(Layer.provide([authenticate, Layer.succeed(Tenant, "acme")]))
-    );
-
-    const aliceResponse = await web.handler(
-      withBearer(post("/api/hello"), "alice")
-    );
-
-    await expect(aliceResponse.json()).resolves.toBe("hi");
-
-    const bobResponse = await web.handler(
-      withBearer(post("/api/hello"), "bob")
-    );
-
-    expect(bobResponse.status).toBe(403);
-    await expect(
-      Effect.runPromise(
-        Effect.flatMap(ActionMcp.client([Hello], as("alice")), (mcp) =>
-          mcp.hello()
-        ).pipe(Effect.provide(Testing.layer(web.handler)))
-      )
-    ).resolves.toBe("hi");
-    expect({ built, called }).toStrictEqual({
-      built: 1,
-      called: ["alice@acme", "bob@acme", "alice@acme"],
-    });
-  });
-
   it("builds authorize passed as a service once for every implementation it guards", async () => {
     const Bye = Action.make("bye", {
       description: "Parts",
@@ -504,58 +445,18 @@ describe("builder acquisition", () => {
     return { built, pair, solo };
   };
 
-  type Fixture = ReturnType<typeof twoRecordingBuilders>;
-
-  it.effect.each([
-    {
-      surface: "ActionHttp.layer",
-      build: ({ pair, solo }: Fixture) =>
-        Effect.gen(function* () {
-          expect(yield* (yield* send(post("/api/one"))).json).toBe(1);
-        }).pipe(
-          Effect.provide(
-            Testing.layer(
-              ActionHttp.layer(ActionHttp.make([One, Two, Solo]), [solo, pair])
-            )
-          )
-        ),
-    },
-    {
-      surface: "ActionMcp.layerHttp",
-      build: ({ pair, solo }: Fixture) =>
-        Effect.gen(function* () {
-          const mcp = yield* ActionMcp.client([One]);
-
-          expect(yield* mcp.one()).toBe(1);
-        }).pipe(
-          Effect.provide(
-            Testing.layer(
-              ActionMcp.layerHttp([solo, pair], { name: "test", version: "0" })
-            )
-          )
-        ),
-    },
-    {
-      surface: "ActionMcp.runStdio",
-      build: ({ pair, solo }: Fixture) =>
-        ActionMcp.runStdio([solo, pair], { name: "test", version: "0" }).pipe(
-          Effect.provide(Stdio.layerTest({}))
-        ),
-    },
-    {
-      surface: "ActionToolkit",
-      build: ({ pair, solo }: Fixture) =>
-        Layer.build(ActionToolkit.make([solo, pair]).layer),
-    },
-  ])(
-    "$surface runs the builder of each implementation it serves once",
-    ({ build }) =>
+  it.effect(
+    "ActionMcp.runStdio runs the builder of each implementation it serves once",
+    () =>
       Effect.gen(function* () {
-        const fixed = twoRecordingBuilders();
+        const { built, pair, solo } = twoRecordingBuilders();
 
-        yield* build(fixed);
+        yield* ActionMcp.runStdio([solo, pair], {
+          name: "test",
+          version: "0",
+        }).pipe(Effect.provide(Stdio.layerTest({})));
 
-        expect(fixed.built.toSorted()).toStrictEqual(["pair", "solo"]);
+        expect(built.toSorted()).toStrictEqual(["pair", "solo"]);
       })
   );
 

@@ -199,7 +199,7 @@ const listed = Action.implement(
 );
 
 export const clientWithOneMethodPerTool = Effect.map(
-  ActionMcp.client(listed.actions),
+  ActionMcp.client(listed.contracts),
   (mcp) => {
     expectTypeOf<keyof typeof mcp>().toEqualTypeOf<"first" | "second">();
   }

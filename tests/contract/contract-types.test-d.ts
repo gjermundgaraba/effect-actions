@@ -3,10 +3,8 @@ import { Context, Effect, Schema } from "effect";
 import type { Layer } from "effect";
 
 import * as Action from "../../src/contract/Action.js";
-import type {
-  RequestOf,
-  WrittenHandler,
-} from "../../src/contract/implementation.js";
+import type { WrittenHandler } from "../../src/contract/dispatch.js";
+import type { RequestOf } from "../../src/contract/implementation.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { GetUser, RenameUser, WhoAmI } from "../support/app/contracts.js";
 import type { User } from "../support/app/contracts.js";

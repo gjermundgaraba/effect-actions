@@ -46,32 +46,27 @@ import {
   eventErrors,
 } from "../contract/declared.js";
 import type { Certain, ErrorsOf } from "../contract/declared.js";
+import { Dispatched } from "../contract/dispatch.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import type {
-  EventBuildError,
-  EventBuildServices,
-  EventServedRequest,
-  HoldingEvents,
-  ServingEvents,
-} from "../contract/feed.js";
-import { acquire, Dispatched } from "../contract/implementation.js";
-import type {
   BuildError,
+  Contract,
   ErasedValue,
-  Known,
-  Member,
-  MiddlewareOf,
-  Served,
-  Selected,
-  SelectedEvents,
   Holding,
 } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
 import type { pageOf } from "../contract/pages.js";
 import type { SubscriptionOf } from "../contract/push.js";
-import { provideServed, servingOf } from "../contract/serving.js";
+import { provideServed, servedOf, servingOf } from "../contract/serving.js";
+import type {
+  Known,
+  Member,
+  MiddlewareOf,
+  Selected,
+  Served,
+} from "../contract/serving.js";
 import { declared } from "../contract/status.js";
 import { Answering, answeringOf } from "../contract/stream.js";
 import type {
@@ -80,7 +75,7 @@ import type {
 } from "../contract/subscribe.js";
 import {
   offersWebhook,
-  servingFeeds,
+  servingWebhooks,
   webhookAnswers,
 } from "../contract/webhooks.js";
 import { methods } from "./client.js";
@@ -163,21 +158,17 @@ type HttpLayer<
   H extends AnyHttp,
   Apps extends Served,
   M extends Middleware,
-  A extends Action.Any = H["actions"][number],
-  E extends Event.Any = H["events"][number],
+  C extends Contract = H["actions"][number] | H["events"][number],
 > = Layer.Layer<
   never,
-  | BuildError<Holding<Member<Apps>, A>, A>
-  | EventBuildError<HoldingEvents<Member<Apps>, E>, E>,
-  | ServerBuildServices<Holding<Member<Apps>, A>, A>
-  | EventBuildServices<HoldingEvents<Member<Apps>, E>, E>
+  BuildError<Holding<Member<Apps>, C>, C>,
+  | ServerBuildServices<Holding<Member<Apps>, C>, C>
   | HttpRouter.HttpRouter
-  | HttpRouter.Request.From<"Requires", LayerRequest<Member<Apps>, A, E, M>>
+  | HttpRouter.Request.From<"Requires", LayerRequest<Member<Apps>, C, M>>
   | ServedProvider<
       Member<Apps>,
-      A,
-      H extends { readonly authentication: infer D } ? D : never,
-      ServingEvents<Member<Apps>, E>
+      C,
+      H extends { readonly authentication: infer D } ? D : never
     >
   | IdOf<M[number]>
   | Etag.Generator
@@ -189,7 +180,7 @@ type HttpLayer<
 /** `ActionHttp.layer`'s options. */
 export interface LayerOptions<
   M extends Middleware = [],
-  C extends Action.Any | Event.Any = never,
+  C extends Contract = never,
 > {
   /**
    * The actions and event types it serves, among the binding's the implementations hold:
@@ -212,14 +203,9 @@ export interface LayerOptions<
   readonly middleware?: M;
 }
 
-type LayerRequest<
-  App,
-  A extends Action.Any,
-  E extends Event.Any,
-  M extends Middleware,
-> = Exclude<
-  Through<M, RemoteRequest<App, A> | EventServedRequest<App, E>>,
-  HttpRouter.Provided | LayerIdentity<App, A, E>
+type LayerRequest<App, C extends Contract, M extends Middleware> = Exclude<
+  Through<M, RemoteRequest<App, C>>,
+  HttpRouter.Provided | LayerIdentity<App, C>
 >;
 
 /** Contract-level configuration shared by servers and clients. */
@@ -621,8 +607,7 @@ export function layer<
   H,
   Apps,
   MiddlewareOf<O, Middleware>,
-  Selected<O, H["actions"][number]>,
-  SelectedEvents<O, H["events"][number]>
+  Selected<O, H["actions"][number] | H["events"][number]>
 >;
 export function layer(
   binding: AnyHttp,
@@ -630,7 +615,7 @@ export function layer(
   options: LayerOptions<Middleware> = {}
 ): Layer.Layer<never, unknown, unknown> {
   const selected = servingOf(binding, served, options);
-  const { apps, actions, events, eventTypes, authentication } = selected;
+  const { apps, actions, events, authentication } = selected;
 
   const mount = mountSegments(binding.prefix);
   const name = groupName(mount);
@@ -659,7 +644,7 @@ export function layer(
         action
       )
     ),
-    ...eventTypes.flatMap((event) => {
+    ...events.flatMap((event) => {
       const path = absolutePath([...mount, "events", event.name]);
       const errors = eventErrors(event, { error: binding.error });
 
@@ -674,9 +659,9 @@ export function layer(
 
   const handlers = Layer.unwrap(
     Effect.gen(function* () {
-      const bound = yield* acquire(apps, authentication);
+      const { bound, feeds } = yield* servedOf(apps, authentication);
 
-      const { feeds, webhooks } = yield* servingFeeds(events, authentication);
+      const webhooks = yield* servingWebhooks(feeds, authentication);
 
       const provider =
         authentication === undefined
@@ -770,7 +755,7 @@ export function layer(
         buildInEmptyContext
       );
     })
-  ).pipe(provideServed(selected.apps, selected.events));
+  ).pipe(provideServed(apps));
 
   return HttpApiBuilder.layer(api).pipe(
     Layer.provide(handlers),

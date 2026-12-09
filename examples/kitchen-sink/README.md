@@ -304,7 +304,7 @@ Left out because this application has no honest place for them:
 - A policy's `allows`, for a request the router never routes, such as a Worker's `fetch`.
 - `Authentication.admit` and `refusalResponse`. They serve a caller the router never routes, such as a Node `upgrade` handler. Every caller here is routed: the socket is Effect's own WebSocket route, authenticated per message.
 - A descriptor with `HttpApiSecurity.basic`, and an API key in the query.
-- `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.actions`. `mcp._meta`.
+- `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.contracts`. `mcp._meta`.
 - `ActionCli.command` and `remoteCommand`, one action as one command; `make`'s and `remote`'s `actions`. Both CLIs here are aggregates of every action, and the remote one reads its client from `Config`. `subcommands` and `toUserError`, a command written by hand: [notes-service](../notes-service/) has two.
 - `ActionRpc.layer`'s `actions` and `ActionRpc.client`'s options.
 - A binding's other fields, `Http.actions`, `Http.error` and `Http.authentication`.

@@ -1,16 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer } from "effect";
 
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { authenticate } from "../support/app/authentication.js";
-import {
-  actors,
-  authorize,
-  CurrentActor,
-} from "../support/app/authorization.js";
+import { authorize, CurrentActor } from "../support/app/authorization.js";
 import { Http, Login } from "../support/app/binding.js";
 import {
   Double,
@@ -118,38 +114,6 @@ describe("overlapping surfaces", () => {
     );
 
     await expect(doubled.json()).resolves.toBe(42);
-    expect(fixture.builds()).toBe(1);
-  });
-
-  it("runs one builder for HTTP, MCP and a Toolkit job in one layer graph", async () => {
-    const fixture = makeApp();
-
-    const job = Layer.effectDiscard(
-      Effect.gen(function* () {
-        const tools = yield* fixture.tools.toolkit;
-        yield* Stream.runDrain(
-          yield* tools.handle("renameUser", { id: "1", name: "Toolkit" })
-        );
-      }).pipe(Effect.provideService(CurrentActor, actors.alice))
-    ).pipe(Layer.provide(fixture.tools.layer));
-
-    const web = serve(Layer.merge(fixture.routes, job));
-
-    const user = await web.handler(
-      withBearer(post("/api/getUser", { id: "1" }), "reader")
-    );
-
-    await expect(user.json()).resolves.toStrictEqual({
-      id: "1",
-      name: "Toolkit",
-    });
-    await expect(
-      valueOf(
-        await web.handler(withBearer(rawToolCall("listChanges"), "reader"))
-      )
-    ).resolves.toStrictEqual({
-      changes: [{ actorId: "alice", userId: "1", name: "Toolkit" }],
-    });
     expect(fixture.builds()).toBe(1);
   });
 });

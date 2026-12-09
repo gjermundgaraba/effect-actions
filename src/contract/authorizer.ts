@@ -1,7 +1,7 @@
 import { Effect, Predicate } from "effect";
 
-import { memoized } from "./implementation.js";
 import type { ErasedAuthorize } from "./implementation.js";
+import { memoized } from "./memo.js";
 
 export type Deferred<T> = [T][T extends unknown ? 0 : never];
 
