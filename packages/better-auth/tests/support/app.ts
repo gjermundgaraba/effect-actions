@@ -55,13 +55,15 @@ const memoryDatabase = () => {
   );
 };
 
+export const apiKeyHeader = "x-team-key";
+
 const plugged = () =>
   betterAuth({
     ...shared,
     database: memoryDatabase(),
     plugins: [
       organization(),
-      apiKey({ enableSessionForAPIKeys: true }),
+      apiKey({ apiKeyHeaders: apiKeyHeader, enableSessionForAPIKeys: true }),
       bearer(),
     ],
   });
@@ -98,7 +100,7 @@ export const app = <A extends Tested, R = never>(
         key: "better-auth.session_token",
       }),
       bearer: HttpApiSecurity.bearer,
-      key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+      key: HttpApiSecurity.apiKey({ in: "header", key: apiKeyHeader }),
     },
     principal: (user) => user.id,
   });

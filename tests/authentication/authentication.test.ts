@@ -1356,36 +1356,48 @@ describe("a scheme other than Bearer", () => {
     });
   });
 
-  it("reads the cookie under the name its provider builds, not the one its descriptor declares", async () => {
+  it("reads each API key under the name its provider builds, not the one its descriptor declares", async () => {
+    const Keyed = Authentication.make("test.Keyed", Identity, {
+      principal: (identity) => identity.id,
+      security: {
+        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+        key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+      },
+    });
+
     const web = serve(
       ActionHttp.layer(
-        ActionHttp.make([Identify], { authentication: Session }),
+        ActionHttp.make([Identify], { authentication: Keyed }),
         identify
       ).pipe(
         Layer.provide(
           Authentication.layer(
-            Session,
-            ({ credential: session }) =>
-              Redacted.value(session) === "s1"
+            Keyed,
+            ({ credential }) =>
+              Redacted.value(credential) === "s1"
                 ? Effect.succeed({ id: "alice" })
                 : Effect.fail(new Action.Unauthenticated()),
-            { cookie: "__Secure-session" }
+            { keys: { session: "__Secure-session", key: "x-team-key" } }
           )
         )
       )
     );
 
-    const sent = async (cookie: string) => {
+    const sent = async (header: string, value: string) => {
       const sending = post("/api/identify");
-      sending.headers.set("cookie", cookie);
+      sending.headers.set(header, value);
 
-      return await web.handler(sending);
+      const response = await web.handler(sending);
+
+      return response.status;
     };
 
-    const deployed = await sent("__Secure-session=s1");
-    const declared = await sent("session=s1");
-
-    expect([deployed.status, declared.status]).toStrictEqual([200, 401]);
+    expect([
+      await sent("cookie", "__Secure-session=s1"),
+      await sent("cookie", "session=s1"),
+      await sent("x-team-key", "s1"),
+      await sent("x-api-key", "s1"),
+    ]).toStrictEqual([200, 401, 200, 401]);
   });
 
   it.each([[{}, {}]])(

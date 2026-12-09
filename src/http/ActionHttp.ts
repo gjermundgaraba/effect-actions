@@ -670,9 +670,7 @@ export function layer(
           : []),
       ].map((endpoint) => routed(endpoint, event));
     }),
-  ])
-    .annotate(HttpApi.RedactedNames, credentialNames(binding.authentication))
-    .annotate(HttpApi.PayloadParseOptions, inputParseOptions);
+  ]).annotate(HttpApi.PayloadParseOptions, inputParseOptions);
 
   const handlers = Layer.unwrap(
     Effect.gen(function* () {
@@ -680,17 +678,17 @@ export function layer(
 
       const { feeds, webhooks } = yield* servingFeeds(events, authentication);
 
-      const security =
+      const provider =
         authentication === undefined
+          ? undefined
+          : yield* providerOf(authentication);
+
+      const security =
+        authentication === undefined || provider === undefined
           ? Layer.empty
-          : yield* Effect.map(providerOf(authentication), (provider) =>
-              Layer.mergeAll(
-                Layer.succeed(
-                  authentication["~middleware"],
-                  provider.middleware
-                ),
-                Layer.succeed(StepUp, provider.stepUp)
-              )
+          : Layer.mergeAll(
+              Layer.succeed(authentication["~middleware"], provider.middleware),
+              Layer.succeed(StepUp, provider.stepUp)
             );
 
       const hostProvidedMiddleware = yield* Effect.forEach(
@@ -750,11 +748,17 @@ export function layer(
         ),
       };
 
-      return HttpApiBuilder.group(api, name, (builder) =>
-        builder.handleAll(
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          byName as never
-        )
+      return HttpApiBuilder.group(
+        api.annotate(
+          HttpApi.RedactedNames,
+          credentialNames(provider ?? binding.authentication)
+        ),
+        name,
+        (builder) =>
+          builder.handleAll(
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            byName as never
+          )
       ).pipe(
         Layer.provide([
           schemaErrors,

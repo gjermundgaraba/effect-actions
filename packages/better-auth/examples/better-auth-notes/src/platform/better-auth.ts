@@ -6,6 +6,7 @@ import type { BetterAuthOptions } from "better-auth";
 import { bearer, jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
+import { Login } from "../identity/Identity.js";
 import { NoteStore } from "../notes/store.js";
 
 export const demoUrl = "http://localhost:3000";
@@ -21,6 +22,7 @@ export const demoOptions = {
   plugins: [
     bearer(),
     apiKey({
+      apiKeyHeaders: Login.security.key.key,
       enableSessionForAPIKeys: true,
       rateLimit: { timeWindow: 60_000, maxRequests: 120 },
     }),
