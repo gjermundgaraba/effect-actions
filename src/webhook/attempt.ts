@@ -34,11 +34,11 @@ const outbound = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     )
   );
 
-const sent = <A>(
+const sent = <A, E>(
   { url, subscriptionId, webhookId, body, keys }: Posting,
-  checked: Effect.Effect<void, void>,
+  delivering: HttpClient.HttpClient.With<E>,
   answer: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A>
-): Effect.Effect<A, AttemptFailed, HttpClient.HttpClient> =>
+): Effect.Effect<A, AttemptFailed> =>
   Effect.gen(function* () {
     const unreached = new AttemptFailed({
       category: "connection_refused",
@@ -54,7 +54,7 @@ const sent = <A>(
       body
     );
 
-    const client = HttpClient.withScope(yield* HttpClient.HttpClient);
+    const client = HttpClient.withScope(delivering);
 
     const request = HttpClientRequest.post(url).pipe(
       HttpClientRequest.setHeaders({
@@ -79,10 +79,7 @@ const sent = <A>(
             )
     );
 
-    return yield* Effect.andThen(
-      Effect.mapError(checked, () => unreached),
-      outbound(answered)
-    ).pipe(
+    return yield* outbound(answered).pipe(
       Effect.timeoutOrElse({
         duration: timeout,
         orElse: () =>
@@ -92,11 +89,11 @@ const sent = <A>(
     );
   });
 
-export const attempt = (
+export const attempt = <E>(
   posting: Posting,
-  checked: Effect.Effect<void, void>
-): Effect.Effect<void, AttemptFailed, HttpClient.HttpClient> =>
-  sent(posting, checked, () => Effect.void);
+  client: HttpClient.HttpClient.With<E>
+): Effect.Effect<void, AttemptFailed> =>
+  sent(posting, client, () => Effect.void);
 
 const Challenged = Schema.fromJsonString(
   Schema.Struct({ challenge: Schema.String })
@@ -104,11 +101,11 @@ const Challenged = Schema.fromJsonString(
 
 const challengeAnswerByteLimit = 4096;
 
-export const challenged = (
+export const challenged = <E>(
   posting: Posting,
-  checked: Effect.Effect<void, void>
-): Effect.Effect<string | undefined, AttemptFailed, HttpClient.HttpClient> =>
-  sent(posting, checked, (response) =>
+  client: HttpClient.HttpClient.With<E>
+): Effect.Effect<string | undefined, AttemptFailed> =>
+  sent(posting, client, (response) =>
     response.stream.pipe(
       Stream.limitBytes<unknown, never>(challengeAnswerByteLimit, () =>
         Stream.fail(undefined)

@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Option } from "effect";
+import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import * as Testing from "../../src/testing/Testing.js";
@@ -55,10 +56,9 @@ describe("a delivery attempt", () => {
             )
         );
 
-        yield* attempt(posting, Effect.void).pipe(
-          Effect.provide(server),
-          Effect.timeout("1 second")
-        );
+        yield* HttpClient.HttpClient.use((client) =>
+          attempt(posting, client)
+        ).pipe(Effect.provide(server), Effect.timeout("1 second"));
 
         expect(pulled).toBe(0);
       })
@@ -76,7 +76,9 @@ describe("a delivery attempt", () => {
         return new Response(new ReadableStream());
       });
 
-      yield* attempt(posting, Effect.void).pipe(Effect.provide(server));
+      yield* HttpClient.HttpClient.use((client) =>
+        attempt(posting, client)
+      ).pipe(Effect.provide(server));
 
       expect(
         yield* Deferred.await(released).pipe(Effect.timeoutOption("1 second"))
@@ -100,10 +102,9 @@ describe("a delivery attempt", () => {
             Testing.layer(async () => new Response(multibyte)),
           ],
           (server) =>
-            challenged(posting, Effect.void).pipe(
-              Effect.provide(server),
-              Effect.timeout("1 second")
-            )
+            HttpClient.HttpClient.use((client) =>
+              challenged(posting, client)
+            ).pipe(Effect.provide(server), Effect.timeout("1 second"))
         );
 
         expect(new TextEncoder().encode(multibyte).length).toBeGreaterThan(
@@ -118,9 +119,13 @@ describe("a delivery attempt", () => {
     Effect.gen(function* () {
       const asked = yield* Deferred.make<undefined>();
 
-      const attempting = yield* attempt(
-        posting,
-        Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)
+      const attempting = yield* HttpClient.HttpClient.use((client) =>
+        attempt(
+          posting,
+          HttpClient.mapRequestEffect(client, () =>
+            Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)
+          )
+        )
       ).pipe(
         Effect.flip,
         Effect.provide(Testing.layer(async () => new Response(null))),
