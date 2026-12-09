@@ -403,13 +403,11 @@ export const callback = <R = never>(): Effect.Effect<
       async (...args: Args) =>
         await runPromise(
           run(...args).pipe(
-            Effect.tapCause((cause) =>
-              Cause.hasDies(cause)
-                ? Effect.andThen(
-                    Effect.logError(cause),
-                    ErrorReporter.report(cause)
-                  )
-                : Effect.void
+            Effect.tapCauseIf(Cause.hasDies, (cause) =>
+              Effect.andThen(
+                Effect.logError(cause),
+                ErrorReporter.report(cause)
+              )
             ),
             Effect.mapError(
               (refusal) =>
