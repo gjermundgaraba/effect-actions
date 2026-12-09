@@ -4,29 +4,16 @@ import { HttpClient, HttpClientError } from "effect/http";
 import type { Fed } from "./pages.js";
 import { readOn } from "./push.js";
 import type { Pushed } from "./push.js";
-import { isTransientStatus } from "./status.js";
 
-export const answeredStatus = (
-  error: HttpClientError.HttpClientError
-): number | undefined => error.response?.status;
-
-const isTransientDecode = (
-  reason: HttpClientError.HttpClientError["reason"]
-): boolean =>
-  reason._tag === "DecodeError" &&
-  (reason.response.status < 300 || isTransientStatus(reason.response.status));
-
-export const isTransientReason = (
-  reason: HttpClientError.HttpClientError["reason"]
-): boolean =>
-  isTransientDecode(reason) ||
-  HttpClient.isTransientError(new HttpClientError.HttpClientError({ reason }));
+const isTransientDecode = (error: unknown): boolean =>
+  HttpClientError.isHttpClientError(error) &&
+  error.reason._tag === "DecodeError" &&
+  (error.reason.response.status < 300 ||
+    HttpClient.isTransientResponse(error.reason.response));
 
 export const isTransient = Predicate.or(
   HttpClient.isTransientError,
-  Predicate.compose(HttpClientError.isHttpClientError, ({ reason }) =>
-    isTransientDecode(reason)
-  )
+  isTransientDecode
 );
 
 const silentFor = Duration.seconds(60);

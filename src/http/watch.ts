@@ -13,7 +13,6 @@ import type {
   Subscribed,
 } from "../contract/subscribe.js";
 import {
-  answeredStatus,
   failingWhenUnanswered,
   isTransient,
   receivedFrom,
@@ -34,7 +33,7 @@ export type StreamMethod<R> = (
 
 const isNotFound = Predicate.compose(
   HttpClientError.isHttpClientError,
-  (error) => answeredStatus(error) === 404
+  (error) => error.response?.status === 404
 );
 
 export interface WebhookMethods<R> {

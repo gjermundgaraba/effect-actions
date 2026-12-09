@@ -6,7 +6,7 @@ import * as Event from "../contract/Event.js";
 import { readOn } from "../contract/push.js";
 import type { Pushed } from "../contract/push.js";
 import { deliveryUnsupported } from "../contract/subscribe.js";
-import { isTransientReason, receivedFrom } from "../contract/transient.js";
+import { isTransient, receivedFrom } from "../contract/transient.js";
 import type { Transport } from "../contract/watch.js";
 
 export type StreamMethod = (
@@ -44,7 +44,9 @@ export const isRpcTransient = Predicate.or(
       Match.tag("SocketCloseError", ({ code }) => !isApplicationCode(code)),
       Match.tag(
         "HttpError",
-        ({ cause }) => isAnsweredReason(cause) && isTransientReason(cause)
+        ({ cause }) =>
+          isAnsweredReason(cause) &&
+          isTransient(new HttpClientError.HttpClientError({ reason: cause }))
       ),
       Match.tag("RpcClientDefect", ({ message }) =>
         cutResponses.some((fragment) => message.includes(fragment))
