@@ -16,5 +16,10 @@ export const authenticateMcp = BetterAuth.layer(
       Effect.map(({ sub, email }) => ({ id: sub, email })),
       Effect.mapError(() => new Action.Unauthenticated())
     ),
-  OAuth.accessToken({ resource: mcpResource, scopes: ["notes"] })
+  {
+    lookup: OAuth.accessToken({
+      resource: mcpResource,
+      scopesSupported: ["notes"],
+    }),
+  }
 );

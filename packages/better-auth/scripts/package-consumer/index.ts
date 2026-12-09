@@ -35,5 +35,5 @@ export const authenticateMcp = BetterAuth.layer(
   Login,
   Auth,
   ({ sub }) => Effect.succeed(sub ?? ""),
-  OAuth.accessToken({ resource: "http://localhost:3000/mcp" })
+  { lookup: OAuth.accessToken({ resource: "http://localhost:3000/mcp" }) }
 );

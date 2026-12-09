@@ -188,7 +188,7 @@ A browser signs in with Better Auth's own client, `createAuthClient` from `bette
 
 ## Sign in from an MCP client
 
-An MCP client signs its user in through OAuth: the instance issues access tokens with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does, and the MCP endpoint takes a Bearer token alone, `McpLogin`. Its provider's options are `OAuth.accessToken({ resource, scopes })`, which verifies the token was issued for the endpoint, so `identity` takes the token's claims, and publishes the same `resource` with the instance's issuer for the client's discovery; `Auth.routes` serves the issuer's metadata where a client looks for it.
+An MCP client signs its user in through OAuth: the instance issues access tokens with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does, and the MCP endpoint takes a Bearer token alone, `McpLogin`. Its provider's `lookup` is `OAuth.accessToken`, given the protected resource to publish less its authorization server: it verifies the token was issued for that `resource`, so `identity` takes the token's claims, and the layer publishes the resource with the instance's issuer for the client's discovery; `Auth.routes` serves the issuer's metadata where a client looks for it.
 
 ```ts example=better-auth-notes/src/platform/mcp-login.ts
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
@@ -209,7 +209,12 @@ export const authenticateMcp = BetterAuth.layer(
       Effect.map(({ sub, email }) => ({ id: sub, email })),
       Effect.mapError(() => new Action.Unauthenticated())
     ),
-  OAuth.accessToken({ resource: mcpResource, scopes: ["notes"] })
+  {
+    lookup: OAuth.accessToken({
+      resource: mcpResource,
+      scopesSupported: ["notes"],
+    }),
+  }
 );
 ```
 

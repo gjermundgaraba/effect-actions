@@ -300,8 +300,8 @@ export type ServiceClass<
   /**
    * Native routes serving Better Auth's own endpoints, everything under its `basePath`, `/api/auth`
    * when left out, and the OAuth authorization server's metadata at the root,
-   * `/.well-known/oauth-authorization-server<basePath>`, where an MCP client looks for it, which
-   * `@better-auth/oauth-provider` answers and an instance without it answers 404.
+   * `/.well-known/oauth-authorization-server` followed by the issuer's path, where an MCP client
+   * looks for it, which `@better-auth/oauth-provider` answers and an instance without it answers 404.
    */
   readonly routes: Layer.Layer<
     never,
@@ -455,7 +455,7 @@ export interface Resolver<
    *
    * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup.
    */
-  readonly lookup: (request: Request) => Promise<Lookup<L>>;
+  readonly resolve: (request: Request) => Promise<Lookup<L>>;
   /** The OAuth protected resource to publish: its rules are on `Authentication.LayerOptions`. */
   readonly protectedResource?: Q;
 }
@@ -467,11 +467,11 @@ export interface LayerOptions<
   Q extends Authentication.ProtectedResource | undefined = undefined,
 > {
   /**
-   * Builds the `Resolver` from the instance once, as the layer builds, replacing the one calling
-   * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`,
-   * such as `OAuth.accessToken`'s; a failure fails the layer with `BetterAuthError`.
+   * Builds the `Resolver` from the instance once, as the layer builds, such as
+   * `OAuth.accessToken`'s, replacing the one calling
+   * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`.
    */
-  readonly lookup?: (auth: A) => Promise<Resolver<L, Q>>;
+  readonly lookup?: (auth: A) => Effect.Effect<Resolver<L, Q>>;
 }
 
 type GetSession = (context: {
@@ -481,12 +481,12 @@ type GetSession = (context: {
   readonly returnHeaders: true;
 }) => Promise<Lookup<never>>;
 
-const defaultLookup = async (auth: Instance): Promise<Resolver<never>> => {
+const defaultLookup = (auth: Instance): Effect.Effect<Resolver<never>> => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const getSession = auth.api["getSession"] as GetSession;
 
-  return await Promise.resolve({
-    lookup: async (request: Request) =>
+  return Effect.succeed({
+    resolve: async (request: Request) =>
       await getSession({
         request,
         headers: request.headers,
@@ -579,7 +579,7 @@ export const layer = <
   options?: LayerOptions<A, L, Q> &
     Authentication.LayerOptions<S, P> & { readonly keys?: never }
 ) => {
-  const lookup: (auth: A) => Promise<Resolver<L, Q | undefined>> =
+  const lookup: (auth: A) => Effect.Effect<Resolver<L, Q | undefined>> =
     options?.lookup ?? defaultLookup;
 
   const carriers = Record.map<
@@ -598,10 +598,7 @@ export const layer = <
     Effect.gen(function* () {
       const { instance, context } = yield* service;
 
-      const { lookup: resolve, protectedResource } = yield* Effect.tryPromise({
-        try: async () => await lookup(instance),
-        catch: failed,
-      });
+      const { resolve, protectedResource } = yield* lookup(instance);
 
       const verify = ({ scheme }: { readonly scheme: keyof S & string }) =>
         Effect.gen(function* () {
