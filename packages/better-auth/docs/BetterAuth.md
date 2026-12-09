@@ -305,4 +305,4 @@ describe("the notes, signed in with Better Auth", () => {
 });
 ```
 
-To test an MCP client with an access token, have the signed-in user authorize a client through the service's `api`, as [better-auth-notes/test/mcp.test.ts](../examples/better-auth-notes/test/mcp.test.ts) does.
+`Testing.accessToken(Auth, ada, { resource })` gives a signed-in user's access token for `resource`, from the instance's own OAuth flow, so an MCP client in a test sends it as a Bearer token, as [better-auth-notes/test/mcp.test.ts](../examples/better-auth-notes/test/mcp.test.ts) does.

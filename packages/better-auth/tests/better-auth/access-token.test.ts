@@ -17,7 +17,6 @@ import { CurrentUser, WhoAmI } from "../support/app.js";
 
 const notes = "https://notes.example/mcp";
 const other = "https://other.example/mcp";
-const callback = "http://127.0.0.1:9999/callback";
 
 const instance = betterAuth({
   baseURL: "http://localhost",
@@ -78,77 +77,6 @@ const served = CoreTesting.layer(
   Layer.provideMerge(Auth.layer)
 );
 
-const verifier = "a-code-verifier-of-at-least-43-characters-long";
-
-const tokenFor = (headers: Headers, resource: string) =>
-  Effect.gen(function* () {
-    const { api } = yield* Auth;
-
-    const client = yield* api(
-      async (endpoints) =>
-        await endpoints.adminCreateOAuthClient({
-          headers,
-          body: {
-            application_type: "native",
-            token_endpoint_auth_method: "none",
-            redirect_uris: [callback],
-            skip_consent: true,
-            scope: "notes",
-            resources: [resource],
-          },
-        })
-    );
-
-    const challenge = Buffer.from(
-      yield* Effect.promise(
-        async () =>
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(verifier)
-          )
-      )
-    ).toString("base64url");
-
-    const authorized = yield* api(
-      async (endpoints) =>
-        await endpoints.oauth2Authorize({
-          headers,
-          body: {},
-          query: {
-            response_type: "code",
-            client_id: client.client_id,
-            redirect_uri: callback,
-            scope: "notes",
-            state: "state",
-            code_challenge: challenge,
-            code_challenge_method: "S256",
-            resource,
-          },
-          asResponse: true,
-        })
-    );
-
-    const code = new URL(
-      authorized.headers.get("location") ?? ""
-    ).searchParams.get("code");
-
-    const { access_token } = yield* api(
-      async (endpoints) =>
-        await endpoints.oauth2Token({
-          body: {
-            grant_type: "authorization_code",
-            code: code ?? "",
-            redirect_uri: callback,
-            client_id: client.client_id,
-            code_verifier: verifier,
-            resource,
-          },
-        })
-    );
-
-    return access_token;
-  });
-
 const whoAmI = (token: string) =>
   Effect.flatMap(
     HttpClient.execute(
@@ -168,7 +96,9 @@ describe("BetterAuth.accessToken", () => {
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        const forNotes = yield* whoAmI(yield* tokenFor(ada.headers, notes));
+        const forNotes = yield* whoAmI(
+          yield* Testing.accessToken(Auth, ada, { resource: notes })
+        );
 
         expect(forNotes).toStrictEqual({
           status: 200,
@@ -176,7 +106,9 @@ describe("BetterAuth.accessToken", () => {
         });
 
         expect(
-          (yield* whoAmI(yield* tokenFor(ada.headers, other))).status
+          (yield* whoAmI(
+            yield* Testing.accessToken(Auth, ada, { resource: other })
+          )).status
         ).toBe(401);
         expect((yield* whoAmI(ada.token)).status).toBe(401);
       }).pipe(Effect.provide(served))
