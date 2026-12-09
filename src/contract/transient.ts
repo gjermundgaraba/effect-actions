@@ -1,51 +1,31 @@
-import {
-  Cause,
-  Duration,
-  Effect,
-  Function,
-  Match,
-  Predicate,
-  Stream,
-} from "effect";
-import { HttpClientError } from "effect/http";
+import { Cause, Duration, Effect, Predicate, Stream } from "effect";
+import { HttpClient, HttpClientError } from "effect/http";
 
 import type { Fed } from "./pages.js";
 import { readOn } from "./push.js";
 import type { Pushed } from "./push.js";
 import { isTransientStatus } from "./status.js";
 
-export const answeredStatus = ({
-  reason,
-}: HttpClientError.HttpClientError): number | undefined =>
-  Match.value(reason).pipe(
-    Match.tag(
-      "StatusCodeError",
-      "DecodeError",
-      ({ response }) => response.status
-    ),
-    Match.orElse(Function.constUndefined)
-  );
+export const answeredStatus = (
+  error: HttpClientError.HttpClientError
+): number | undefined => error.response?.status;
+
+const isTransientDecode = (
+  reason: HttpClientError.HttpClientError["reason"]
+): boolean =>
+  reason._tag === "DecodeError" &&
+  (reason.response.status < 300 || isTransientStatus(reason.response.status));
 
 export const isTransientReason = (
   reason: HttpClientError.HttpClientError["reason"]
 ): boolean =>
-  Match.value(reason).pipe(
-    Match.tag("TransportError", () => true),
-    Match.tag(
-      "DecodeError",
-      ({ response }) =>
-        response.status < 300 || isTransientStatus(response.status)
-    ),
-    Match.tag("StatusCodeError", ({ response }) =>
-      isTransientStatus(response.status)
-    ),
-    Match.orElse(() => false)
-  );
+  isTransientDecode(reason) ||
+  HttpClient.isTransientError(new HttpClientError.HttpClientError({ reason }));
 
 export const isTransient = Predicate.or(
-  Cause.isTimeoutError,
+  HttpClient.isTransientError,
   Predicate.compose(HttpClientError.isHttpClientError, ({ reason }) =>
-    isTransientReason(reason)
+    isTransientDecode(reason)
   )
 );
 
