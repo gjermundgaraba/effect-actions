@@ -14,25 +14,24 @@ import { Anyone, assertCaller } from "./caller.js";
 import { codecOf } from "./codec.js";
 import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
 import { assertDistinctTags, errorList, projectedErrors } from "./declared.js";
-import { actionEntries } from "./dispatch.js";
 import type {
   Handlers as ErasedHandlers,
-  Written,
+  Handling,
   WrittenHandler,
 } from "./dispatch.js";
 import type { BuiltIn, Refusal } from "./errors.js";
 import { Idempotency, keepingAnswers } from "./idempotency.js";
-import { Implementation } from "./implementation.js";
+import { actionEntry, Implementation } from "./implementation.js";
 import type {
   Authorize,
   BuildError,
   BuildServices,
   Protected,
 } from "./implementation.js";
-import { memoized } from "./memo.js";
+import { memoized, projected } from "./memo.js";
 import { assertKnown, assertName, assertOnce } from "./names.js";
 import type { ReportingOf } from "./progress.js";
-import { provideServed } from "./serving.js";
+import { provideServed, selectFrom } from "./serving.js";
 import type { Member, Served } from "./serving.js";
 import { elementOf } from "./stream.js";
 import type { Answer } from "./stream.js";
@@ -687,7 +686,7 @@ export function implement(
     options?.authorize
   );
 
-  const pairWithActions = (built: Built): Written => {
+  const pairWithActions = (built: Built): readonly Handling[] => {
     const handlersByName: ErasedHandlers<unknown> = Predicate.isFunction(built)
       ? Object.fromEntries(
           Array.isArray(actions) ? [] : listed.map(({ name }) => [name, built])
@@ -706,11 +705,14 @@ export function implement(
         ? handlersByName[action.name]
         : undefined;
 
-      return Predicate.isFunction(handle) ? [[action, handle] as const] : [];
+      return Predicate.isFunction(handle) ? [handle] : [];
     });
 
     const missing = names.filter(
-      (name) => !bound.some(([action]) => action.name === name)
+      (name) =>
+        !Predicate.isFunction(
+          Object.hasOwn(handlersByName, name) ? handlersByName[name] : undefined
+        )
     );
 
     if (missing.length > 0) {
@@ -719,7 +721,7 @@ export function implement(
       );
     }
 
-    return bound;
+    return bound.map((handle): Handling => [handle]);
   };
 
   const paired = Effect.isEffect(handlers)
@@ -728,15 +730,25 @@ export function implement(
 
   const recorded = listed.some((action) => action.idempotencyKey !== undefined)
     ? Effect.zipWith(paired, Effect.service(Idempotency), (written, store) =>
-        written.map(
-          ([action, handle]) =>
-            [action, handle, keepingAnswers(action, store)] as const
-        )
+        written.map(([handle], index): Handling => [
+          handle,
+          keepingAnswers(Arr.getUnsafe(listed, index), store),
+        ])
       )
     : paired;
 
+  const shared = memoized(recorded);
+
   return new Implementation(
-    actionEntries(listed, memoized(recorded), authorizer)
+    listed.map((action, index) =>
+      actionEntry(
+        action,
+        projected(shared, (handled) =>
+          Effect.sync(() => Arr.getUnsafe(handled, index))
+        ),
+        authorizer
+      )
+    )
   );
 }
 
@@ -759,5 +771,7 @@ export function layer<const Apps extends Served>(
 export function layer(
   implementations: Served
 ): Layer.Layer<never, unknown, unknown> {
-  return Layer.empty.pipe(provideServed(Arr.ensure(implementations)));
+  return Layer.empty.pipe(
+    provideServed(selectFrom(implementations, undefined).entries)
+  );
 }

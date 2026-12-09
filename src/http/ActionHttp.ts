@@ -614,7 +614,7 @@ export function layer(
   options: LayerOptions<Middleware> = {}
 ): Layer.Layer<never, unknown, unknown> {
   const selected = servingOf(binding, served, options);
-  const { apps, actions, events, authentication } = selected;
+  const { entries, actions, events, authentication } = selected;
 
   const mount = mountSegments(binding.prefix);
   const name = groupName(mount);
@@ -658,7 +658,7 @@ export function layer(
 
   const handlers = Layer.unwrap(
     Effect.gen(function* () {
-      const { bound, feeds } = yield* servedOf(apps, authentication);
+      const { bound, feeds } = yield* servedOf(entries, authentication);
 
       const webhooks = yield* servingWebhooks(feeds, authentication);
 
@@ -754,7 +754,7 @@ export function layer(
         buildInEmptyContext
       );
     })
-  ).pipe(provideServed(apps));
+  ).pipe(provideServed(entries));
 
   return HttpApiBuilder.layer(api).pipe(
     Layer.provide(handlers),

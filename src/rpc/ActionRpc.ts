@@ -450,7 +450,7 @@ export function layer(
   options: LayerOptions<Middleware> = {}
 ): Layer.Layer<never, unknown, unknown> {
   const selected = servingOf(binding, served, options);
-  const { apps, actions, events } = selected;
+  const { entries, actions, events } = selected;
 
   const middleware = options.middleware ?? [];
 
@@ -477,7 +477,7 @@ export function layer(
       }
 
       const { handlers: byName, authenticating } = yield* handlersOf(binding, {
-        apps,
+        entries,
         authentication,
         server: { _tag: "ActionRpc.layer", middleware },
       });
@@ -497,7 +497,7 @@ export function layer(
         Layer.succeed(authenticated)(authenticating(verifyingNative))
       );
     })
-  ).pipe(provideServed(apps));
+  ).pipe(provideServed(entries));
 
   return RpcServer.layer(jsonGroup.merge(binding.rpcs), {
     disableFatalDefects: true,

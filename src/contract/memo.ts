@@ -1,5 +1,5 @@
-import { Context, Layer } from "effect";
-import type { Effect, Scope } from "effect";
+import { Context, Effect, Layer } from "effect";
+import type { Scope } from "effect";
 
 export const uniqueKey = (): string => Math.random().toString(36).slice(2);
 
@@ -16,4 +16,13 @@ export const memoized = <S, E, R>(
   );
 
   return { key, layer: Layer.effect(key, build) };
+};
+
+export const projected = <B, S>(
+  built: Memoized<B, unknown, unknown>,
+  project: (value: B) => Effect.Effect<S, unknown, unknown>
+): Memoized<S, unknown, unknown> => {
+  const one = memoized(Effect.flatMap(Effect.service(built.key), project));
+
+  return { key: one.key, layer: Layer.provide(one.layer, built.layer) };
 };

@@ -19,22 +19,19 @@ import type * as Event from "./Event.js";
 import { NotServed, SubscriptionError } from "./Event.js";
 import type { Feed } from "./feed.js";
 import type {
-  ActionOf,
   BuildError,
   BuildServices,
   Contract,
   ContractOf,
   ErasedValue,
-  EventOf,
   RequestOf,
   Serving,
 } from "./implementation.js";
-import { split } from "./listed.js";
 import { uniqueKey } from "./memo.js";
 import { assertOnce, heldOnce } from "./names.js";
 import { progressSink } from "./progress.js";
 import { polledOn, queuedPush, readOn } from "./push.js";
-import { builtWith, buildersOf, selectFrom, servedOf } from "./serving.js";
+import { builtWith, selectFrom, servedOf } from "./serving.js";
 import type {
   Known,
   Member,
@@ -53,29 +50,28 @@ type Method<A extends Action.Any, R> = Call<
 >;
 
 /**
- * Every action of the implementations `Apps`, one or a list, as `client.<action>(input)`, or
- * those of `Listed`, and `watch` for their event types, or those of `ListedEvents`: what
- * `client` gives, each method owing per call what its handler and `authorize` read.
+ * Every action of the implementations `Apps`, one or a list, as `client.<action>(input)`, and
+ * `watch` for their event types, or those of the contracts `Listed`: what `client` gives, each
+ * method owing per call what its handler and `authorize` read.
  */
 export type Client<
   Apps extends Served,
-  Listed extends Action.Any = ActionOf<Member<Apps>>,
-  ListedEvents extends Event.Any = EventOf<Member<Apps>>,
+  Listed extends Contract = ContractOf<Member<Apps>>,
 > = {
   readonly [
     A in Extract<Serving<Member<Apps>, Listed>, Action.Any> as A["name"]
   ]: Method<A, RequestOf<Member<Apps>, A>>;
-} & Watching<Member<Apps>, ListedEvents>;
+} & Watching<Member<Apps>, Listed>;
 
 /**
  * Watch one of the event types of the implementations `App`, or of those among `Listed`: its
  * occurrences, and the gaps where occurrences were missed, owing per subscription what its
  * source and `authorize` read.
  */
-export type Watch<App, Listed extends Event.Any = EventOf<App>> = <
-  E extends Extract<Serving<App, Listed>, Event.Any>,
-  SE = never,
->(
+export type Watch<
+  App,
+  Listed extends Contract = Extract<ContractOf<App>, Contract>,
+> = <E extends Extract<Serving<App, Listed>, Event.Any>, SE = never>(
   event: E,
   ...args: WatchArgs<E, SE>
 ) => Elements.Stream<
@@ -84,7 +80,7 @@ export type Watch<App, Listed extends Event.Any = EventOf<App>> = <
   RequestOf<App, E>
 >;
 
-type Watching<App, Listed extends Event.Any> = [
+type Watching<App, Listed extends Contract> = [
   Extract<Serving<App, Listed>, Event.Any>,
 ] extends [never]
   ? unknown
@@ -210,8 +206,8 @@ const watcherOf =
 /**
  * Call implementations in process: one method per action, taking its input directly as
  * `ActionHttp.client`'s methods do, `client.renameUser({ id, name })`, so moving between the
- * two changes the line acquiring it; given event implementations, `watch(event, input, options)`
- * too, for their event types or those `actions` lists, as every client of a surface serving
+ * two changes the line acquiring it; and `watch(event, input, options)` for the implementations'
+ * event types or those `actions` lists, as every client of a surface serving
  * events has it. A call runs as a remote one does, its input and its answer through their JSON
  * codecs, the implementation's `authorize` and the handler in a scope of
  * their own, failing with the action's errors and the built-in ones. Acquiring it builds the
@@ -240,11 +236,7 @@ export function client<
       NoInfer<Known<O, ClientOptions<Contract>>>
   >
 ): Effect.Effect<
-  Client<
-    Apps,
-    Offered<O, ActionOf<Member<Apps>>>,
-    Offered<O, EventOf<Member<Apps>>>
-  >,
+  Client<Apps, Offered<O, ContractOf<Member<Apps>>>>,
   BuildError<Member<Apps>, SelectedOf<O, Apps>>,
   BuildServices<Member<Apps>, SelectedOf<O, Apps>> | Scope.Scope
 >;
@@ -256,14 +248,13 @@ export function client(
   unknown,
   unknown
 > {
-  const apps = selectFrom(served, options?.actions);
-  const { actions, events } = split(apps.flatMap((app) => app.contracts));
+  const { entries, actions, events } = selectFrom(served, options?.actions);
 
   assertOnce("action", actions, heldOnce);
   assertOnce("event", events, heldOnce);
 
   return Effect.map(
-    builtWith(buildersOf(apps), servedOf(apps, undefined)),
+    builtWith(entries, servedOf(entries, undefined)),
     ({ bound, feeds }) => ({
       ...Object.fromEntries(
         bound.map(([action, run]) => [action.name, methodOf(action, run)])

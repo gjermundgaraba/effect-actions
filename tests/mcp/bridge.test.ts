@@ -4,7 +4,12 @@ import { Predicate } from "effect";
 import { withEvents } from "../../src/mcp/bridge.js";
 import { httpProtocol } from "../../src/mcp/protocol.js";
 
-const serving = { apps: [], authentication: undefined };
+const serving = {
+  entries: [],
+  actions: [],
+  events: [],
+  authentication: undefined,
+};
 
 const groups = ["clientRpcs", "handlerRpcs", "serverNotificationRpcs"] as const;
 

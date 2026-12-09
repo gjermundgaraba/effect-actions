@@ -42,11 +42,7 @@ import type {
 import { Unavailable } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
 import type { Feed } from "../contract/feed.js";
-import type {
-  AnyImplementation,
-  Contract,
-  ErasedValue,
-} from "../contract/implementation.js";
+import type { Entry, ErasedValue } from "../contract/implementation.js";
 import { pageOf, rpcPageOf } from "../contract/pages.js";
 import { answerFrom, elementsFrom } from "../contract/progress.js";
 import type { Reporting, Progressed } from "../contract/progress.js";
@@ -854,14 +850,14 @@ export type InputCheck = (
 type Checking = (input: ErasedValue) => Effect.Effect<void, Action.Forbidden>;
 
 interface HandlersOptions {
-  readonly apps: ReadonlyArray<AnyImplementation<Contract>>;
+  readonly entries: readonly Entry[];
   readonly authentication: Authentication | undefined;
   readonly server: Server;
 }
 
 export const handlersOf = Effect.fnUntraced(function* (
   binding: Declaring,
-  { apps, authentication, server }: HandlersOptions
+  { entries, authentication, server }: HandlersOptions
 ) {
   const holdsWebhooks = server._tag === "ActionEntity.layer";
 
@@ -878,7 +874,7 @@ export const handlersOf = Effect.fnUntraced(function* (
       ? undefined
       : yield* authenticatingOf(authentication);
 
-  const { bound, feeds } = yield* servedOf(apps, authentication);
+  const { bound, feeds } = yield* servedOf(entries, authentication);
 
   const webhooks = holdsWebhooks
     ? yield* servingWebhooks(feeds, authentication, ({ polls }) => !polls)

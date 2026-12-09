@@ -3,30 +3,22 @@ import {
   Duration,
   Effect,
   Exit,
-  Layer,
   Option,
   Predicate,
   Stream,
 } from "effect";
 
 import { jsonRoundTrip } from "./call.js";
-import { Anyone } from "./caller.js";
 import { canonical, canonicalInput } from "./canonical.js";
 import { sha256Hex } from "./digest.js";
-import { Unauthenticated } from "./errors.js";
 import type * as Event from "./Event.js";
 import { attachmentsOf, Events, reaches } from "./hub.js";
 import type { Checking } from "./hub.js";
-import { serveOf } from "./implementation.js";
-import type {
-  Entry as Held,
-  ErasedAuthorize,
-  ErasedValue,
-} from "./implementation.js";
+import type { Admit, ErasedValue } from "./implementation.js";
 import { makeLeases } from "./lease.js";
 import type { Leases } from "./lease.js";
 import type { Entry, Log, Logged, Read } from "./log.js";
-import { memoized } from "./memo.js";
+import { memoized, projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
 import { AnyOccurrence, Gap } from "./occurrence.js";
 import { fedOf, pagedFrom } from "./pages.js";
@@ -450,21 +442,8 @@ const runOf = (
     );
   });
 
-const guarded = (
-  event: Event.Any,
-  run: Run,
-  before: ErasedAuthorize<Event.Any>
-): Feed => {
+export const guarded = (event: Event.Any, run: Run, admit: Admit): Feed => {
   const attributes = { "event.name": event.name };
-
-  const admit =
-    event.caller === Anyone
-      ? Effect.void
-      : Effect.flatMap(Effect.serviceOption(event.caller), (subscriber) =>
-          Option.isSome(subscriber)
-            ? Effect.suspend(() => before(event))
-            : Effect.fail(new Unauthenticated())
-        );
 
   return {
     event,
@@ -490,24 +469,6 @@ const guarded = (
   };
 };
 
-export const eventEntries = (
-  events: readonly Event.Any[],
-  runs: (event: Event.Any) => Memoized<Run, unknown, unknown>,
-  authorizer: Memoized<ErasedAuthorize<Event.Any>, unknown, unknown>
-): readonly Held[] =>
-  events.map(
-    (event) =>
-      ({
-        _tag: "Event",
-        contract: event,
-        serve: serveOf(event, runs(event), authorizer, (run, before) => {
-          const feed = guarded(event, run, before);
-
-          return () => feed;
-        }),
-      }) as const
-  );
-
 export const sourcesOf = (
   single: boolean,
   sources: ErasedValue
@@ -524,13 +485,6 @@ export const sourcesOf = (
     Effect.isEffect(sources) ? sources : Effect.succeed(sources)
   );
 
-  return (event) => {
-    const run = memoized(
-      Effect.flatMap(Effect.service(built.key), (value) =>
-        runOf(event, sourceOf(value, event.name))
-      )
-    );
-
-    return { key: run.key, layer: Layer.provide(run.layer, built.layer) };
-  };
+  return (event) =>
+    projected(built, (value) => runOf(event, sourceOf(value, event.name)));
 };

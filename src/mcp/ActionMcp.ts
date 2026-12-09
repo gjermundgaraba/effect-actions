@@ -31,13 +31,11 @@ import { Anyone, assertAuthentication } from "../contract/caller.js";
 import type { Codec } from "../contract/codec.js";
 import { projectedErrors } from "../contract/declared.js";
 import { wholeOf } from "../contract/dispatch.js";
-import type { ErasedHandler } from "../contract/dispatch.js";
+import type { Bound, ErasedHandler } from "../contract/dispatch.js";
 import type * as Event from "../contract/Event.js";
 import { hintsOf } from "../contract/hints.js";
 import type {
   Protected,
-  AnyImplementation,
-  Contract,
   BuildServices,
   BuildError,
   ContractOf,
@@ -46,7 +44,6 @@ import type {
 } from "../contract/implementation.js";
 import { liftedFrom, liftOf } from "../contract/lift.js";
 import type { Lift, Lifted } from "../contract/lift.js";
-import { split } from "../contract/listed.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
 import type {
@@ -377,11 +374,10 @@ const encoder = (schema: Codec) => {
 };
 
 const registerTools = Effect.fnUntraced(function* (
-  apps: ReadonlyArray<AnyImplementation<Contract>>,
+  bound: Bound,
   authentication: Authentication | undefined
 ) {
   const registry = yield* McpServer.McpServer;
-  const { bound } = yield* servedOf(apps, authentication);
   const built = yield* Effect.context<unknown>();
 
   for (const [action, dispatched] of bound) {
@@ -534,7 +530,7 @@ const servingEvents = <P extends readonly McpProtocol.AnyProtocolAdapter[]>(
   >,
   ...P,
 ] =>
-  split(serving.apps.flatMap((app) => app.contracts)).events.length === 0
+  serving.events.length === 0
     ? [stateless, ...rest]
     : [withEvents(stateless, serving), ...rest];
 
@@ -545,8 +541,7 @@ const server = <Out, E, R>(
   ) => Layer.Layer<Out, E, R>,
   features: Layer.Layer<never, unknown, unknown> = Layer.empty
 ) => {
-  const { apps, authentication } = serving;
-  const { actions } = split(apps.flatMap((app) => app.contracts));
+  const { entries, actions, authentication } = serving;
 
   assertOnce("MCP tool", actions, heldOnce);
 
@@ -573,9 +568,9 @@ const server = <Out, E, R>(
       );
     }
 
-    const { feeds } = yield* servedOf(apps, authentication);
+    const { bound, feeds } = yield* servedOf(entries, authentication);
     yield* servingWebhooks(feeds, authentication);
-    yield* registerTools(apps, authentication);
+    yield* registerTools(bound, authentication);
   });
 
   return Layer.empty.pipe(
@@ -583,7 +578,7 @@ const server = <Out, E, R>(
       transport(Layer.effectDiscard(register).pipe(Layer.provide(features)))
     ),
     Layer.fresh,
-    provideServed(apps)
+    provideServed(entries)
   );
 };
 
@@ -750,16 +745,13 @@ export function layerHttp(
   }: LayerHttpOptions<unknown, unknown>
 ) {
   const selected = selectFrom(apps, actions);
-
-  const { actions: served, events } = split(
-    selected.flatMap((app) => app.contracts)
-  );
+  const { actions: served, events } = selected;
 
   assertAuthentication(served, authentication);
   assertAuthentication(events, authentication, "event");
   assertEventsServable(events);
 
-  const serving = { apps: selected, authentication };
+  const serving = { ...selected, authentication };
 
   const transport = server(
     serving,
@@ -865,10 +857,9 @@ export function runStdio(
   { actions, features, ...options }: RunStdioOptions<unknown, unknown>
 ) {
   const selected = selectFrom(apps, actions);
-  const { events } = split(selected.flatMap((app) => app.contracts));
-  assertEventsServable(events);
+  assertEventsServable(selected.events);
 
-  const serving = { apps: selected, authentication: undefined };
+  const serving = { ...selected, authentication: undefined };
 
   const transport = server(
     serving,

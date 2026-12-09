@@ -16,9 +16,9 @@ import { Anyone, assertCaller } from "./caller.js";
 import { codecOf } from "./codec.js";
 import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
 import type { Refusal, Unavailable } from "./errors.js";
-import { eventEntries, sourcesOf } from "./feed.js";
+import { sourcesOf } from "./feed.js";
 import type { Events, KeyOptions } from "./hub.js";
-import { Implementation } from "./implementation.js";
+import { eventEntry, Implementation } from "./implementation.js";
 import type { Authorize, ErasedValue, Protected } from "./implementation.js";
 import { assertEventName, assertOnce } from "./names.js";
 import type { Gap, OccurrenceSchema } from "./occurrence.js";
@@ -755,7 +755,9 @@ export function implement(
     options?.authorize
   );
 
+  const sourceOf = sourcesOf(!Array.isArray(events), sources);
+
   return new Implementation(
-    eventEntries(listed, sourcesOf(!Array.isArray(events), sources), authorizer)
+    listed.map((event) => eventEntry(event, sourceOf(event), authorizer))
   );
 }

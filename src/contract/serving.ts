@@ -11,8 +11,8 @@ import type {
   AnyImplementation,
   Contract,
   ContractOf,
+  Entry,
 } from "./implementation.js";
-import { split } from "./listed.js";
 import { assertDistinct, assertOnce, heldOnce } from "./names.js";
 
 export type Served =
@@ -107,40 +107,46 @@ export const assertHeld = <C extends Pick<Contract, "name">>(
   }
 };
 
-const heldBy = (app: AnyImplementation<Contract>): readonly Contract[] =>
-  Implementation.entriesOf(app).map(({ contract }) => contract);
+export interface Picked {
+  readonly entries: readonly Entry[];
+  readonly actions: readonly Action.Any[];
+  readonly events: readonly Event.Any[];
+}
 
-export const select = (
-  apps: ReadonlyArray<AnyImplementation<Contract>>,
+const pickedOf = (entries: readonly Entry[]): Picked => ({
+  entries,
+  actions: entries.flatMap((entry) =>
+    entry._tag === "Action" ? [entry.contract] : []
+  ),
+  events: entries.flatMap((entry) =>
+    entry._tag === "Event" ? [entry.contract] : []
+  ),
+});
+
+const entriesOf = (served: Served): readonly Entry[] =>
+  Arr.ensure(served).flatMap((app) => Implementation.entriesOf(app));
+
+const pick = (
+  entries: readonly Entry[],
   listed: readonly Contract[] | undefined
-): ReadonlyArray<AnyImplementation<Contract>> => {
-  const held = apps.map(heldBy);
-
+): Picked => {
   if (listed === undefined) {
-    return apps;
+    return pickedOf(entries);
   }
 
-  assertHeld(notHeld.byImplementation, listed, held.flat());
+  assertHeld(
+    notHeld.byImplementation,
+    listed,
+    entries.map(({ contract }) => contract)
+  );
 
-  return apps.flatMap((app, index) => {
-    const contracts = held[index] ?? [];
-    const own = contracts.filter((contract) => listed.includes(contract));
-
-    if (own.length === 0) {
-      return [];
-    }
-
-    return own.length === contracts.length
-      ? [app]
-      : [Implementation.share(own, app)];
-  });
+  return pickedOf(entries.filter(({ contract }) => listed.includes(contract)));
 };
 
 export const selectFrom = (
   served: Served,
   listed: readonly Contract[] | undefined
-): ReadonlyArray<AnyImplementation<Contract>> =>
-  select(Arr.ensure(served), listed);
+): Picked => pick(entriesOf(served), listed);
 
 export const servingOf = <D extends Proving>(
   binding: {
@@ -160,15 +166,15 @@ export const servingOf = <D extends Proving>(
     assertHeld(notHeld.byBinding, options.actions, bound);
   }
 
-  const implementations = Arr.ensure(served);
-  const held = new Set(implementations.flatMap(heldBy));
+  const entries = entriesOf(served);
+  const held = new Set(entries.map(({ contract }) => contract));
 
-  const apps = select(
-    implementations,
+  const picked = pick(
+    entries,
     options.actions ?? bound.filter((contract) => held.has(contract))
   );
 
-  const { actions, events } = split(apps.flatMap((app) => app.contracts));
+  const { actions, events } = picked;
 
   assertOnce("served action", actions, heldOnce);
   assertOnce("served event", events, heldOnce);
@@ -179,9 +185,7 @@ export const servingOf = <D extends Proving>(
   });
 
   return {
-    apps,
-    actions,
-    events,
+    ...picked,
     authentication: [...actions, ...events].some(
       (contract) => contract.caller !== Anyone
     )
@@ -191,7 +195,7 @@ export const servingOf = <D extends Proving>(
 };
 
 export const servedOf = (
-  apps: ReadonlyArray<AnyImplementation<Contract>>,
+  entries: readonly Entry[],
   keyed: Keyed | undefined
 ): Effect.Effect<
   { readonly bound: Bound; readonly feeds: readonly Feed[] },
@@ -202,7 +206,7 @@ export const servedOf = (
     const bound: Array<Bound[number]> = [];
     const feeds: Feed[] = [];
 
-    for (const entry of apps.flatMap((app) => Implementation.entriesOf(app))) {
+    for (const entry of entries) {
       if (entry._tag === "Action") {
         bound.push([entry.contract, (yield* entry.serve.key)(keyed)]);
       } else {
@@ -213,42 +217,29 @@ export const servedOf = (
     return { bound, feeds };
   });
 
-export const buildersOf = (
-  apps: ReadonlyArray<AnyImplementation<Contract>>
-): ReadonlyArray<Layer.Layer<never, unknown, unknown>> =>
-  apps.map((app) => Implementation.layerOf(app));
+export const builderOf = (
+  entries: readonly Entry[]
+): Layer.Layer<never, unknown, unknown> =>
+  Layer.mergeAll(Layer.empty, ...entries.map(({ serve }) => serve.layer));
 
 export const provideServed =
-  (apps: ReadonlyArray<AnyImplementation<Contract>>) =>
-  <A, E, R>(layer: Layer.Layer<A, E, R>): Layer.Layer<A, unknown, unknown> => {
-    const [first, ...rest] = buildersOf(apps);
-
-    return first === undefined
-      ? layer
-      : Layer.provide(layer, Layer.mergeAll(first, ...rest));
-  };
+  (entries: readonly Entry[]) =>
+  <A, E, R>(layer: Layer.Layer<A, E, R>): Layer.Layer<A, unknown, unknown> =>
+    Layer.provide(layer, builderOf(entries));
 
 export const builtWith = <A>(
-  builders: ReadonlyArray<Layer.Layer<never, unknown, unknown>>,
+  entries: readonly Entry[],
   acquisition: Effect.Effect<A, unknown, unknown>
-): Effect.Effect<A, unknown, unknown> => {
-  const [first, ...rest] = builders;
-
-  return Effect.gen(function* () {
-    if (first === undefined) {
-      return yield* acquisition;
-    }
-
+): Effect.Effect<A, unknown, unknown> =>
+  Effect.gen(function* () {
     const current = yield* Effect.serviceOption(Layer.CurrentMemoMap);
     const memoMap = Option.getOrElse(current, Layer.makeMemoMapUnsafe);
-    const scope = yield* Effect.scope;
 
     const context = yield* Layer.buildWithMemoMap(
-      Layer.mergeAll(first, ...rest),
+      builderOf(entries),
       memoMap,
-      scope
+      yield* Effect.scope
     );
 
     return yield* Effect.provideContext(acquisition, context);
   });
-};

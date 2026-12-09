@@ -210,7 +210,7 @@ Recheck these on an upgrade of the dependency named.
 - Effect, persistence (4.1.6, unstable):
   - `Persistence.layerBackingSql` forks a loop deleting expired rows every 5 minutes for as long as its layer lives, a pending timer that keeps a Durable Object from hibernating, so `Stored.layerIdempotency` builds on `layerBackingSqlMultiTable`, which deletes them once as each store is made and filters them out of every read.
 - Effect, elsewhere:
-  - `Layer.build` forks the memo map around its caller, so `implementation.ts` builds into the map itself.
+  - `Layer.build` forks the memo map around its caller, so `serving.ts`' `builtWith` builds into the map itself.
   - `Stream.retry` restarts its schedule at the first element after a failure.
   - `Effect.provideContext` merges, so a webhook worker forked from the subscribe request replaces its context instead.
   - A request's `Scope` closes with its response, so a webhook delivery runs in the subscribe request's context but not the request itself.

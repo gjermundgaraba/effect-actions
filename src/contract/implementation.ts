@@ -1,13 +1,16 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { Context } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone } from "./caller.js";
 import type { Keyed } from "./caller.js";
-import type { Dispatched } from "./dispatch.js";
+import { dispatch } from "./dispatch.js";
+import type { Dispatched, Handling } from "./dispatch.js";
+import { Unauthenticated } from "./errors.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
-import type { Feed } from "./feed.js";
+import { guarded } from "./feed.js";
+import type { Feed, Run } from "./feed.js";
 import { memoized } from "./memo.js";
 import type { Memoized } from "./memo.js";
 
@@ -27,38 +30,58 @@ export type ErasedAuthorize<C = Contract> = (
   contract: C
 ) => Effect.Effect<void, unknown, unknown>;
 
+export type Admit = Effect.Effect<void, unknown, unknown>;
+
 type Serve<S> = Memoized<(keyed: Keyed | undefined) => S, unknown, unknown>;
 
-export type Entry =
-  | {
-      readonly _tag: "Action";
-      readonly contract: Action.Any;
-      readonly serve: Serve<Dispatched>;
-    }
-  | {
-      readonly _tag: "Event";
-      readonly contract: Event.Any;
-      readonly serve: Serve<Feed>;
-    };
+export interface ActionEntry {
+  readonly _tag: "Action";
+  readonly contract: Action.Any;
+  readonly serve: Serve<Dispatched>;
+}
 
-export const serveOf = <C extends Contract, B, S>(
+export interface EventEntry {
+  readonly _tag: "Event";
+  readonly contract: Event.Any;
+  readonly serve: Serve<Feed>;
+}
+
+export type Entry = ActionEntry | EventEntry;
+
+type Authorizer<C> = Memoized<ErasedAuthorize<C>, unknown, unknown>;
+
+const serveOf = <C extends Contract, B, S>(
   contract: C,
   built: Memoized<B, unknown, unknown>,
-  authorizer: Memoized<ErasedAuthorize<C>, unknown, unknown>,
-  serve: (
-    value: B,
-    before: ErasedAuthorize<C>
-  ) => (keyed: Keyed | undefined) => S
+  authorizer: Authorizer<C>,
+  serve: (value: B, admit: Admit) => (keyed: Keyed | undefined) => S
 ): Serve<S> => {
-  const isPublic = contract.caller === Anyone;
+  const { caller } = contract;
+
+  if (caller === Anyone) {
+    const served = memoized(
+      Effect.map(Effect.service(built.key), (value) =>
+        serve(value, Effect.void)
+      )
+    );
+
+    return {
+      key: served.key,
+      layer: Layer.provide(served.layer, built.layer),
+    };
+  }
 
   const served = memoized(
     Effect.gen(function* () {
-      const before: ErasedAuthorize<C> = isPublic
-        ? () => Effect.void
-        : yield* authorizer.key;
+      const before = yield* authorizer.key;
 
-      return serve(yield* built.key, before);
+      const admit = Effect.flatMap(Effect.serviceOption(caller), (identity) =>
+        Option.isSome(identity)
+          ? Effect.suspend(() => before(contract))
+          : Effect.fail(new Unauthenticated())
+      );
+
+      return serve(yield* built.key, admit);
     })
   );
 
@@ -66,10 +89,39 @@ export const serveOf = <C extends Contract, B, S>(
     key: served.key,
     layer: Layer.provide(
       served.layer,
-      isPublic ? built.layer : Layer.merge(built.layer, authorizer.layer)
+      Layer.merge(built.layer, authorizer.layer)
     ),
   };
 };
+
+export const actionEntry = (
+  action: Action.Any,
+  handling: Memoized<Handling, unknown, unknown>,
+  authorizer: Authorizer<Action.Any>
+): ActionEntry => ({
+  _tag: "Action",
+  contract: action,
+  serve: serveOf(
+    action,
+    handling,
+    authorizer,
+    (handled, admit) => (keyed) => dispatch(action, handled, admit, keyed)
+  ),
+});
+
+export const eventEntry = (
+  event: Event.Any,
+  run: Memoized<Run, unknown, unknown>,
+  authorizer: Authorizer<Event.Any>
+): EventEntry => ({
+  _tag: "Event",
+  contract: event,
+  serve: serveOf(event, run, authorizer, (ran, admit) => {
+    const feed = guarded(event, ran, admit);
+
+    return () => feed;
+  }),
+});
 
 /**
  * Actions and event types bound to their handlers, sources and authorizer: everything one
@@ -112,17 +164,6 @@ export class Implementation<
     this.contracts = contracts as readonly C[];
   }
 
-  static share(
-    contracts: readonly Contract[],
-    app: AnyImplementation<Contract>
-  ): AnyImplementation<Contract> {
-    return new Implementation(
-      Implementation.entriesOf(app).filter(({ contract }) =>
-        contracts.includes(contract)
-      )
-    );
-  }
-
   static entriesOf(app: AnyImplementation<Contract>): readonly Entry[] {
     if (!(#entries in app)) {
       throw new Error(
@@ -132,24 +173,14 @@ export class Implementation<
 
     return app.#entries;
   }
-
-  static layerOf(
-    app: AnyImplementation<Contract>
-  ): Layer.Layer<never, unknown, unknown> {
-    return Layer.mergeAll(
-      Layer.empty,
-      ...Implementation.entriesOf(app).map(({ serve }) => serve.layer)
-    );
-  }
 }
 
 /**
  * Any implementation, with its contracts and channels erased: the constraint of a helper generic
  * over implementations, `<App extends Action.AnyImplementation>`, whatever surface it passes them
- * to; `AnyImplementation<C>` is one of the contracts `C`, `AnyImplementation<Event.Any>` one
- * of event types. Each parameter is covariant, so
- * `unknown` admits every implementation, while a value of this type owes `unknown`, which no
- * surface can be given.
+ * to that takes actions; `AnyImplementation<C>` is one of the contracts `C`,
+ * `AnyImplementation<Contract>` any at all. Each parameter is covariant, so `unknown` admits every implementation, while a value of this type owes
+ * `unknown`, which no surface can be given.
  */
 export type AnyImplementation<C extends Contract = Action.Any> = Implementation<
   C,
@@ -166,10 +197,6 @@ export type ContractOf<App> = App extends {
 }
   ? C
   : never;
-
-export type ActionOf<App> = Extract<ContractOf<App>, Action.Any>;
-
-export type EventOf<App> = Extract<ContractOf<App>, Event.Any>;
 
 export type ServingOf<
   Held extends Contract,

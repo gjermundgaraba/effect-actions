@@ -8,11 +8,10 @@ import { projectedErrors } from "../contract/declared.js";
 import { wholeOf } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
 import { hintsOf } from "../contract/hints.js";
-import { Implementation } from "../contract/implementation.js";
 import type {
-  ActionOf,
   BuildServices,
   BuildError,
+  ContractOf,
   RequestOf,
   Serving,
   ErasedValue,
@@ -265,19 +264,21 @@ type ErasedTools = Tools<Record<string, Tool.Any>, unknown, unknown>;
  */
 export function make<
   const Apps extends ServedActions,
-  const O extends Options<ActionOf<Member<Apps>>> = {},
+  const O extends Options<Extract<ContractOf<Member<Apps>>, Action.Any>> = {},
 >(
   implementations: Apps,
   ...options: OptionalUnless<
     O,
-    Options<ActionOf<Member<Apps>>> & O & NoInfer<Known<O, Options<Action.Any>>>
+    Options<Extract<ContractOf<Member<Apps>>, Action.Any>> &
+      O &
+      NoInfer<Known<O, Options<Action.Any>>>
   >
 ): Tools<
   {
     readonly [
       T in ToolFor<
         Member<Apps>,
-        Offered<O, ActionOf<Member<Apps>>>
+        Offered<O, Extract<ContractOf<Member<Apps>>, Action.Any>>
       > as T["name"]
     ]: T;
   },
@@ -292,11 +293,7 @@ export function make(
 
   const needsApproval = options?.needsApproval;
 
-  assertOnce(
-    "tool",
-    served.flatMap((app) => app.contracts),
-    heldOnce
-  );
+  assertOnce("tool", served.actions, heldOnce);
 
   const toolOf = (action: Action.Any, key: string) =>
     Object.assign(
@@ -316,17 +313,15 @@ export function make(
     );
 
   const toolkit = Toolkit.make(
-    ...served
-      .flatMap((app) => Implementation.entriesOf(app))
-      .flatMap(({ _tag, contract, serve }) =>
-        _tag === "Action"
-          ? [annotateFromContract(toolOf(contract, serve.key.key), contract)]
-          : []
-      )
+    ...served.entries.flatMap(({ _tag, contract, serve }) =>
+      _tag === "Action"
+        ? [annotateFromContract(toolOf(contract, serve.key.key), contract)]
+        : []
+    )
   );
 
   const layer = toolkit.toLayer(
-    Effect.map(servedOf(served, undefined), ({ bound }) =>
+    Effect.map(servedOf(served.entries, undefined), ({ bound }) =>
       Object.fromEntries(
         bound.map(([action, dispatched]) => {
           const run = wholeOf(dispatched);
@@ -349,6 +344,6 @@ export function make(
 
   return {
     toolkit,
-    layer: layer.pipe(provideServed(served)),
+    layer: layer.pipe(provideServed(served.entries)),
   };
 }

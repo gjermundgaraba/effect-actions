@@ -29,22 +29,24 @@ import type {
 } from "../authentication/provider.js";
 import * as Action from "../contract/Action.js";
 import type { Call } from "../contract/call.js";
-import { actionEntries } from "../contract/dispatch.js";
-import type { Written, WrittenHandler } from "../contract/dispatch.js";
+import type { Handling, WrittenHandler } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
-import { eventEntries } from "../contract/feed.js";
 import type { Run } from "../contract/feed.js";
-import { Implementation } from "../contract/implementation.js";
+import {
+  actionEntry,
+  eventEntry,
+  Implementation,
+} from "../contract/implementation.js";
 import type {
   Contract as AnyContract,
   ErasedAuthorize,
   ErasedValue,
 } from "../contract/implementation.js";
 import type { Only } from "../contract/listed.js";
-import { memoized } from "../contract/memo.js";
+import { memoized, projected } from "../contract/memo.js";
 import { reported } from "../contract/reported.js";
-import { buildersOf, servingOf } from "../contract/serving.js";
+import { builderOf, servingOf } from "../contract/serving.js";
 import type { Member, Served } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
 import { Wake } from "../contract/wake.js";
@@ -589,11 +591,9 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
 ): Layer.Layer<never, never, unknown> {
   const { binding } = entity;
 
-  const { apps, authentication } = servingOf(binding, served, {
+  const { entries, authentication } = servingOf(binding, served, {
     actions: [...binding.actions, ...binding.events],
   });
-
-  const [first, ...rest] = buildersOf(apps);
 
   const build = Effect.gen(function* () {
     const address = yield* Cluster.CurrentAddress;
@@ -645,9 +645,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
 
     const built = yield* Layer.buildWithMemoMap(
       Layer.provideMerge(
-        first === undefined
-          ? services
-          : Layer.provideMerge(Layer.mergeAll(first, ...rest), services),
+        Layer.provideMerge(builderOf(entries), services),
         Layer.succeed(Wake, wake)
       ),
       Layer.makeMemoMapUnsafe(),
@@ -668,7 +666,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
 
     const { handlers } = yield* Effect.provideContext(
       handlersOf(binding, {
-        apps,
+        entries,
         authentication,
         server: { _tag: "ActionEntity.layer", check },
       }),
@@ -1008,8 +1006,8 @@ type Nothing<C extends Action.Any | Event.Any> = {
 
 /**
  * The implementation of `entity`'s actions and event types that any surface serves beside its
- * own, `ActionHttp.layer`, `ActionRpc.layer` or `ActionMcp.layerHttp`, one for every action the
- * entity lists, those no surface's binding lists included: each call sent through
+ * own, `ActionHttp.layer`, `ActionRpc.layer` or `ActionMcp.layerHttp`, holding every action and
+ * event type the entity lists, those no surface's binding lists included: each call sent through
  * `Entity.client` to the entity its contract's key names for its input, with the caller's
  * headers, and its answer, declared errors and progress passed back; each event followed through
  * the entity's poll rpc. A call the entity could not be reached for, or that did not answer
@@ -1114,20 +1112,24 @@ export const reaching = <
     };
   };
 
+  const reach = memoized(reaches);
+
   return new Implementation([
-    ...actionEntries(
-      binding.actions,
-      memoized(
-        Effect.map(reaches, (reach): Written =>
-          binding.actions.map((action) => [action, handlerOf(action, reach)])
-        )
-      ),
-      memoized(Effect.succeed<ErasedAuthorize<Action.Any>>(Action.allowAll))
+    ...binding.actions.map((action) =>
+      actionEntry(
+        action,
+        projected(reach, (reached) =>
+          Effect.sync((): Handling => [handlerOf(action, reached)])
+        ),
+        memoized(Effect.succeed<ErasedAuthorize<Action.Any>>(Action.allowAll))
+      )
     ),
-    ...eventEntries(
-      binding.events,
-      (event) => memoized(Effect.map(reaches, (reach) => runOf(event, reach))),
-      memoized(Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll))
+    ...binding.events.map((event) =>
+      eventEntry(
+        event,
+        projected(reach, (reached) => Effect.sync(() => runOf(event, reached))),
+        memoized(Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll))
+      )
     ),
   ]);
 };

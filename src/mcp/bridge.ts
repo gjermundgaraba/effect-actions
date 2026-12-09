@@ -22,15 +22,12 @@ import { principalOf } from "../contract/caller.js";
 import { sentError } from "../contract/codes.js";
 import * as Event from "../contract/Event.js";
 import type { Feed } from "../contract/feed.js";
-import type {
-  AnyImplementation,
-  Contract,
-} from "../contract/implementation.js";
 import { encodeUntaggedOf } from "../contract/occurrence.js";
 import { pushed, refusalIn } from "../contract/push.js";
 import type { Pushed } from "../contract/push.js";
 import { reported } from "../contract/reported.js";
-import { servedOf as servedBy } from "../contract/serving.js";
+import { servedOf } from "../contract/serving.js";
+import type { Picked } from "../contract/serving.js";
 import { deliveryUnsupported } from "../contract/subscribe.js";
 import {
   subscriberOf,
@@ -109,8 +106,7 @@ const groupOf = (
   return group;
 };
 
-export interface Serving {
-  readonly apps: ReadonlyArray<AnyImplementation<Contract>>;
+export interface Serving extends Picked {
   readonly authentication: Authentication | undefined;
 }
 
@@ -210,7 +206,7 @@ interface Served {
   readonly listing: EventDescriptor;
 }
 
-const servedOf = (
+const listedOf = (
   feed: Feed,
   delivery: EventDescriptor["delivery"]
 ): Served => {
@@ -332,7 +328,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
     target: Target
   ) =>
     Effect.gen(function* () {
-      const { feeds } = yield* servedBy(serving.apps, authentication);
+      const { feeds } = yield* servedOf(serving.entries, authentication);
       const built = yield* Effect.context<unknown>();
 
       const send = target.context.sendNotification;
@@ -353,7 +349,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
       ];
 
       const served = new Map(
-        feeds.map((feed) => [feed.event.name, servedOf(feed, deliveryOf(feed))])
+        feeds.map((feed) => [feed.event.name, listedOf(feed, deliveryOf(feed))])
       );
 
       const servedNamed = (name: string) => {

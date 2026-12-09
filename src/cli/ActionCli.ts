@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Effect, Logger, Runtime, Stream } from "effect";
+import { Cause, Effect, Logger, Runtime, Stream } from "effect";
 import { Command } from "effect/cli";
 import type { CliError } from "effect/cli";
 import type { HttpClient } from "effect/http";
@@ -13,29 +13,22 @@ import {
 import type { Declaring } from "../contract/declared.js";
 import { Dispatched } from "../contract/dispatch.js";
 import type * as Event from "../contract/Event.js";
-import { Implementation } from "../contract/implementation.js";
 import type {
-  ActionOf,
-  AnyImplementation,
-  Contract,
+  ActionEntry,
   ContractOf,
+  Entry,
   ErasedValue,
   BuildServices,
   BuildError,
   RequestOf,
   Serving,
 } from "../contract/implementation.js";
-import { selection, split } from "../contract/listed.js";
+import { selection } from "../contract/listed.js";
 import { assertDistinct, assertKnown } from "../contract/names.js";
 import { progressSink } from "../contract/progress.js";
 import type { CallOptions } from "../contract/progress.js";
 import type { Receiving } from "../contract/receiving.js";
-import {
-  assertHeld,
-  notHeld,
-  selectFrom,
-  servedOf,
-} from "../contract/serving.js";
+import { assertHeld, notHeld, selectFrom } from "../contract/serving.js";
 import type {
   Known,
   Member,
@@ -130,16 +123,16 @@ type Subcommands = readonly Command.Command.SubcommandEntry[];
 
 type OwnCommand<Own extends Subcommands> = Subcommands extends Own
   ? never
-  : Own[number] extends infer Entry
-    ? Entry extends Command.Command<
+  : Own[number] extends infer Sub
+    ? Sub extends Command.Command<
         infer _N,
         infer _I,
         infer _C,
         infer _E,
         infer _R
       >
-      ? Entry
-      : Entry extends Command.Command.SubcommandGroup<infer Commands>
+      ? Sub
+      : Sub extends Command.Command.SubcommandGroup<infer Commands>
         ? Commands[number]
         : never
     : never;
@@ -174,7 +167,7 @@ type KnownOptions<O, Keys, A extends Action.Any> = Known<O, Keys> &
       });
 
 type Owning<App, A extends Action.Any> = App extends unknown
-  ? A extends ActionOf<App>
+  ? A extends Extract<ContractOf<App>, Action.Any>
     ? App
     : never
   : never;
@@ -186,40 +179,39 @@ type Local<App, A extends Action.Any> = Effect.Effect<
 >;
 
 const runWithBuildOfItsOwn = (
-  app: AnyImplementation<Contract>,
-  action: Action.Any,
+  { serve }: ActionEntry,
   input: ErasedValue,
   onProgress: CallOptions<unknown>["onProgress"]
 ): Stream.Stream<ErasedValue, unknown, unknown> => {
-  const thisActionOnly = Implementation.share([action], app);
   const sink = progressSink(onProgress);
 
   const answers = Effect.map(
-    servedOf([thisActionOnly], undefined),
-    ({ bound }) =>
-      Stream.flatMap(
-        Stream.fromIterable(bound),
-        ([, dispatched]): Stream.Stream<ErasedValue, unknown, unknown> =>
-          Dispatched.$is("Elements")(dispatched)
-            ? dispatched.run(input, sink)
-            : Stream.fromEffect(dispatched.run(input, sink))
-      )
+    serve.key,
+    (served): Stream.Stream<ErasedValue, unknown, unknown> => {
+      const dispatched = served(undefined);
+
+      return Dispatched.$is("Elements")(dispatched)
+        ? dispatched.run(input, sink)
+        : Stream.fromEffect(dispatched.run(input, sink));
+    }
   );
 
   return Stream.unwrap(answers).pipe(
-    Stream.provide(Implementation.layerOf(thisActionOnly), { local: true })
+    Stream.provide(serve.layer, { local: true })
   );
 };
 
-const theImplementationOf = (
-  apps: ReadonlyArray<AnyImplementation<Contract>>,
+const theEntryOf = (
+  entries: readonly Entry[],
   action: Action.Any
-): AnyImplementation<Contract> => {
-  const [app, ...others] = apps.filter((candidate) =>
-    candidate.contracts.includes(action)
+): ActionEntry => {
+  const [entry, ...others] = entries.flatMap((candidate) =>
+    candidate._tag === "Action" && candidate.contract === action
+      ? [candidate]
+      : []
   );
 
-  if (app === undefined) {
+  if (entry === undefined) {
     throw new Error(
       `Action "${action.name}" has no implementation here (pass its implementation, and select with the contract value it implements: an equal-looking action does not match)`
     );
@@ -231,19 +223,19 @@ const theImplementationOf = (
     );
   }
 
-  return app;
+  return entry;
 };
 
 const inProcess = <A extends Action.Any>(
-  apps: ReadonlyArray<AnyImplementation<Contract>>,
+  entries: readonly Entry[],
   action: A,
   options: CommandOptions<A> | undefined
 ) => {
-  const app = theImplementationOf(apps, action);
+  const entry = theEntryOf(entries, action);
 
   return makeCommand(
     action,
-    (input, onProgress) => runWithBuildOfItsOwn(app, action, input, onProgress),
+    (input, onProgress) => runWithBuildOfItsOwn(entry, input, onProgress),
     options,
     projectedErrors(action)
   );
@@ -444,7 +436,7 @@ const checkedCommandsOf = (
  */
 export const command = <
   const Apps extends ServedActions,
-  A extends ActionOf<Member<Apps>>,
+  A extends Extract<ContractOf<Member<Apps>>, Action.Any>,
   const O = {},
 >(
   implementations: Apps,
@@ -460,7 +452,11 @@ export const command = <
   Effect.Services<Local<Owning<Member<Apps>, A>, A>>
 > =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  inProcess(Arr.ensure(implementations), action, options) as never;
+  inProcess(
+    selectFrom(implementations, undefined).entries,
+    action,
+    options
+  ) as never;
 
 /**
  * Project one action of an HTTP binding into a native Effect CLI command, derived as `command`
@@ -609,7 +605,9 @@ export const make = <
   implementations: Apps,
   options: O &
     NoInfer<Options<ContractOf<Member<Apps>>>> &
-    NoInfer<KnownOptions<O, Options, ActionOf<Member<Apps>>>> & {
+    NoInfer<
+      KnownOptions<O, Options, Extract<ContractOf<Member<Apps>>, Action.Any>>
+    > & {
       readonly subcommands?: Own | undefined;
     }
 ): Command.Command<
@@ -629,27 +627,25 @@ export const make = <
     >
   | Command.Services<OwnCommand<Own>>
 > => {
-  const apps = Arr.ensure(implementations);
-  const served = selectFrom(implementations, options.actions);
+  const all: Served = implementations;
+  const served = selectFrom(all, options.actions);
 
   const commands = checkedCommandsOf(
     options.commands,
-    split(apps.flatMap((app) => app.contracts)).actions
+    selectFrom(implementations, undefined).actions
   );
 
   const group = aggregateCommand(
     options.name,
-    split(served.flatMap((app) => app.contracts)).actions,
+    served.actions,
     commands,
     options.subcommands ?? [],
-    (action, syntax) => inProcess(served, action, syntax),
-    served.flatMap((app) =>
-      split(app.contracts).events.map((event) =>
-        watched(
-          event,
-          Action.client(app, { actions: [event] }),
-          eventErrors(event, { error: [] })
-        )
+    (action, syntax) => inProcess(served.entries, action, syntax),
+    served.events.map((event) =>
+      watched(
+        event,
+        Action.client(all, { actions: [event] }),
+        eventErrors(event, { error: [] })
       )
     )
   );

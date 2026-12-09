@@ -3,7 +3,6 @@ import {
   Context,
   Data,
   Effect,
-  Layer,
   Option,
   Predicate,
   References,
@@ -13,15 +12,10 @@ import {
 import type { Tracer } from "effect";
 
 import type * as Action from "./Action.js";
-import { Anyone } from "./caller.js";
 import type { Keyed } from "./caller.js";
 import type { Codec } from "./codec.js";
 import { projectedErrors } from "./declared.js";
-import { Unauthenticated } from "./errors.js";
-import { serveOf } from "./implementation.js";
-import type { Entry, ErasedAuthorize, ErasedValue } from "./implementation.js";
-import { memoized } from "./memo.js";
-import type { Memoized } from "./memo.js";
+import type { Admit, ErasedValue } from "./implementation.js";
 import { reportedTo, streamReportedTo } from "./progress.js";
 import type { Reporting } from "./progress.js";
 import { elementOf } from "./stream.js";
@@ -78,9 +72,7 @@ export const wholeOf: (dispatched: Dispatched) => ErasedHandler<unknown> =
 
 export type Bound = ReadonlyArray<readonly [Action.Any, Dispatched]>;
 
-export type Written = ReadonlyArray<
-  readonly [Action.Any, WrittenHandler<unknown>, Keeping?]
->;
+export type Handling = readonly [WrittenHandler<unknown>, Keeping?];
 
 const notAStream = new Error(
   "A handler answered otherwise than its action's success declares"
@@ -151,31 +143,16 @@ const withAnsweringSpan =
       );
     });
 
-const dispatch = (
+export const dispatch = (
   action: Action.Any,
-  handle: WrittenHandler<unknown>,
-  before: ErasedAuthorize<Action.Any>,
-  keyed: Keyed | undefined,
-  keeping: Keeping | undefined
+  [handle, keeping]: Handling,
+  admitted: Admit,
+  keyed: Keyed | undefined
 ): Dispatched => {
   const actionAttributes = {
     "action.name": action.name,
     "action.read_only": action.readOnly,
   };
-
-  const authentication =
-    action.caller === Anyone
-      ? Effect.void
-      : Effect.flatMap(Effect.serviceOption(action.caller), (actor) =>
-          Option.isSome(actor)
-            ? Effect.void
-            : Effect.fail(new Unauthenticated())
-        );
-
-  const authorization =
-    action.caller === Anyone
-      ? Effect.void
-      : Effect.suspend(() => before(action));
 
   const validate = Schema.decodeUnknownEffect(
     Schema.toType(Schema.Union(projectedErrors(action)))
@@ -186,8 +163,6 @@ const dispatch = (
       failuresThrough(cause, (error) => Effect.as(validate(error), error)),
       Effect.failCause
     );
-
-  const admitted = Effect.andThen(authentication, authorization);
 
   const span = { attributes: actionAttributes };
   const trace = { captureStackTrace: false };
@@ -267,32 +242,3 @@ const dispatch = (
     ? Dispatched.Value({ run })
     : Dispatched.Progressed({ success: action.success, run });
 };
-
-export const actionEntries = (
-  actions: readonly Action.Any[],
-  handlers: Memoized<Written, unknown, unknown>,
-  authorizer: Memoized<ErasedAuthorize<Action.Any>, unknown, unknown>
-): readonly Entry[] =>
-  actions.map((action) => {
-    const handler = memoized(
-      Effect.flatMap(Effect.service(handlers.key), (written) =>
-        Effect.fromNullishOr(written.find(([held]) => held === action))
-      )
-    );
-
-    return {
-      _tag: "Action",
-      contract: action,
-      serve: serveOf(
-        action,
-        {
-          key: handler.key,
-          layer: Layer.provide(handler.layer, handlers.layer),
-        },
-        authorizer,
-        ([, handle, keeping], before) =>
-          (keyed) =>
-            dispatch(action, handle, before, keyed, keeping)
-      ),
-    } as const;
-  });
