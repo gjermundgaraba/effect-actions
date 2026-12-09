@@ -174,9 +174,7 @@ const called = <A>(
               return result;
             })
           )
-          .pipe(
-            Effect.catchTag("SqlError", (cause) => Effect.fail(failed(cause)))
-          ),
+          .pipe(Effect.catchTag("SqlError", failed)),
     })
   );
 };

@@ -187,13 +187,12 @@ export class SqlDialect implements Dialect {
   readonly #Introspector: new (db: Kysely<unknown>) => DatabaseIntrospector;
 
   constructor(
-    sql: SqlClient.SqlClient,
     build: Context.Context<SqlClient.SqlClient>,
     adapter: DialectAdapter,
     compiler: QueryCompiler,
     Introspector: new (db: Kysely<unknown>) => DatabaseIntrospector
   ) {
-    this.sql = sql;
+    this.sql = Context.get(build, SqlClient.SqlClient);
     this.#build = build;
     this.#adapter = adapter;
     this.#compiler = compiler;
@@ -220,8 +219,7 @@ export class SqlDialect implements Dialect {
 /**
  * A Better Auth adapter on the application's own `SqlClient`, SQLite or Postgres, the one
  * `Stored` and the application's tables use: `betterAuth({ database: yield* BetterAuth.database, … })`.
- * Every call the package makes, through `Service`'s `api`, `routes`, `migrate` and `pending` and
- * `layer`'s lookup, runs its queries on the caller's context, so inside `sql.withTransaction` they
+ * Every call the package makes runs its queries on the caller's context, so inside `sql.withTransaction` they
  * join that transaction and roll back with it, and a `callback` Better Auth runs inside its own
  * transaction, such as `databaseHooks.user.create.before`, joins that one. Such a call inside the
  * caller's transaction runs in a savepoint of it, and the hooks
@@ -267,7 +265,7 @@ export const database = Effect.gen(function* () {
 
   const [type, adapter, compiler, Introspector] = found;
 
-  const dialect = new SqlDialect(sql, build, adapter, compiler, Introspector);
+  const dialect = new SqlDialect(build, adapter, compiler, Introspector);
 
   return { dialect, type, transaction: true } as const;
 });
