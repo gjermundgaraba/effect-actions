@@ -32,22 +32,18 @@ const Raw = Schema.Union([
     changes: Schema.optional(Count),
     affectedRows: Schema.optional(Count),
     rowCount: Schema.optional(Schema.NullOr(Count)),
-    lastInsertRowid: Schema.optional(Count),
-    insertId: Schema.optional(Count),
   }),
 ]);
 
 const resultOf = (raw: typeof Raw.Type): QueryResult<unknown> => {
   if (!("length" in raw)) {
     const affected = raw.changes ?? raw.affectedRows ?? raw.rowCount;
-    const inserted = raw.lastInsertRowid ?? raw.insertId;
 
     return {
       rows: [...(raw.rows ?? [])],
       ...(affected === undefined || affected === null
         ? {}
         : { numAffectedRows: BigInt(affected) }),
-      ...(inserted === undefined ? {} : { insertId: BigInt(inserted) }),
     };
   }
 
