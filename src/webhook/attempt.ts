@@ -104,27 +104,19 @@ const Challenged = Schema.fromJsonString(
 
 const challengeAnswerByteLimit = 4096;
 
-const textOf = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(
-    Stream.limitBytes<unknown, never>(challengeAnswerByteLimit, () =>
-      Stream.fail(undefined)
-    ),
-    Stream.decodeText,
-    Stream.mkString,
-    Effect.option
-  );
-
 export const challenged = (
   posting: Posting,
   checked: Effect.Effect<void, void>
 ): Effect.Effect<string | undefined, AttemptFailed, HttpClient.HttpClient> =>
   sent(posting, checked, (response) =>
-    Effect.map(textOf(response), (text) =>
-      Option.getOrUndefined(
-        Option.map(
-          Option.flatMap(text, Schema.decodeUnknownOption(Challenged)),
-          ({ challenge }) => challenge
-        )
-      )
+    response.stream.pipe(
+      Stream.limitBytes<unknown, never>(challengeAnswerByteLimit, () =>
+        Stream.fail(undefined)
+      ),
+      Stream.decodeText,
+      Stream.mkString,
+      Effect.flatMap(Schema.decodeEffect(Challenged)),
+      Effect.map(({ challenge }) => challenge),
+      Effect.orElseSucceed(() => undefined)
     )
   );
