@@ -504,13 +504,14 @@ export interface Lookup<L> {
 /** What `layer` takes besides the descriptor, the service and the identity rule. */
 export interface LayerOptions<A extends Instance, L> {
   /**
-   * How a request becomes what `identity` takes, replacing `getSession({ headers, returnHeaders: true })`,
+   * How a request becomes what `identity` takes, replacing
+   * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`,
    * such as `accessToken`: a `null` response, or an `APIError` below 500, refuses the caller; any
    * other failure is `Action.Unavailable`.
    *
    * **Gotchas**
    *
-   * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth.
+   * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup.
    */
   readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
 }
@@ -564,7 +565,9 @@ type Published<
 >;
 
 type GetSession = (context: {
+  readonly request: Request;
   readonly headers: Headers;
+  readonly asResponse: false;
   readonly returnHeaders: true;
 }) => Promise<Lookup<never>>;
 
@@ -572,7 +575,12 @@ const defaultLookup = async (auth: Instance, request: Request) => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const getSession = auth.api["getSession"] as GetSession;
 
-  return await getSession({ headers: request.headers, returnHeaders: true });
+  return await getSession({
+    request,
+    headers: request.headers,
+    asResponse: false,
+    returnHeaders: true,
+  });
 };
 
 const forward = (headers: Headers | undefined) => {
