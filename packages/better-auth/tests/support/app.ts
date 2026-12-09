@@ -149,6 +149,15 @@ export const secureApp = memoryServed(
   })
 );
 
+export const dynamicApp = memoryServed(
+  "Dynamic",
+  betterAuth({
+    ...shared,
+    baseURL: { allowedHosts: ["localhost"] },
+    database: memoryDatabase(),
+  })
+);
+
 export const pluggedInstance = plugged();
 
 export const pluggedApp = memoryServed("Plugged", pluggedInstance);
