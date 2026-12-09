@@ -20,7 +20,10 @@ export const demoOptions = {
   emailAndPassword: { enabled: true },
   plugins: [
     bearer(),
-    apiKey({ enableSessionForAPIKeys: true }),
+    apiKey({
+      enableSessionForAPIKeys: true,
+      rateLimit: { timeWindow: 60_000, maxRequests: 120 },
+    }),
     jwt(),
     oauthProvider({
       loginPage: "/sign-in",
