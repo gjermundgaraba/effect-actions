@@ -107,43 +107,56 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
 
   const { Auth, Http, served } = pluggedApp;
 
-  it.effect("resolves a bearer token and an API key to the identity", () =>
-    Effect.gen(function* () {
-      const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
+  it.effect(
+    "resolves a bearer token and an API key to the identity, and answers a rate-limited key 503",
+    () =>
+      Effect.gen(function* () {
+        const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-      const byToken = yield* ActionHttp.client(Http, {
-        transformClient: HttpClient.mapRequest(
-          HttpClientRequest.bearerToken(ada.token)
-        ),
-      });
+        const byToken = yield* ActionHttp.client(Http, {
+          transformClient: HttpClient.mapRequest(
+            HttpClientRequest.bearerToken(ada.token)
+          ),
+        });
 
-      expect(yield* byToken.whoAmI()).toStrictEqual({
-        id: ada.user.id,
-        email: "ada@example.com",
-      });
+        expect(yield* byToken.whoAmI()).toStrictEqual({
+          id: ada.user.id,
+          email: "ada@example.com",
+        });
 
-      const { key } = yield* Auth.use(({ api }) =>
-        api(
-          async (endpoints) =>
-            await endpoints.createApiKey({ body: { userId: ada.user.id } })
-        )
-      );
+        const { key } = yield* Auth.use(({ api }) =>
+          api(
+            async (endpoints) =>
+              await endpoints.createApiKey({
+                body: { userId: ada.user.id, rateLimitMax: 1 },
+              })
+          )
+        );
 
-      const byKey = yield* sent(
-        HttpClientRequest.setHeader(whoAmI, "x-api-key", key)
-      );
+        const byKeyRequest = HttpClientRequest.setHeader(
+          whoAmI,
+          "x-api-key",
+          key
+        );
 
-      expect(byKey.body).toStrictEqual({
-        id: ada.user.id,
-        email: "ada@example.com",
-      });
+        const byKey = yield* sent(byKeyRequest);
 
-      const byWrongKey = yield* sent(
-        HttpClientRequest.setHeader(whoAmI, "x-api-key", "not-a-key")
-      );
+        expect(byKey.body).toStrictEqual({
+          id: ada.user.id,
+          email: "ada@example.com",
+        });
 
-      expect(byWrongKey.status).toBe(401);
-    }).pipe(Effect.provide(served))
+        const byLimitedKey = yield* sent(byKeyRequest);
+
+        expect(byLimitedKey.status).toBe(503);
+        expect(byLimitedKey.body).toHaveProperty("_tag", "Unavailable");
+
+        const byWrongKey = yield* sent(
+          HttpClientRequest.setHeader(whoAmI, "x-api-key", "not-a-key")
+        );
+
+        expect(byWrongKey.status).toBe(401);
+      }).pipe(Effect.provide(served))
   );
 });
 
