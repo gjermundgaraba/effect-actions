@@ -15,7 +15,6 @@ import {
   dynamicApp,
   memoryApp,
   pluggedApp,
-  pluggedInstance,
   postgresApp,
   secureApp,
   sqliteApp,
@@ -129,11 +128,11 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
         email: "ada@example.com",
       });
 
-      const { key } = yield* Effect.promise(
-        async () =>
-          await pluggedInstance.api.createApiKey({
-            body: { userId: ada.user.id },
-          })
+      const { key } = yield* Auth.use(({ api }) =>
+        api(
+          async (endpoints) =>
+            await endpoints.createApiKey({ body: { userId: ada.user.id } })
+        )
       );
 
       const byKey = yield* sent(
@@ -184,11 +183,11 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        const { key } = yield* Effect.promise(
-          async () =>
-            await pluggedInstance.api.createApiKey({
-              body: { userId: ada.user.id },
-            })
+        const { key } = yield* Auth.use(({ api }) =>
+          api(
+            async (endpoints) =>
+              await endpoints.createApiKey({ body: { userId: ada.user.id } })
+          )
         );
 
         for (const beside of [ada.headers, { "x-api-key": key }]) {
@@ -211,22 +210,28 @@ it.effect(
     Effect.gen(function* () {
       const { api } = yield* sqliteApp.Auth;
 
-      yield* api.signUpEmail({
-        body: {
-          email: "ada@example.com",
-          password: "a-long-password",
-          name: "Ada",
-        },
-      });
+      yield* api(
+        async (endpoints) =>
+          await endpoints.signUpEmail({
+            body: {
+              email: "ada@example.com",
+              password: "a-long-password",
+              name: "Ada",
+            },
+          })
+      );
 
-      const { headers } = yield* api.signInEmail({
-        body: {
-          email: "ada@example.com",
-          password: "a-long-password",
-          rememberMe: false,
-        },
-        returnHeaders: true,
-      });
+      const { headers } = yield* api(
+        async (endpoints) =>
+          await endpoints.signInEmail({
+            body: {
+              email: "ada@example.com",
+              password: "a-long-password",
+              rememberMe: false,
+            },
+            returnHeaders: true,
+          })
+      );
 
       const answer = yield* sent(
         HttpClientRequest.setHeader(

@@ -81,53 +81,70 @@ const served = CoreTesting.layer(
 const verifier = "a-code-verifier-of-at-least-43-characters-long";
 
 const tokenFor = (headers: Headers, resource: string) =>
-  Effect.promise(async () => {
-    const client = await instance.api.adminCreateOAuthClient({
-      headers,
-      body: {
-        application_type: "native",
-        token_endpoint_auth_method: "none",
-        redirect_uris: [callback],
-        skip_consent: true,
-        scope: "notes",
-        resources: [resource],
-      },
-    });
+  Effect.gen(function* () {
+    const { api } = yield* Auth;
+
+    const client = yield* api(
+      async (endpoints) =>
+        await endpoints.adminCreateOAuthClient({
+          headers,
+          body: {
+            application_type: "native",
+            token_endpoint_auth_method: "none",
+            redirect_uris: [callback],
+            skip_consent: true,
+            scope: "notes",
+            resources: [resource],
+          },
+        })
+    );
 
     const challenge = Buffer.from(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+      yield* Effect.promise(
+        async () =>
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(verifier)
+          )
+      )
     ).toString("base64url");
 
-    const authorized = await instance.api.oauth2Authorize({
-      headers,
-      body: {},
-      query: {
-        response_type: "code",
-        client_id: client.client_id,
-        redirect_uri: callback,
-        scope: "notes",
-        state: "state",
-        code_challenge: challenge,
-        code_challenge_method: "S256",
-        resource,
-      },
-      asResponse: true,
-    });
+    const authorized = yield* api(
+      async (endpoints) =>
+        await endpoints.oauth2Authorize({
+          headers,
+          body: {},
+          query: {
+            response_type: "code",
+            client_id: client.client_id,
+            redirect_uri: callback,
+            scope: "notes",
+            state: "state",
+            code_challenge: challenge,
+            code_challenge_method: "S256",
+            resource,
+          },
+          asResponse: true,
+        })
+    );
 
     const code = new URL(
       authorized.headers.get("location") ?? ""
     ).searchParams.get("code");
 
-    const { access_token } = await instance.api.oauth2Token({
-      body: {
-        grant_type: "authorization_code",
-        code: code ?? "",
-        redirect_uri: callback,
-        client_id: client.client_id,
-        code_verifier: verifier,
-        resource,
-      },
-    });
+    const { access_token } = yield* api(
+      async (endpoints) =>
+        await endpoints.oauth2Token({
+          body: {
+            grant_type: "authorization_code",
+            code: code ?? "",
+            redirect_uri: callback,
+            client_id: client.client_id,
+            code_verifier: verifier,
+            resource,
+          },
+        })
+    );
 
     return access_token;
   });

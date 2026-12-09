@@ -158,9 +158,7 @@ export const dynamicApp = memoryServed(
   })
 );
 
-export const pluggedInstance = plugged();
-
-export const pluggedApp = memoryServed("Plugged", pluggedInstance);
+export const pluggedApp = memoryServed("Plugged", plugged());
 
 const onSql = <E>(
   name: string,
