@@ -96,7 +96,7 @@ describe("a delivery attempt", () => {
         const answers = yield* Effect.forEach(
           [
             Testing.layer(async () => Response.json({ challenge: "abc" })),
-            endless(`{"challenge":"abc"`),
+            endless(`{"challenge":"abc"}`),
             Testing.layer(async () => new Response(multibyte)),
           ],
           (server) =>
