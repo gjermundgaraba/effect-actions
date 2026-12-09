@@ -1114,6 +1114,14 @@ export const reaching = <
 
   const reach = memoized(reaches);
 
+  const actionsAllowed = memoized(
+    Effect.succeed<ErasedAuthorize<Action.Any>>(Action.allowAll)
+  );
+
+  const eventsAllowed = memoized(
+    Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll)
+  );
+
   return new Implementation([
     ...binding.actions.map((action) =>
       actionEntry(
@@ -1121,14 +1129,14 @@ export const reaching = <
         projected(reach, (reached) =>
           Effect.sync((): Handling => [handlerOf(action, reached)])
         ),
-        memoized(Effect.succeed<ErasedAuthorize<Action.Any>>(Action.allowAll))
+        actionsAllowed
       )
     ),
     ...binding.events.map((event) =>
       eventEntry(
         event,
         projected(reach, (reached) => Effect.sync(() => runOf(event, reached))),
-        memoized(Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll))
+        eventsAllowed
       )
     ),
   ]);

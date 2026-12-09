@@ -686,7 +686,7 @@ export function implement(
     options?.authorize
   );
 
-  const pairWithActions = (built: Built): readonly Handling[] => {
+  const handlesOf = (built: Built): ReadonlyArray<WrittenHandler<unknown>> => {
     const handlersByName: ErasedHandlers<unknown> = Predicate.isFunction(built)
       ? Object.fromEntries(
           Array.isArray(actions) ? [] : listed.map(({ name }) => [name, built])
@@ -700,20 +700,21 @@ export function implement(
       "remove it, or list its action"
     );
 
-    const bound = listed.flatMap((action) => {
-      const handle = Object.hasOwn(handlersByName, action.name)
-        ? handlersByName[action.name]
+    const missing: string[] = [];
+
+    const handles = listed.flatMap(({ name }) => {
+      const handle = Object.hasOwn(handlersByName, name)
+        ? handlersByName[name]
         : undefined;
 
-      return Predicate.isFunction(handle) ? [handle] : [];
-    });
+      if (Predicate.isFunction(handle)) {
+        return [handle];
+      }
 
-    const missing = names.filter(
-      (name) =>
-        !Predicate.isFunction(
-          Object.hasOwn(handlersByName, name) ? handlersByName[name] : undefined
-        )
-    );
+      missing.push(name);
+
+      return [];
+    });
 
     if (missing.length > 0) {
       throw new Error(
@@ -721,30 +722,35 @@ export function implement(
       );
     }
 
-    return bound.map((handle): Handling => [handle]);
+    return handles;
   };
 
-  const paired = Effect.isEffect(handlers)
-    ? Effect.map(handlers, pairWithActions)
-    : Effect.succeed(pairWithActions(handlers));
+  const written = Effect.isEffect(handlers)
+    ? Effect.map(handlers, handlesOf)
+    : Effect.succeed(handlesOf(handlers));
 
-  const recorded = listed.some((action) => action.idempotencyKey !== undefined)
-    ? Effect.zipWith(paired, Effect.service(Idempotency), (written, store) =>
-        written.map(([handle], index): Handling => [
-          handle,
-          keepingAnswers(Arr.getUnsafe(listed, index), store),
-        ])
-      )
-    : paired;
+  const idempotency: Effect.Effect<
+    Idempotency["Service"] | undefined,
+    never,
+    Idempotency
+  > = listed.some((action) => action.idempotencyKey !== undefined)
+    ? Effect.service(Idempotency)
+    : Effect.undefined;
 
-  const shared = memoized(recorded);
+  const shared = memoized(Effect.zip(written, idempotency));
 
   return new Implementation(
     listed.map((action, index) =>
       actionEntry(
         action,
-        projected(shared, (handled) =>
-          Effect.sync(() => Arr.getUnsafe(handled, index))
+        projected(shared, ([handles, store]) =>
+          Effect.sync((): Handling => {
+            const handle = Arr.getUnsafe(handles, index);
+
+            return store === undefined
+              ? [handle]
+              : [handle, keepingAnswers(action, store)];
+          })
         ),
         authorizer
       )

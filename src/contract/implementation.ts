@@ -3,15 +3,12 @@ import type { Context } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone } from "./caller.js";
-import type { Keyed } from "./caller.js";
-import { dispatch } from "./dispatch.js";
-import type { Dispatched, Handling } from "./dispatch.js";
+import type { Handling } from "./dispatch.js";
 import { Unauthenticated } from "./errors.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
-import { guarded } from "./feed.js";
-import type { Feed, Run } from "./feed.js";
-import { memoized } from "./memo.js";
+import type { Run } from "./feed.js";
+import { projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
 
 export type ErasedValue = Action.Any["input"]["Type"];
@@ -32,65 +29,56 @@ export type ErasedAuthorize<C = Contract> = (
 
 export type Admit = Effect.Effect<void, unknown, unknown>;
 
-type Serve<S> = Memoized<(keyed: Keyed | undefined) => S, unknown, unknown>;
+export interface Admitted<B> {
+  readonly built: B;
+  readonly admit: Admit;
+}
+
+type Prepared<B> = Memoized<Admitted<B>, unknown, unknown>;
 
 export interface ActionEntry {
   readonly _tag: "Action";
   readonly contract: Action.Any;
-  readonly serve: Serve<Dispatched>;
+  readonly prepared: Prepared<Handling>;
 }
 
 export interface EventEntry {
   readonly _tag: "Event";
   readonly contract: Event.Any;
-  readonly serve: Serve<Feed>;
+  readonly prepared: Prepared<Run>;
 }
 
 export type Entry = ActionEntry | EventEntry;
 
 type Authorizer<C> = Memoized<ErasedAuthorize<C>, unknown, unknown>;
 
-const serveOf = <C extends Contract, B, S>(
+const preparedOf = <C extends Contract, B>(
   contract: C,
   built: Memoized<B, unknown, unknown>,
-  authorizer: Authorizer<C>,
-  serve: (value: B, admit: Admit) => (keyed: Keyed | undefined) => S
-): Serve<S> => {
+  authorizer: Authorizer<C>
+): Prepared<B> => {
   const { caller } = contract;
 
   if (caller === Anyone) {
-    const served = memoized(
-      Effect.map(Effect.service(built.key), (value) =>
-        serve(value, Effect.void)
-      )
+    return projected(built, (value) =>
+      Effect.succeed<Admitted<B>>({ built: value, admit: Effect.void })
     );
-
-    return {
-      key: served.key,
-      layer: Layer.provide(served.layer, built.layer),
-    };
   }
 
-  const served = memoized(
-    Effect.gen(function* () {
-      const before = yield* authorizer.key;
-
-      const admit = Effect.flatMap(Effect.serviceOption(caller), (identity) =>
+  const prepared = projected(built, (value) =>
+    Effect.map(Effect.service(authorizer.key), (before) => ({
+      built: value,
+      admit: Effect.flatMap(Effect.serviceOption(caller), (identity) =>
         Option.isSome(identity)
           ? Effect.suspend(() => before(contract))
           : Effect.fail(new Unauthenticated())
-      );
-
-      return serve(yield* built.key, admit);
-    })
+      ),
+    }))
   );
 
   return {
-    key: served.key,
-    layer: Layer.provide(
-      served.layer,
-      Layer.merge(built.layer, authorizer.layer)
-    ),
+    key: prepared.key,
+    layer: Layer.provide(prepared.layer, authorizer.layer),
   };
 };
 
@@ -101,12 +89,7 @@ export const actionEntry = (
 ): ActionEntry => ({
   _tag: "Action",
   contract: action,
-  serve: serveOf(
-    action,
-    handling,
-    authorizer,
-    (handled, admit) => (keyed) => dispatch(action, handled, admit, keyed)
-  ),
+  prepared: preparedOf(action, handling, authorizer),
 });
 
 export const eventEntry = (
@@ -116,11 +99,7 @@ export const eventEntry = (
 ): EventEntry => ({
   _tag: "Event",
   contract: event,
-  serve: serveOf(event, run, authorizer, (ran, admit) => {
-    const feed = guarded(event, ran, admit);
-
-    return () => feed;
-  }),
+  prepared: preparedOf(event, run, authorizer),
 });
 
 /**
@@ -178,9 +157,10 @@ export class Implementation<
 /**
  * Any implementation, with its contracts and channels erased: the constraint of a helper generic
  * over implementations, `<App extends Action.AnyImplementation>`, whatever surface it passes them
- * to that takes actions; `AnyImplementation<C>` is one of the contracts `C`,
- * `AnyImplementation<Contract>` any at all. Each parameter is covariant, so `unknown` admits every implementation, while a value of this type owes
- * `unknown`, which no surface can be given.
+ * to; `AnyImplementation<C>` is one of the contracts `C`, `AnyImplementation<Action.Any>` one of
+ * actions alone, as `ActionToolkit.make` and `ActionCli.command` take. Each parameter is
+ * covariant, so `unknown` admits every implementation, while a value of this type owes `unknown`,
+ * which no surface can be given.
  */
 export type AnyImplementation<C extends Contract = Action.Any> = Implementation<
   C,

@@ -3,8 +3,10 @@ import { Array as Arr, Effect, Layer, Option } from "effect";
 import type * as Action from "./Action.js";
 import { Anyone, assertAuthentication } from "./caller.js";
 import type { Keyed, Proving } from "./caller.js";
+import { dispatch } from "./dispatch.js";
 import type { Bound } from "./dispatch.js";
 import type * as Event from "./Event.js";
+import { guarded } from "./feed.js";
 import type { Feed } from "./feed.js";
 import { Implementation } from "./implementation.js";
 import type {
@@ -166,13 +168,12 @@ export const servingOf = <D extends Proving>(
     assertHeld(notHeld.byBinding, options.actions, bound);
   }
 
-  const entries = entriesOf(served);
-  const held = new Set(entries.map(({ contract }) => contract));
-
-  const picked = pick(
-    entries,
-    options.actions ?? bound.filter((contract) => held.has(contract))
-  );
+  const picked =
+    options.actions === undefined
+      ? pickedOf(
+          entriesOf(served).filter(({ contract }) => bound.includes(contract))
+        )
+      : pick(entriesOf(served), options.actions);
 
   const { actions, events } = picked;
 
@@ -203,16 +204,27 @@ export const servedOf = (
   unknown
 > =>
   Effect.gen(function* () {
-    const bound: Array<Bound[number]> = [];
-    const feeds: Feed[] = [];
+    const actions = entries.flatMap((entry) =>
+      entry._tag === "Action" ? [entry] : []
+    );
 
-    for (const entry of entries) {
-      if (entry._tag === "Action") {
-        bound.push([entry.contract, (yield* entry.serve.key)(keyed)]);
-      } else {
-        feeds.push((yield* entry.serve.key)(keyed));
-      }
-    }
+    const events = entries.flatMap((entry) =>
+      entry._tag === "Event" ? [entry] : []
+    );
+
+    const bound = yield* Effect.forEach(actions, ({ contract, prepared }) =>
+      Effect.map(
+        prepared.key,
+        ({ built, admit }) =>
+          [contract, dispatch(contract, built, admit, keyed)] as const
+      )
+    );
+
+    const feeds = yield* Effect.forEach(events, ({ contract, prepared }) =>
+      Effect.map(prepared.key, ({ built, admit }) =>
+        guarded(contract, built, admit)
+      )
+    );
 
     return { bound, feeds };
   });
@@ -220,7 +232,7 @@ export const servedOf = (
 export const builderOf = (
   entries: readonly Entry[]
 ): Layer.Layer<never, unknown, unknown> =>
-  Layer.mergeAll(Layer.empty, ...entries.map(({ serve }) => serve.layer));
+  Layer.mergeAll(Layer.empty, ...entries.map(({ prepared }) => prepared.layer));
 
 export const provideServed =
   (entries: readonly Entry[]) =>

@@ -328,7 +328,11 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
     target: Target
   ) =>
     Effect.gen(function* () {
-      const { feeds } = yield* servedOf(serving.entries, authentication);
+      const { feeds } = yield* servedOf(
+        serving.entries.filter(({ _tag }) => _tag === "Event"),
+        authentication
+      );
+
       const built = yield* Effect.context<unknown>();
 
       const send = target.context.sendNotification;

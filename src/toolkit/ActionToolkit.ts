@@ -313,9 +313,9 @@ export function make(
     );
 
   const toolkit = Toolkit.make(
-    ...served.entries.flatMap(({ _tag, contract, serve }) =>
+    ...served.entries.flatMap(({ _tag, contract, prepared }) =>
       _tag === "Action"
-        ? [annotateFromContract(toolOf(contract, serve.key.key), contract)]
+        ? [annotateFromContract(toolOf(contract, prepared.key.key), contract)]
         : []
     )
   );

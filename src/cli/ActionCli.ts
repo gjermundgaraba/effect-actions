@@ -11,7 +11,7 @@ import {
   eventErrors,
 } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
-import { Dispatched } from "../contract/dispatch.js";
+import { dispatch, Dispatched } from "../contract/dispatch.js";
 import type * as Event from "../contract/Event.js";
 import type {
   ActionEntry,
@@ -179,16 +179,16 @@ type Local<App, A extends Action.Any> = Effect.Effect<
 >;
 
 const runWithBuildOfItsOwn = (
-  { serve }: ActionEntry,
+  { contract, prepared }: ActionEntry,
   input: ErasedValue,
   onProgress: CallOptions<unknown>["onProgress"]
 ): Stream.Stream<ErasedValue, unknown, unknown> => {
   const sink = progressSink(onProgress);
 
   const answers = Effect.map(
-    serve.key,
-    (served): Stream.Stream<ErasedValue, unknown, unknown> => {
-      const dispatched = served(undefined);
+    prepared.key,
+    ({ built, admit }): Stream.Stream<ErasedValue, unknown, unknown> => {
+      const dispatched = dispatch(contract, built, admit, undefined);
 
       return Dispatched.$is("Elements")(dispatched)
         ? dispatched.run(input, sink)
@@ -197,7 +197,7 @@ const runWithBuildOfItsOwn = (
   );
 
   return Stream.unwrap(answers).pipe(
-    Stream.provide(serve.layer, { local: true })
+    Stream.provide(prepared.layer, { local: true })
   );
 };
 

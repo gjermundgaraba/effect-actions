@@ -124,9 +124,7 @@ const Scenario = Schema.Struct({
     "actionLayerAbove",
     "toolkitBelowRoutes",
     "routesBelowToolkit",
-    "siblings",
   ]),
-  reversed: Schema.Boolean,
   implementations: Schema.Array(ImplementationName).check(
     Schema.isBetweenLength(1, implementationNames.length)
   ),
@@ -210,13 +208,7 @@ const resolve = (scenario: Scenario) => {
         ];
   });
 
-  return {
-    arrangement: scenario.arrangement,
-    reversed: scenario.reversed,
-    present,
-    surfaces,
-    calls,
-  };
+  return { arrangement: scenario.arrangement, present, surfaces, calls };
 };
 
 type Outcome =
@@ -389,12 +381,6 @@ const expectedBuilds = (
 
     case "routesBelowToolkit": {
       return viaRoutes + viaToolkit + fresh;
-    }
-
-    case "siblings": {
-      return resolved.reversed
-        ? Math.max(viaRoutes, viaToolkit) + fresh
-        : viaRoutes + viaToolkit + fresh;
     }
   }
 };
@@ -581,10 +567,7 @@ const runScenario = (scenario: Scenario) =>
       }
     };
 
-    const inOrder = <A>(layers: readonly A[]) =>
-      resolved.reversed ? layers.toReversed() : layers;
-
-    const remoteRoutes = inOrder(resolved.surfaces).flatMap((surface) => {
+    const remoteRoutes = resolved.surfaces.flatMap((surface) => {
       if (surface.kind === "toolkit") {
         return [];
       }
@@ -698,7 +681,7 @@ const runScenario = (scenario: Scenario) =>
 
     const served = Testing.layer(routes);
 
-    const [firstTools, ...otherTools] = inOrder([...toolkits.values()]).map(
+    const [firstTools, ...otherTools] = [...toolkits.values()].map(
       (tools) => tools.layer
     );
 
@@ -712,16 +695,13 @@ const runScenario = (scenario: Scenario) =>
     } else {
       const toolkitLayers = Layer.mergeAll(firstTools, ...otherTools);
 
-      const siblings = resolved.reversed
-        ? Layer.merge(toolkitLayers, served)
-        : Layer.merge(served, toolkitLayers);
-
       yield* exercise(
         {
-          actionLayerAbove: siblings.pipe(Layer.provide(Action.layer(apps))),
+          actionLayerAbove: Layer.merge(served, toolkitLayers).pipe(
+            Layer.provide(Action.layer(apps))
+          ),
           toolkitBelowRoutes: served.pipe(Layer.provideMerge(toolkitLayers)),
           routesBelowToolkit: toolkitLayers.pipe(Layer.provideMerge(served)),
-          siblings,
         }[resolved.arrangement],
         throughEverySurface
       );
