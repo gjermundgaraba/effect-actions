@@ -1,14 +1,4 @@
-import type { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
-import {
-  Context,
-  Data,
-  Deferred,
-  Effect,
-  Fiber,
-  Option,
-  Predicate,
-  Schema,
-} from "effect";
+import { Context, Data, Deferred, Effect, Fiber, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 import {
@@ -22,12 +12,16 @@ import {
 import type {
   CompiledQuery,
   DatabaseConnection,
+  DatabaseIntrospector,
   Dialect,
+  DialectAdapter,
   Driver,
+  Kysely,
+  QueryCompiler,
   QueryResult,
 } from "kysely";
 
-import { callerOf, setCaller, withCaller } from "./caller.js";
+import { callerOf, setCaller } from "./caller.js";
 
 const Count = Schema.Union([Schema.Finite, Schema.BigInt]);
 
@@ -59,8 +53,6 @@ const resultOf = (raw: typeof Raw.Type): QueryResult<unknown> => {
 
   return { rows: [...raw] };
 };
-
-const clients = new WeakMap<object, SqlClient.SqlClient>();
 
 class RolledBack extends Data.TaggedError("RolledBack") {}
 
@@ -187,13 +179,50 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
   };
 };
 
+export class SqlDialect implements Dialect {
+  readonly sql: SqlClient.SqlClient;
+  readonly #build: Context.Context<SqlClient.SqlClient>;
+  readonly #adapter: DialectAdapter;
+  readonly #compiler: QueryCompiler;
+  readonly #Introspector: new (db: Kysely<unknown>) => DatabaseIntrospector;
+
+  constructor(
+    build: Context.Context<SqlClient.SqlClient>,
+    adapter: DialectAdapter,
+    compiler: QueryCompiler,
+    Introspector: new (db: Kysely<unknown>) => DatabaseIntrospector
+  ) {
+    this.sql = Context.get(build, SqlClient.SqlClient);
+    this.#build = build;
+    this.#adapter = adapter;
+    this.#compiler = compiler;
+    this.#Introspector = Introspector;
+  }
+
+  createAdapter() {
+    return this.#adapter;
+  }
+
+  createDriver() {
+    return driver(this.#build);
+  }
+
+  createQueryCompiler() {
+    return this.#compiler;
+  }
+
+  createIntrospector(db: Kysely<unknown>) {
+    return new this.#Introspector(db);
+  }
+}
+
 /**
  * A Better Auth adapter on the application's own `SqlClient`, SQLite or Postgres, the one
  * `Stored` and the application's tables use: `betterAuth({ database: yield* BetterAuth.database, … })`.
- * A call through `Service`'s `api` or `routes` runs its queries on the caller's context, so inside
- * `sql.withTransaction` they join that transaction and roll back with it, and a `callback` Better
- * Auth runs inside its own transaction, such as `databaseHooks.user.create.before`, joins that one.
- * A call through `api` inside the caller's transaction runs in a savepoint of it, and the hooks
+ * Every call the package makes runs its queries on the caller's context, so inside `sql.withTransaction` they
+ * join that transaction and roll back with it, and a `callback` Better Auth runs inside its own
+ * transaction, such as `databaseHooks.user.create.before`, joins that one. Such a call inside the
+ * caller's transaction runs in a savepoint of it, and the hooks
  * Better Auth runs once its writes commit, such as `databaseHooks.*.after` and the verification
  * email at sign-up, run once the caller's transaction commits, and never when it rolls back.
  *
@@ -236,63 +265,7 @@ export const database = Effect.gen(function* () {
 
   const [type, adapter, compiler, Introspector] = found;
 
-  const dialect: Dialect = {
-    createAdapter: () => adapter,
-    createDriver: () => driver(build),
-    createQueryCompiler: () => compiler,
-    createIntrospector: (db) => new Introspector(db),
-  };
+  const dialect = new SqlDialect(build, adapter, compiler, Introspector);
 
-  const config = { dialect, type, transaction: true } as const;
-
-  clients.set(dialect, sql);
-
-  return config;
+  return { dialect, type, transaction: true } as const;
 });
-
-type PendingHooks = Parameters<
-  Awaited<ReturnType<typeof getCurrentDBAdapterAsyncLocalStorage>>["run"]
->[0]["pendingHooks"];
-
-export const joining = <A, E, R>(
-  config: unknown,
-  call: (pendingHooks: PendingHooks | undefined) => Effect.Effect<A, E, R>
-): Effect.Effect<A, E | SqlError.SqlError, R> => {
-  const sql =
-    Predicate.hasProperty(config, "dialect") &&
-    Predicate.isObject(config.dialect)
-      ? clients.get(config.dialect)
-      : undefined;
-
-  if (sql === undefined) {
-    return call(undefined);
-  }
-
-  return Effect.flatMap(
-    Effect.serviceOption(sql.transactionService),
-    Option.match({
-      onNone: () => call(undefined),
-      onSome: () =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            const pendingHooks: PendingHooks = [];
-            const result = yield* call(pendingHooks);
-
-            for (const hook of pendingHooks) {
-              yield* sql.afterCommit(
-                Effect.contextWith((committed: Context.Context<never>) =>
-                  Effect.promise(async () => {
-                    await withCaller(committed, async () => {
-                      await (Predicate.isFunction(hook) ? hook() : hook.run());
-                    });
-                  })
-                )
-              );
-            }
-
-            return result;
-          })
-        ),
-    })
-  );
-};

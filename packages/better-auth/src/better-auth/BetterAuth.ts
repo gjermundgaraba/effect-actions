@@ -18,10 +18,10 @@ import {
   Predicate,
 } from "effect";
 import type { Scope } from "effect";
-import type { HttpServerError } from "effect/http";
 import {
   Cookies,
   HttpEffect,
+  HttpServerError,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
@@ -29,7 +29,7 @@ import {
 import type { HttpApiSecurity } from "effect/http-api";
 
 import { callerOf, withCaller } from "./caller.js";
-import { joining } from "./database.js";
+import { SqlDialect } from "./database.js";
 
 export { database } from "./database.js";
 
@@ -102,16 +102,82 @@ const reasonOf = (cause: unknown): Reason => {
   return { _tag: "Unavailable", cause };
 };
 
-const called = <A, E>(call: () => Promise<A>, failure: (cause: unknown) => E) =>
+const failed = (cause: unknown) =>
+  new BetterAuthError({ reason: reasonOf(cause) });
+
+const entered = <A>(call: (signal: AbortSignal) => Promise<A>) =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.tryPromise({
-      try: async () => await withCaller(context, call),
-      catch: failure,
+      try: async (signal) =>
+        await withCaller(context, async () => await call(signal)),
+      catch: failed,
     })
   );
 
-const attempt = <A>(call: () => Promise<A>) =>
-  called(call, (cause) => new BetterAuthError({ reason: reasonOf(cause) }));
+type PendingHooks = Parameters<
+  Awaited<ReturnType<typeof getCurrentDBAdapterAsyncLocalStorage>>["run"]
+>[0]["pendingHooks"];
+
+const called = <A>(
+  instance: Instance,
+  call: (signal: AbortSignal) => Promise<A>
+): Effect.Effect<A, BetterAuthError> => {
+  const { database } = instance.options;
+
+  const sql =
+    Predicate.hasProperty(database, "dialect") &&
+    database.dialect instanceof SqlDialect
+      ? database.dialect.sql
+      : undefined;
+
+  if (sql === undefined) {
+    return entered(call);
+  }
+
+  return Effect.flatMap(
+    Effect.serviceOption(sql.transactionService),
+    Option.match({
+      onNone: () => entered(call),
+      onSome: () =>
+        sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const pendingHooks: PendingHooks = [];
+
+              const result = yield* entered(async (signal) => {
+                const [{ adapter }, storage] = await Promise.all([
+                  instance.$context,
+                  getCurrentDBAdapterAsyncLocalStorage(),
+                ]);
+
+                return await storage.run(
+                  {
+                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                    adapter: adapter as DBTransactionAdapter,
+                    pendingHooks,
+                    isTransactionActive: true,
+                  },
+                  async () => await call(signal)
+                );
+              });
+
+              for (const hook of pendingHooks) {
+                yield* sql.afterCommit(
+                  Effect.orDie(
+                    entered(async () => {
+                      await (Predicate.isFunction(hook) ? hook() : hook.run());
+                    })
+                  )
+                );
+              }
+
+              return result;
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", failed)),
+    })
+  );
+};
 
 type Called<F> = F extends (...args: infer P) => Promise<infer R>
   ? {
@@ -171,55 +237,30 @@ export interface Auth<A extends Instance> {
 type Endpoint = (context?: unknown) => Promise<unknown>;
 
 const make = <A extends Instance>(instance: A) =>
-  Effect.map(
-    attempt(
-      async () =>
-        [
-          await instance.$context,
-          await getCurrentDBAdapterAsyncLocalStorage(),
-        ] as const
-    ),
-    ([{ adapter, authCookies }, storage]): Auth<A> => ({
+  Effect.gen(function* () {
+    const { authCookies } = yield* Effect.tryPromise({
+      try: async () => await instance.$context,
+      catch: failed,
+    });
+
+    return {
       instance,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       api: Object.fromEntries(
         Object.entries(instance.api).map(([name, endpoint]) => [
           name,
-          (context?: unknown) => {
+          (context?: unknown) =>
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            const call = async () => await (endpoint as Endpoint)(context);
-
-            return joining(instance.options.database, (pendingHooks) =>
-              attempt(async () =>
-                pendingHooks === undefined
-                  ? await call()
-                  : await storage.run(
-                      {
-                        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                        adapter: adapter as DBTransactionAdapter,
-                        pendingHooks,
-                        isTransactionActive: true,
-                      },
-                      call
-                    )
-              )
-            ).pipe(
-              Effect.catchTag(
-                "SqlError",
-                (cause) =>
-                  new BetterAuthError({
-                    reason: { _tag: "Unavailable", cause },
-                  })
-              )
-            );
-          },
+            called(instance, async () => await (endpoint as Endpoint)(context)),
         ])
       ) as Api<A>,
       cookie: authCookies.sessionToken.name,
-    })
-  );
+    } satisfies Auth<A>;
+  });
 
-const planned = Effect.fnUntraced(function* (options: BetterAuthOptions) {
+const planned = Effect.fnUntraced(function* (instance: Instance) {
+  const { options } = instance;
+
   if (
     options.database === undefined ||
     Predicate.isFunction(options.database)
@@ -231,7 +272,8 @@ const planned = Effect.fnUntraced(function* (options: BetterAuthOptions) {
     );
   }
 
-  const migrations = yield* attempt(
+  const migrations = yield* called(
+    instance,
     async () => await getMigrations(options, { throwOnUnsafe: false })
   );
 
@@ -244,21 +286,21 @@ const planned = Effect.fnUntraced(function* (options: BetterAuthOptions) {
   return migrations;
 });
 
-const migrate = (options: BetterAuthOptions) =>
-  Effect.flatMap(planned(options), (migrations) =>
-    attempt(async () => {
+const migrate = (instance: Instance) =>
+  Effect.flatMap(planned(instance), (migrations) =>
+    called(instance, async () => {
       await migrations.runMigrations();
     })
   );
 
-const pending = (options: BetterAuthOptions) =>
-  Effect.flatMap(planned(options), (migrations) =>
+const pending = (instance: Instance) =>
+  Effect.flatMap(planned(instance), (migrations) =>
     migrations.toBeCreated.length +
       migrations.toBeAdded.length +
       migrations.toBeAddedIndexes.length ===
     0
       ? Effect.succeed("")
-      : attempt(async () => await migrations.compileMigrations())
+      : called(instance, async () => await migrations.compileMigrations())
   );
 
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
@@ -336,8 +378,8 @@ export const Service =
 
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
-      migrate: Tag.use(({ instance: auth }) => migrate(auth.options)),
-      pending: Tag.use(({ instance: auth }) => pending(auth.options)),
+      migrate: Tag.use(({ instance: auth }) => migrate(auth)),
+      pending: Tag.use(({ instance: auth }) => pending(auth)),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
@@ -348,15 +390,23 @@ export const Service =
               ""
             );
 
-            const handle = Effect.contextWith(
-              (context: Context.Context<never>) =>
-                HttpEffect.fromWebHandler(
-                  async (request) =>
-                    await withCaller(
-                      context,
-                      async () => await auth.handler(request)
-                    )
+            const handle = HttpServerRequest.HttpServerRequest.pipe(
+              Effect.flatMap((request) =>
+                Effect.mapError(
+                  HttpServerRequest.toWeb(request),
+                  (reason) => new HttpServerError.HttpServerError({ reason })
                 )
+              ),
+              Effect.flatMap((request) =>
+                Effect.orDie(
+                  called(
+                    auth,
+                    async (signal) =>
+                      await auth.handler(new Request(request, { signal }))
+                  )
+                )
+              ),
+              Effect.map((response) => HttpServerResponse.fromWeb(response))
             );
 
             return HttpRouter.use((router) =>
@@ -646,15 +696,18 @@ export const layer = <
           );
 
           const found = yield* called(
+            instance,
             async () =>
               await lookup(
                 instance,
                 withChosenAlone(descriptor.security, presented, web)
-              ),
-            (cause) =>
-              isAPIError(cause) && cause.statusCode < 500
+              )
+          ).pipe(
+            Effect.mapError(({ reason }) =>
+              reason._tag === "Refused"
                 ? new Action.Unauthenticated()
                 : new Action.Unavailable()
+            )
           );
 
           yield* forward(found.headers);
