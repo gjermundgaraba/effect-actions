@@ -16,6 +16,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Record,
 } from "effect";
 import type { Scope } from "effect";
 import {
@@ -294,13 +295,8 @@ export type ServiceClass<
     BetterAuthError | SchemaDrift,
     Self
   >;
-  /**
-   * Native routes serving Better Auth's own endpoints, everything under its `basePath`
-   * (`/api/auth` when left out), or only the `paths` under it given.
-   */
-  readonly routes: (options?: {
-    readonly paths?: ReadonlyArray<`/${string}`> | undefined;
-  }) => Layer.Layer<
+  /** Native routes serving Better Auth's own endpoints, everything under its `basePath`, `/api/auth` when left out. */
+  readonly routes: Layer.Layer<
     never,
     never,
     | HttpRouter.HttpRouter
@@ -312,9 +308,9 @@ export type ServiceClass<
 /**
  * Declares a Better Auth instance as a service: `class Auth extends BetterAuth.Service<Auth>()("app/Auth", betterAuth({ … })) {}`,
  * or an Effect building the instance, such as from configuration. Any setup plugs in unchanged:
- * it takes the instance, never its options. `Auth.layer` builds it; `Auth.routes()` serves Better
+ * it takes the instance, never its options. `Auth.layer` builds it; `Auth.routes` serves Better
  * Auth's own endpoints, such as sign-in; `layer` protects actions with it.
- * Guide: `docs/BetterAuth.md` in this package; in an application: `examples/better-auth-notes/src/auth/`.
+ * Guide: `docs/BetterAuth.md` in this package; in an application: `examples/better-auth-notes/src/platform/better-auth.ts`.
  */
 export const Service =
   <Self>() =>
@@ -332,44 +328,35 @@ export const Service =
       layer: Layer.effect(Tag, built),
       migrate: Tag.use(migrate),
       pending: Tag.use(pending),
-      routes: (options?: {
-        readonly paths?: ReadonlyArray<`/${string}`> | undefined;
-      }) =>
-        Layer.unwrap(
-          Tag.useSync(({ instance: auth, context }) => {
-            const base = (auth.options.basePath ?? "/api/auth").replace(
-              /^\/+/u,
-              ""
-            );
+      routes: Layer.unwrap(
+        Tag.useSync(({ instance: auth, context }) => {
+          const base = (auth.options.basePath ?? "/api/auth").replace(
+            /^\/+/u,
+            ""
+          );
 
-            const handle = HttpServerRequest.HttpServerRequest.pipe(
-              Effect.flatMap((request) =>
-                Effect.mapError(
-                  HttpServerRequest.toWeb(request),
-                  (reason) => new HttpServerError.HttpServerError({ reason })
-                )
-              ),
-              Effect.flatMap((request) =>
-                Effect.orDie(
-                  called(
-                    context,
-                    async (signal) =>
-                      await auth.handler(new Request(request, { signal }))
-                  )
-                )
-              ),
-              Effect.map((response) => HttpServerResponse.fromWeb(response))
-            );
-
-            return HttpRouter.use((router) =>
-              Effect.forEach(
-                options?.paths ?? ["/*" as const],
-                (path) => router.add("*", `/${base}${path}`, handle),
-                { discard: true }
+          const handle = HttpServerRequest.HttpServerRequest.pipe(
+            Effect.flatMap((request) =>
+              Effect.mapError(
+                HttpServerRequest.toWeb(request),
+                (reason) => new HttpServerError.HttpServerError({ reason })
               )
-            );
-          })
-        ),
+            ),
+            Effect.flatMap((request) =>
+              Effect.orDie(
+                called(
+                  context,
+                  async (signal) =>
+                    await auth.handler(new Request(request, { signal }))
+                )
+              )
+            ),
+            Effect.map((response) => HttpServerResponse.fromWeb(response))
+          );
+
+          return HttpRouter.add("*", `/${base}/*`, handle);
+        })
+      ),
     });
   };
 
@@ -555,27 +542,26 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
-const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity) => {
+const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity, name: string) => {
   if (scheme._tag !== "ApiKey") {
     return "authorization";
   }
 
-  return scheme.in === "header" ? scheme.key : scheme.in;
+  if (scheme.in === "query") {
+    throw new Error(
+      `BetterAuth.layer reads a credential from a header or a cookie, never the query: declare the API key scheme "${name}" in a header (HttpApiSecurity.apiKey({ in: "header", key }))`
+    );
+  }
+
+  return scheme.in === "header" ? scheme.key.toLowerCase() : "cookie";
 };
 
-const withChosenAlone = (
-  chosen: HttpApiSecurity.HttpApiSecurity,
-  request: Request
-) => {
-  const carrier = carrierOf(chosen);
-  const value = request.headers.get(carrier);
-
-  return new Request(request.url, {
+const withChosenAlone = (carrier: string, request: Request) =>
+  new Request(request.url, {
     method: request.method,
-    headers: value === null ? {} : { [carrier]: value },
+    headers: [...request.headers].filter(([name]) => name === carrier),
     signal: request.signal,
   });
-};
 
 /**
  * The provider of `descriptor`, from Better Auth: each request's headers go to the `service`'s
@@ -590,6 +576,7 @@ const withChosenAlone = (
  * **Gotchas**
  *
  * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
+ * - A descriptor with an API key scheme in the query throws when `layer` is called: Better Auth reads no credential from the query.
  * - A cookie Better Auth renews never reaches an `ActionRpc` client, as `Authentication.Verify` says.
  */
 export const layer = <
@@ -621,6 +608,12 @@ export const layer = <
 ) => {
   const lookup = options?.lookup ?? defaultLookup;
 
+  const carriers = Record.map<
+    keyof S & string,
+    HttpApiSecurity.HttpApiSecurity,
+    string
+  >(descriptor.security, carrierOf);
+
   return Authentication.layer<
     Name,
     I,
@@ -645,11 +638,10 @@ export const layer = <
             Effect.mapError(() => new Action.Unauthenticated())
           );
 
-          const chosen: S[keyof S & string] = descriptor.security[scheme];
-
           const found = yield* called(
             context,
-            async () => await lookup(instance, withChosenAlone(chosen, web))
+            async () =>
+              await lookup(instance, withChosenAlone(carriers[scheme], web))
           ).pipe(
             Effect.mapError(({ reason }) =>
               reason._tag === "Refused"

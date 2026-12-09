@@ -6,7 +6,7 @@ import * as Stored from "@gjermundgaraba/effect-actions/Stored";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 
-import { Auth } from "./identity/auth.js";
+import { Auth } from "./platform/better-auth.js";
 import { layerNoteStore } from "./platform/notes.js";
 import { routes } from "./routes.js";
 

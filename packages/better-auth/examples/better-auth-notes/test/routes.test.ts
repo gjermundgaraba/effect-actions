@@ -9,7 +9,7 @@ import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../src/Api.js";
-import { Auth } from "../src/identity/auth.js";
+import { Auth } from "../src/platform/better-auth.js";
 import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 

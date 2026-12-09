@@ -3,12 +3,12 @@ import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import { Layer } from "effect";
 
 import { Http } from "./Api.js";
-import { Auth } from "./identity/auth.js";
 import { identity } from "./identity/handlers.js";
 import { McpLogin } from "./identity/Identity.js";
-import { authenticateMcp, authorizationServer } from "./identity/mcp.js";
-import { authenticate } from "./identity/verifier.js";
 import { notes } from "./notes/handlers.js";
+import { Auth } from "./platform/better-auth.js";
+import { authenticate } from "./platform/login.js";
+import { authenticateMcp, authorizationServer } from "./platform/mcp-login.js";
 
 const implementations = [notes, identity];
 
@@ -19,6 +19,6 @@ export const routes = Layer.mergeAll(
     version: "1.0.0",
     authentication: McpLogin,
   }),
-  Auth.routes(),
+  Auth.routes,
   authorizationServer
 ).pipe(Layer.provide([authenticate, authenticateMcp]));

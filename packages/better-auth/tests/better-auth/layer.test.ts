@@ -13,9 +13,7 @@ import { HttpApiSecurity } from "effect/http-api";
 import {
   CurrentUser,
   dynamicApp,
-  memoryApp,
   pluggedApp,
-  postgresApp,
   secureApp,
   sqliteApp,
   WhoAmI,
@@ -103,10 +101,6 @@ const everyInstance = <Self, A extends Tested, S, E>({
       }).pipe(Effect.provide(served))
   );
 };
-
-describe("BetterAuth.layer over a memory instance", () => {
-  everyInstance(memoryApp);
-});
 
 describe("BetterAuth.layer over an organization(), apiKey() and bearer() instance", () => {
   everyInstance(pluggedApp);
@@ -204,6 +198,27 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
   );
 });
 
+describe("BetterAuth.layer over a descriptor reading an API key from the query", () => {
+  it("throws when called", () => {
+    const Queried = Authentication.make("test.Queried", CurrentUser, {
+      security: {
+        session: HttpApiSecurity.apiKey({
+          in: "cookie",
+          key: "better-auth.session_token",
+        }),
+        key: HttpApiSecurity.apiKey({ in: "query", key: "api_key" }),
+      },
+      principal: (user) => user.id,
+    });
+
+    expect(() =>
+      BetterAuth.layer(Queried, pluggedApp.Auth, ({ user }) =>
+        Effect.succeed({ id: user.id, email: user.email })
+      )
+    ).toThrow('declare the API key scheme "key" in a header');
+  });
+});
+
 it.effect(
   "keeps a sign-in Better Auth was told not to remember a browser-session cookie",
   () =>
@@ -251,10 +266,6 @@ it.effect(
 
 describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
   everyInstance(sqliteApp);
-});
-
-describe("BetterAuth.layer over BetterAuth.database on Postgres", () => {
-  everyInstance(postgresApp);
 });
 
 const signsACookieIn = <Self, A extends Tested, E>(

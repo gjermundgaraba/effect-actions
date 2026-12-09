@@ -17,12 +17,13 @@ vp test packages/better-auth/examples/better-auth-notes
 src/
 ├── identity/
 │   ├── Identity.ts    the contract: the user, the descriptor clients declare, whoAmI
-│   ├── auth.ts        the Better Auth instance, as a service, and its hook
-│   ├── verifier.ts    the served descriptor and its provider
-│   ├── mcp.ts         the MCP endpoint's provider, from OAuth access tokens, and its discovery
 │   └── handlers.ts    whoAmI
 ├── notes/             the notes: contract, store, handlers
-├── platform/notes.ts  the notes' store on the SqlClient Better Auth shares
+├── platform/
+│   ├── better-auth.ts the Better Auth instance, as a service, and its hook
+│   ├── login.ts       the served descriptor's provider, from Better Auth
+│   ├── mcp-login.ts   the MCP endpoint's provider, from OAuth access tokens, and its discovery
+│   └── notes.ts       the notes' store on the SqlClient Better Auth shares
 ├── Api.ts             the HTTP binding of a descriptor
 ├── routes.ts          the actions over JSON and MCP, and Better Auth's routes
 └── server.ts          entrypoint

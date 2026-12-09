@@ -58,11 +58,11 @@ The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over 
 
 ## Serve the instance
 
-`BetterAuth.Service` declares the instance as a service, or an Effect building it. Its `layer` awaits Better Auth's `$context`, so a bad secret or an unreachable database fails at startup; its `routes()` serve Better Auth's own endpoints, such as sign-up and sign-in, under its `basePath`. Here the instance runs on `BetterAuth.database`, the application's own `SqlClient`, as "One database" says; any other Better Auth adapter plugs in the same way.
+`BetterAuth.Service` declares the instance as a service, or an Effect building it. Its `layer` awaits Better Auth's `$context`, so a bad secret or an unreachable database fails at startup; its `routes` serve Better Auth's own endpoints, such as sign-up and sign-in, under its `basePath`. Here the instance runs on `BetterAuth.database`, the application's own `SqlClient`, as "One database" says; any other Better Auth adapter plugs in the same way.
 
 Write Better Auth's hooks and callbacks, such as `databaseHooks`, email senders and plugin callbacks, as Effects: yield `BetterAuth.callback<R>()` in the Effect building the instance, and wrap each with the `run` it gives. A callback runs with the services the instance was built with, `R`, overlaid with the request's when Better Auth calls it during one; `BetterAuth.HookRefusal` answers the caller 403 with its code, as a `before` hook refusing a sign-up, which then saves no user.
 
-```ts example=better-auth-notes/src/identity/auth.ts
+```ts example=better-auth-notes/src/platform/better-auth.ts
 import { apiKey } from "@better-auth/api-key";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
@@ -125,12 +125,12 @@ export class Auth extends BetterAuth.Service<Auth>()(
 
 `BetterAuth.layer` is the descriptor's provider: it hands each request to `getSession`, forwards the cookies Better Auth renews to the response, and gives the session to your identity rule, typed from the instance with every plugin's fields.
 
-```ts example=better-auth-notes/src/identity/verifier.ts
+```ts example=better-auth-notes/src/platform/login.ts
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { Effect } from "effect";
 
-import { Auth } from "./auth.js";
-import { Login } from "./Identity.js";
+import { Login } from "../identity/Identity.js";
+import { Auth } from "./better-auth.js";
 
 export const authenticate = BetterAuth.layer(Login, Auth, ({ user }) =>
   Effect.succeed({ id: user.id, email: user.email })
@@ -152,7 +152,7 @@ import * as Stored from "@gjermundgaraba/effect-actions/Stored";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 
-import { Auth } from "./identity/auth.js";
+import { Auth } from "./platform/better-auth.js";
 import { layerNoteStore } from "./platform/notes.js";
 import { routes } from "./routes.js";
 
@@ -187,15 +187,15 @@ A browser signs in with Better Auth's own client, `createAuthClient` from `bette
 
 An MCP client signs its user in through OAuth: the instance issues access tokens with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does, and the MCP endpoint takes a Bearer token alone, `McpLogin`. Its provider's `lookup` is `BetterAuth.accessToken({ resource })`, which verifies the token was issued for the endpoint, so `identity` takes the token's claims; `protectedResource` publishes the same `resource` and the instance's issuer for the client's discovery, and `authorizationServer` serves the issuer's metadata at the root, outside `basePath`, where a client looks for it.
 
-```ts example=better-auth-notes/src/identity/mcp.ts
+```ts example=better-auth-notes/src/platform/mcp-login.ts
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import { Effect, Layer, Schema } from "effect";
 import { HttpEffect, HttpRouter } from "effect/http";
 
-import { Auth, issuer, mcpResource } from "./auth.js";
-import { McpLogin } from "./Identity.js";
+import { McpLogin } from "../identity/Identity.js";
+import { Auth, issuer, mcpResource } from "./better-auth.js";
 
 const Claims = Schema.Struct({ sub: Schema.String, email: Schema.String });
 
@@ -246,7 +246,7 @@ import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../src/Api.js";
-import { Auth } from "../src/identity/auth.js";
+import { Auth } from "../src/platform/better-auth.js";
 import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 

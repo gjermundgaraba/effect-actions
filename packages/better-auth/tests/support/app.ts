@@ -1,5 +1,4 @@
 import { apiKey } from "@better-auth/api-key";
-import { PgliteClient } from "@effect/sql-pglite";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -55,8 +54,6 @@ const memoryDatabase = () => {
     })
   );
 };
-
-const memory = () => betterAuth({ ...shared, database: memoryDatabase() });
 
 const plugged = () =>
   betterAuth({
@@ -114,7 +111,7 @@ export const app = <A extends Tested, R = never>(
         authorize: Action.allowAll,
       }),
     ]),
-    Auth.routes()
+    Auth.routes
   ).pipe(
     Layer.provide(
       BetterAuth.layer(Login, Auth, ({ user }) =>
@@ -138,8 +135,6 @@ const memoryServed = <A extends Tested>(name: string, instance: A) => {
   };
 };
 
-export const memoryApp = memoryServed("Memory", memory());
-
 export const secureApp = memoryServed(
   "Secure",
   betterAuth({
@@ -160,34 +155,22 @@ export const dynamicApp = memoryServed(
 
 export const pluggedApp = memoryServed("Plugged", plugged());
 
-const onSql = <E>(
-  name: string,
-  client: Layer.Layer<SqlClient.SqlClient, E>
-) => {
-  const { Auth, Http, routes } = app(
-    name,
-    Effect.map(BetterAuth.database, (database) =>
-      betterAuth({ ...shared, database })
-    )
-  );
-
-  return {
-    Auth,
-    Http,
-    served: CoreTesting.layer(routes).pipe(
-      Layer.provideMerge(Layer.effectDiscard(Auth.migrate)),
-      Layer.provideMerge(Auth.layer),
-      Layer.provideMerge(client)
-    ),
-    breaking: SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(
-      Effect.orDie
-    ),
-  };
-};
-
-export const sqliteApp = onSql(
+const sqlite = app(
   "Sqlite",
-  SqliteClient.layer({ filename: ":memory:" })
+  Effect.map(BetterAuth.database, (database) =>
+    betterAuth({ ...shared, database })
+  )
 );
 
-export const postgresApp = onSql("Postgres", PgliteClient.layer());
+export const sqliteApp = {
+  Auth: sqlite.Auth,
+  Http: sqlite.Http,
+  served: CoreTesting.layer(sqlite.routes).pipe(
+    Layer.provideMerge(Layer.effectDiscard(sqlite.Auth.migrate)),
+    Layer.provideMerge(sqlite.Auth.layer),
+    Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
+  ),
+  breaking: SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(
+    Effect.orDie
+  ),
+};

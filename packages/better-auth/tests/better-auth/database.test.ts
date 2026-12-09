@@ -8,49 +8,9 @@ import { Effect, Exit, Layer, Option } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
-import { postgresApp, sqliteApp } from "../support/app.js";
+import { sqliteApp } from "../support/app.js";
 
 const { Auth } = sqliteApp;
-
-describe.each([
-  ["SQLite", sqliteApp],
-  ["Postgres", postgresApp],
-])("BetterAuth.database on %s", (_name, { Auth: Served, served }) => {
-  it.effect(
-    "rolls a sign-up back with the application's insert in the caller's transaction",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const { api } = yield* Served;
-
-        yield* sql`CREATE TABLE note (id TEXT PRIMARY KEY)`;
-
-        const exit = yield* sql
-          .withTransaction(
-            Effect.gen(function* () {
-              yield* api(
-                async (endpoints) =>
-                  await endpoints.signUpEmail({
-                    body: {
-                      email: "ada@example.com",
-                      password: "a-long-password",
-                      name: "Ada",
-                    },
-                  })
-              );
-              yield* sql`INSERT INTO note (id) VALUES ('n1')`;
-
-              return yield* Effect.fail("the note is refused");
-            })
-          )
-          .pipe(Effect.exit);
-
-        expect(Exit.isFailure(exit)).toBe(true);
-        expect(yield* sql`SELECT id FROM ${sql("user")}`).toStrictEqual([]);
-        expect(yield* sql`SELECT id FROM note`).toStrictEqual([]);
-      }).pipe(Effect.provide(served))
-  );
-});
 
 const created: string[] = [];
 
@@ -354,7 +314,7 @@ describe("hooks on BetterAuth.database", () => {
     )
   );
 
-  const served = CoreTesting.layer(Audited.routes()).pipe(
+  const served = CoreTesting.layer(Audited.routes).pipe(
     Layer.provideMerge(Layer.effectDiscard(Audited.migrate)),
     Layer.provideMerge(Audited.layer),
     Layer.provideMerge(

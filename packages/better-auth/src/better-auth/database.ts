@@ -63,7 +63,9 @@ interface Open {
 
 const end = async (open: Open | undefined, commit: boolean) => {
   if (open?.transaction === undefined) {
-    return;
+    throw new Error(
+      "BetterAuth.database ended a transaction it never began on this connection"
+    );
   }
 
   const { commits, fiber } = open.transaction;
@@ -132,7 +134,9 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
       const open = opened.get(connection);
 
       if (open === undefined) {
-        return;
+        throw new Error(
+          "BetterAuth.database began a transaction on a connection it never opened"
+        );
       }
 
       const started =

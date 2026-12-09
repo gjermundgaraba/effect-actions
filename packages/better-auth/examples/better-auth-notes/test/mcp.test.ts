@@ -7,9 +7,9 @@ import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { Auth, mcpResource } from "../src/identity/auth.js";
 import { WhoAmI } from "../src/identity/Identity.js";
 import { Notes } from "../src/notes/Notes.js";
+import { Auth, mcpResource } from "../src/platform/better-auth.js";
 import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 
