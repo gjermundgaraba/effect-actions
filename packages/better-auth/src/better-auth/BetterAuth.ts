@@ -591,7 +591,8 @@ export const layer = <
     Action.Refusal | Action.Unavailable | E[number]["Type"],
     R
   >,
-  options?: LayerOptions<A, L> & Authentication.LayerOptions<S, P>
+  options?: LayerOptions<A, L> &
+    Authentication.LayerOptions<S, P> & { readonly cookie?: never }
 ) => {
   const lookup = options?.lookup ?? defaultLookup;
 

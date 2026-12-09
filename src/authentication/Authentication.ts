@@ -544,7 +544,7 @@ export type LayerOptions<
    *
    * **Gotchas**
    *
-   * - Under another scheme it is a type error, or, for an `Http` scheme the types cannot tell from Bearer, a throw at `layer`.
+   * - Under another scheme it is a type error, or, for an `Http` scheme the types cannot tell from Bearer, a throw at `layer`, or when the layer builds for one the verifier's Effect returns.
    * - A literal URL is right in one deployment only: in every other, the published `resource` and each challenge's metadata URL name another server, where an MCP client then looks for its authorization server; return it from the Effect building the verifier, read from configuration.
    * - Discovery is public: it answers before routing, to any origin, so no authentication and no route middleware, `RequestPolicy`'s included, covers it; global middleware covers it only when provided after the provider.
    */
@@ -667,14 +667,6 @@ export function layer(
     authentication["~provider"],
     Effect.gen(function* () {
       const built = Effect.isEffect(verify) ? yield* verify : { verify };
-
-      if (!Predicate.isFunction(built.verify)) {
-        return yield* Effect.die(
-          new Error(
-            "Missing verify: pass a verify function, or an Effect building `{ verify }`"
-          )
-        );
-      }
 
       const verifier = built.verify;
 
