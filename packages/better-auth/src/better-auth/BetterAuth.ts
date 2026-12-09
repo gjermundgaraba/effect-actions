@@ -182,7 +182,7 @@ const called = <A>(
 /** The session `getSession` resolves for the instance `A`, its plugins' fields included. */
 export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
-/** What a `Service` holds: the instance, its `api` as Effects, and its session cookie's name. */
+/** What a `Service` holds: the instance, its `api` calls as Effects, and its session cookie's name. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
