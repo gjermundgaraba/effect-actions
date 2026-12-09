@@ -172,7 +172,7 @@ const called = <A>(
 /** The session `getSession` resolves for the instance `A`, its plugins' fields included. */
 export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
-/** What a `Service` holds: the instance, its context, its `api` calls as Effects, and its session cookie's name. */
+/** What a `Service` holds: the instance, its context and its `api` calls as Effects. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
@@ -185,8 +185,6 @@ export interface Auth<A extends Instance> {
   readonly api: <B>(
     call: (endpoints: A["api"]) => Promise<B>
   ) => Effect.Effect<B, BetterAuthError>;
-  /** The session cookie's name in this deployment, as Better Auth resolves it, `__Secure-` first over HTTPS. */
-  readonly cookie: string;
 }
 
 const make = <A extends Instance>(instance: A) =>
@@ -202,14 +200,15 @@ const make = <A extends Instance>(instance: A) =>
       context,
       api: <B>(call: (endpoints: A["api"]) => Promise<B>) =>
         called(context, async () => await call(instance.api)),
-      cookie: context.authCookies.sessionToken.name,
     } satisfies Auth<A>;
   });
 
-const planned = Effect.fnUntraced(function* (
-  instance: Instance,
-  context: AuthContext
-) {
+interface Held {
+  readonly instance: Instance;
+  readonly context: AuthContext;
+}
+
+const planned = Effect.fnUntraced(function* ({ instance, context }: Held) {
   const { options } = instance;
 
   if (
@@ -237,17 +236,17 @@ const planned = Effect.fnUntraced(function* (
   return migrations;
 });
 
-const migrate = (instance: Instance, context: AuthContext) =>
-  Effect.flatMap(planned(instance, context), (migrations) =>
-    called(context, async () => {
+const migrate = (auth: Held) =>
+  Effect.flatMap(planned(auth), (migrations) =>
+    called(auth.context, async () => {
       await migrations.runMigrations();
     })
   );
 
-const pending = (instance: Instance, context: AuthContext) =>
-  Effect.flatMap(planned(instance, context), (migrations) =>
+const pending = (auth: Held) =>
+  Effect.flatMap(planned(auth), (migrations) =>
     Effect.map(
-      called(context, async () => await migrations.compileMigrations()),
+      called(auth.context, async () => await migrations.compileMigrations()),
       Option.liftPredicate((sql) => sql !== ";")
     )
   );
@@ -331,8 +330,8 @@ export const Service =
 
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
-      migrate: Tag.use(({ instance: auth, context }) => migrate(auth, context)),
-      pending: Tag.use(({ instance: auth, context }) => pending(auth, context)),
+      migrate: Tag.use(migrate),
+      pending: Tag.use(pending),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
@@ -671,7 +670,10 @@ export const layer = <
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     {
       ...options,
-      cookie: Effect.map(service, ({ cookie }) => cookie),
+      cookie: Effect.map(
+        service,
+        ({ context }) => context.authCookies.sessionToken.name
+      ),
     } as Parameters<
       typeof Authentication.layer<
         Name,
