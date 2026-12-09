@@ -61,7 +61,7 @@ class Auth extends BetterAuth.Service<Auth>()(
 
 const reported: Array<Cause.Cause<unknown>> = [];
 
-const served = CoreTesting.layer(Auth.routes()).pipe(
+const served = CoreTesting.layer(Auth.routes).pipe(
   Layer.provideMerge(Auth.layer),
   Layer.provideMerge(Layer.succeed(Seen, [])),
   Layer.provide(

@@ -4,8 +4,8 @@ import * as Action from "@gjermundgaraba/effect-actions/Action";
 import { Effect, Layer, Schema } from "effect";
 import { HttpEffect, HttpRouter } from "effect/http";
 
-import { Auth, issuer, mcpResource } from "./auth.js";
-import { McpLogin } from "./Identity.js";
+import { McpLogin } from "../identity/Identity.js";
+import { Auth, issuer, mcpResource } from "./better-auth.js";
 
 const Claims = Schema.Struct({ sub: Schema.String, email: Schema.String });
 
