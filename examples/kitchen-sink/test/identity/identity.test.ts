@@ -108,7 +108,7 @@ describe("a bearer token", () => {
         );
 
         expect(yield* discovery.json).toMatchObject({
-          resource: "http://localhost:3000/mcp",
+          resource: "http://localhost/mcp",
           scopes_supported: ["issues:read", "issues:write"],
         });
 
@@ -118,7 +118,7 @@ describe("a bearer token", () => {
 
         expect(refused.status).toBe(401);
         expect(refused.headers["www-authenticate"]).toBe(
-          'Bearer scope="issues:read", resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp"'
+          'Bearer scope="issues:read", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp"'
         );
       }).pipe(Effect.provide(served))
   );

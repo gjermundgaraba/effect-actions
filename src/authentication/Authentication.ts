@@ -575,7 +575,7 @@ export interface LayerOptions<EP = never, RP = never, EC = never, RC = never> {
    *
    * - Under another scheme it is a type error, or, for an `Http` scheme the types cannot tell from Bearer, a throw at `layer`.
    * - A literal URL is right in one deployment only: in every other, the published `resource` and each challenge's metadata URL name another server, where an MCP client then looks for its authorization server; give an Effect reading configuration.
-   * - Discovery is public: it answers before routing, to any origin, so no authentication and no route middleware covers it; global middleware covers it only when provided after the provider, as `examples/kitchen-sink/src/routes.ts` shows.
+   * - Discovery is public: it answers before routing, to any origin, so no authentication and no route middleware, `RequestPolicy`'s included, covers it; global middleware covers it only when provided after the provider.
    */
   readonly protectedResource?:
     | ProtectedResource

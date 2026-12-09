@@ -6,11 +6,13 @@ import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { memory } from "./memory.js";
+import { requestPolicy } from "./request-policy.js";
 import { adminRoutes, builders, publicRoutes, rpc } from "./routes.js";
 
 const socket = rpc.pipe(
   Layer.provide(RpcServer.layerProtocolWebsocket({ path: "/rpc" })),
-  Layer.provide(RpcSerialization.layerJson)
+  Layer.provide(RpcSerialization.layerJson),
+  Layer.provide(requestPolicy)
 );
 
 const server = Layer.unwrap(

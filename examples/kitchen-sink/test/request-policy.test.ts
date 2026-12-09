@@ -1,19 +1,13 @@
-import { NodeHttpServer } from "@effect/platform-node";
 import { afterAll, describe, expect, it } from "@effect/vitest";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { ConfigProvider, Effect, Layer } from "effect";
-import {
-  HttpClient,
-  HttpClientRequest,
-  HttpRouter,
-  HttpServer,
-} from "effect/http";
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
 
 import { Http } from "../src/Api.js";
 import { memory } from "../src/memory.js";
 import { adminRoutes, publicRoutes } from "../src/routes.js";
-import { services } from "./support/services.js";
+import { reachedAtLocalhost, services } from "./support/services.js";
 
 const web = HttpRouter.toWebHandler(
   publicRoutes.pipe(
@@ -25,7 +19,7 @@ const web = HttpRouter.toWebHandler(
 const adminWeb = HttpRouter.toWebHandler(
   adminRoutes.pipe(
     Layer.provide(HttpServer.layerServices),
-    Layer.provide(memory)
+    Layer.provide([memory, reachedAtLocalhost])
   )
 );
 
@@ -35,11 +29,6 @@ const post = (url: string, headers: Record<string, string> = {}) =>
     headers: { "content-type": "application/json", ...headers },
     body: "{}",
   });
-
-const read = async (url: string, headers: Record<string, string> = {}) =>
-  await web.handler(new Request(url, { headers }));
-
-const discovery = "/.well-known/oauth-protected-resource/mcp";
 
 describe("the request policy", () => {
   afterAll(async () => {
@@ -59,12 +48,23 @@ describe("the request policy", () => {
 
     expect([foreignHost.status, await foreignHost.text()]).toStrictEqual([
       403,
-      "Host not allowed",
+      "Forbidden",
     ]);
     expect([foreignOrigin.status, await foreignOrigin.text()]).toStrictEqual([
       403,
-      "Origin not allowed",
+      "Forbidden",
     ]);
+  });
+
+  it("leaves the health probe out, for a load balancer calling the pod's own address", async () => {
+    const probes = await Promise.all(
+      [web, adminWeb].map(
+        async ({ handler }) =>
+          await handler(new Request("http://10.0.0.7:3000/healthz"))
+      )
+    );
+
+    expect(probes.map(({ status }) => status)).toStrictEqual([200, 200]);
   });
 
   it("runs before authentication: a foreign Host is refused, not asked to sign in", async () => {
@@ -76,21 +76,6 @@ describe("the request policy", () => {
 
     expect([signedOut.status, foreignHost.status]).toStrictEqual([401, 403]);
     expect(foreignHost.headers.get("www-authenticate")).toBeNull();
-  });
-
-  it("runs before the discovery the Bearer provider publishes", async () => {
-    const here = await read(`http://localhost${discovery}`);
-    const foreignHost = await read(`http://tracker.evil.example${discovery}`);
-
-    const foreignOrigin = await read(`http://localhost${discovery}`, {
-      origin: "http://evil.test",
-    });
-
-    expect([
-      here.status,
-      foreignHost.status,
-      foreignOrigin.status,
-    ]).toStrictEqual([200, 403, 403]);
   });
 
   it("answers the browser MCP client's origin, and its CORS preflight", async () => {
@@ -159,47 +144,6 @@ describe("the request policy", () => {
 
     expect([here.status, foreignHost.status]).toStrictEqual([200, 403]);
   });
-
-  it.effect("answers the public URL's page behind a proxy ending TLS", () =>
-    Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
-
-      const status = (origin: string) =>
-        client
-          .execute(
-            HttpClientRequest.post("/api/v1/getStatus").pipe(
-              HttpClientRequest.setHeaders({
-                origin,
-                "x-forwarded-proto": "https",
-              }),
-              HttpClientRequest.bodyJsonUnsafe({})
-            )
-          )
-          .pipe(Effect.map((response) => response.status));
-
-      expect([
-        yield* status("https://tracker.example"),
-        yield* status("https://evil.example"),
-      ]).toStrictEqual([200, 403]);
-    }).pipe(
-      Effect.provide(
-        HttpRouter.serve(publicRoutes, {
-          disableLogger: true,
-          disableListenLog: true,
-        }).pipe(
-          Layer.provide(services()),
-          Layer.provideMerge(NodeHttpServer.layerTest),
-          Layer.provide(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnvRecord({
-                PUBLIC_URL: "https://tracker.example",
-              })
-            )
-          )
-        )
-      )
-    )
-  );
 
   it.effect(
     "leaves the typed client, served from the same web handler, alone",

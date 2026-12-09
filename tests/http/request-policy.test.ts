@@ -78,20 +78,12 @@ describe("the request policy", () => {
     );
   });
 
-  it("the one exempt path answers without either header, and matches exactly", () => {
-    assert.equal(allows("/healthz", undefined), true);
+  it("a request sending no Host is judged by its absolute target's host", () => {
     assert.equal(policy.allows(new Request("https://notes.example/api")), true);
     assert.equal(
       policy.allows(new Request("https://other.example/api")),
       false
     );
-    assert.equal(allows("/healthz?probe=1", undefined), true);
-    assert.equal(allows("/healthz#fragment", undefined), true);
-    assert.equal(allows("https://anything.example/healthz", undefined), true);
-    assert.equal(allows("/healthz/deep", undefined), false);
-    assert.equal(allows("/healthzz", undefined), false);
-    assert.equal(allows("/health", undefined), false);
-    assert.equal(allows("/", undefined), false);
   });
 
   it.effect("a malformed target is a path, never a parse failure", () =>
@@ -129,24 +121,17 @@ describe("the request policy", () => {
     }).pipe(Effect.scoped)
   );
 
-  it("the middleware refuses before any handler runs and lets exempt paths through", async () => {
+  it("the middleware refuses before any handler runs", async () => {
     let handled = 0;
 
-    const routes = Layer.mergeAll(
-      HttpRouter.add(
-        "GET",
-        "/api",
-        Effect.sync(() => {
-          handled += 1;
+    const routes = HttpRouter.add(
+      "GET",
+      "/api",
+      Effect.sync(() => {
+        handled += 1;
 
-          return HttpServerResponse.text("api");
-        })
-      ),
-      HttpRouter.add(
-        "GET",
-        "/healthz",
-        Effect.succeed(HttpServerResponse.text("ok"))
-      )
+        return HttpServerResponse.text("api");
+      })
     ).pipe(Layer.provide(policy.middleware.layer));
 
     const web = HttpRouter.toWebHandler(
@@ -186,9 +171,6 @@ describe("the request policy", () => {
 
       assert.equal(allowedOrigin.status, 200);
       assert.equal(handled, 2);
-
-      const exempt = await call("/healthz", {});
-      assert.equal(exempt.status, 200);
     } finally {
       await web.dispose();
     }

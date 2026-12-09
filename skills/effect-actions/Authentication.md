@@ -87,7 +87,7 @@ For a verifier built from startup services, see `authenticate` in [kitchen-sink/
 
 ## Publish OAuth discovery
 
-For an MCP endpoint whose users sign in through OAuth, give the Bearer descriptor's `layer` a `protectedResource`, as the verifier above does. Its rules are on `Authentication.LayerOptions.protectedResource` and on each field of `Authentication.ProtectedResource`; [kitchen-sink/test/identity/identity.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/test/identity/identity.test.ts) asserts the discovery it serves. To restrict who reads it, see [Run a request policy before authentication](Authentication-advanced.md#run-a-request-policy-before-authentication).
+For an MCP endpoint whose users sign in through OAuth, give the Bearer descriptor's `layer` a `protectedResource`, as the verifier above does. Its rules are on `Authentication.LayerOptions.protectedResource` and on each field of `Authentication.ProtectedResource`; [kitchen-sink/test/identity/identity.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/test/identity/identity.test.ts) asserts the discovery it serves.
 
 ### Step up for a scope
 

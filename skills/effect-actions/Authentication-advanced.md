@@ -86,63 +86,7 @@ export const download = Layer.unwrap(
 
 ## Run a request policy before authentication
 
-For a check that must refuse a request before its credential is read, such as a `Host` or `Origin` allowlist, make global router middleware, `HttpRouter.middleware(check, { global: true })`, and provide it in the last `Layer.provide`:
-
-```ts example=kitchen-sink/src/request-policy.ts
-import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
-import { Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-
-import { allowedOrigins, publicUrl } from "./config.js";
-
-const loopback = ["localhost", "127.0.0.1"];
-
-export const requestPolicy = HttpRouter.middleware(
-  Effect.gen(function* () {
-    const hosts = new Set([...loopback, new URL(yield* publicUrl).hostname]);
-    const origins = yield* allowedOrigins;
-
-    return (httpEffect) =>
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-
-        const url = HttpServerRequest.toURL(
-          request.modify({ url: request.originalUrl })
-        );
-
-        if (Option.isNone(url) || !hosts.has(url.value.hostname)) {
-          return HttpServerResponse.text("Host not allowed", { status: 403 });
-        }
-
-        const { origin } = request.headers;
-
-        if (
-          origin !== undefined &&
-          origin !== url.value.origin &&
-          !origins.includes(origin)
-        ) {
-          return HttpServerResponse.text("Origin not allowed", { status: 403 });
-        }
-
-        return yield* httpEffect;
-      });
-  }),
-  { global: true }
-);
-
-export const cors = Layer.unwrap(
-  Effect.map(allowedOrigins, (origins) =>
-    HttpRouter.cors({
-      allowedOrigins: origins,
-      allowedMethods: ["POST", "DELETE"],
-      allowedHeaders: [...ActionMcp.allowedHeaders, "X-Workspace"],
-      exposedHeaders: ActionMcp.exposedHeaders,
-    })
-  )
-);
-```
-
-See `publicRoutes` in [kitchen-sink/src/routes.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/routes.ts); [kitchen-sink/test/request-policy.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/test/request-policy.test.ts) asserts it.
+`RequestPolicy`'s middleware, provided to a route layer, runs before that layer's authentication, so a request from a foreign `Host` or `Origin` is refused 403 before its credential is read, never challenged. [ActionHttp.md](ActionHttp.md#check-host-and-origin) builds and provides it; [kitchen-sink/test/request-policy.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/test/request-policy.test.ts) asserts the order. It does not cover the Bearer provider's discovery, which is public and answers before routing, as `Authentication.LayerOptions.protectedResource` says.
 
 ## Refuse outside the router
 

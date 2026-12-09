@@ -31,7 +31,7 @@ node --import tsx examples/kitchen-sink/src/agent.ts                 # the assis
 vp test examples/kitchen-sink
 ```
 
-`HOST`, `PORT`, `ADMIN_PORT`, `PUBLIC_URL` and `MCP_ORIGIN` configure the server; `TRACKER_URL` points the CLI and the seed at it. `stdio.ts` is an MCP server for a local agent to start as a subprocess: from the repository root, register it with `claude mcp add tracker -- "$PWD/node_modules/.bin/tsx" "$PWD/examples/kitchen-sink/src/stdio.ts"`, full paths since the host starts it in a directory of its choosing. `sdk.ts` and `browser.ts` are imported by client code, not run. The OpenAPI document is at `/api/v1/openapi.json`, Swagger UI at `/docs`, the MCP endpoint at `/mcp`, the socket at `/rpc`.
+`HOST`, `PORT`, `ADMIN_PORT`, `PUBLIC_URL`, `ADMIN_URL` and `MCP_ORIGIN` configure the server; `TRACKER_URL` points the CLI and the seed at it. `stdio.ts` is an MCP server for a local agent to start as a subprocess: from the repository root, register it with `claude mcp add tracker -- "$PWD/node_modules/.bin/tsx" "$PWD/examples/kitchen-sink/src/stdio.ts"`, full paths since the host starts it in a directory of its choosing. `sdk.ts` and `browser.ts` are imported by client code, not run. The OpenAPI document is at `/api/v1/openapi.json`, Swagger UI at `/docs`, the MCP endpoint at `/mcp`, the socket at `/rpc`.
 
 | Credential | Who | May |
 | --- | --- | --- |
@@ -92,7 +92,8 @@ src/
 ├── Api.ts                 the two HTTP bindings
 ├── Rpc.ts                 the RPC binding
 ├── config.ts              what a deployment sets
-├── request-policy.ts      the Host and Origin policy, and CORS
+├── request-policy.ts      each port's Host and Origin policy
+├── cors.ts                CORS for the browser clients
 ├── routes.ts              every surface of both ports, and the builders they share
 ├── memory.ts              DEMO ONLY: the services in memory
 ├── server.ts              entrypoint: both ports, the rpcs over a WebSocket
@@ -209,7 +210,6 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | One action in two bindings | `src/Api.ts` (`GetStatus`), `src/routes.ts` (`adminRoutes`) |
 | `layer`: `actions` | `src/routes.ts` (`api`) |
 | `layer`: `middleware` | `src/routes.ts` (`api`), `src/identity/quota.ts` (`HttpQuota`) |
-| Global router middleware, before authentication and discovery | `src/request-policy.ts` (`requestPolicy`), `src/routes.ts` (`publicRoutes`) |
 | `Http.api`, `Http.prefix`: the OpenAPI document and Swagger UI | `src/routes.ts` (`documentation`) |
 | A request body limit | `src/server.ts` |
 | Two `HttpRouter.serve`, what they share provided outside both | `src/server.ts` |
@@ -221,6 +221,13 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | A stream action's route and method, with `onProgress` | `test/issues/export.test.ts` |
 | An event's `subscribe` route | `test/issues/events.test.ts` |
 
+### RequestPolicy
+
+| Export or option | File |
+| --- | --- |
+| `make`: `publicUrl`, `allowedOrigins`, one policy for each port | `src/request-policy.ts` |
+| `middleware` on every route but the health probe, before authentication | `src/routes.ts` (`publicRoutes`, `adminRoutes`), `src/server.ts` (`socket`) |
+
 ### ActionMcp
 
 | Export or option | File |
@@ -228,9 +235,9 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `layerHttp`, public and protected tools together | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `authentication`, `instructions` | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `actions`, one action left off | `src/routes.ts` (`mcp`), `src/Actions.ts` (`Tools`) |
-| `layerHttp`: `allowedOrigins` | `src/routes.ts` (`mcp`), `test/routes.test.ts` |
+| `layerHttp`: `allowedOrigins` | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `features`, a resource and a prompt | `src/issues/guide.ts` |
-| CORS for a browser MCP client | `src/request-policy.ts` (`cors`) |
+| CORS for a browser MCP client | `src/cors.ts` |
 | `runStdio`, the host naming the caller | `src/stdio.ts` |
 | An image block from a media field | `src/attachments/Attachments.ts` (`GetAttachment`) |
 | `client`: `transformClient` | `test/routes.test.ts` |
@@ -294,6 +301,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 
 Left out because this application has no honest place for them:
 
+- A policy's `allows`, for a request the router never routes, such as a Worker's `fetch`.
 - `Authentication.refusalResponse` and `bearerTokenOf`. They serve a caller the router never routes, such as a Node `upgrade` handler. Every caller here is routed: the socket is Effect's own WebSocket route, authenticated per message.
 - A descriptor with `HttpApiSecurity.basic`, and an API key in the query.
 - `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.actions`. `mcp._meta`.
