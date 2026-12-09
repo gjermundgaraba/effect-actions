@@ -22,7 +22,6 @@ import type {
   ErasedValue,
   BuildServices,
   BuildError,
-  Holding,
   RequestOf,
   Serving,
 } from "../contract/implementation.js";
@@ -283,10 +282,7 @@ type LocalCall<Apps extends Served, O> = [
   Extract<SelectedOf<O, Apps>, Action.Any>,
 ] extends [never]
   ? never
-  : Local<
-      Holding<Member<Apps>, Extract<SelectedOf<O, Apps>, Action.Any>>,
-      Extract<SelectedOf<O, Apps>, Action.Any>
-    >;
+  : Local<Member<Apps>, Extract<SelectedOf<O, Apps>, Action.Any>>;
 
 type WatchedOf<App, Listed extends Event.Any> = Extract<
   Serving<App, Listed>,
@@ -299,11 +295,8 @@ type LocalWatch<App, Listed extends Event.Any> = [
   ? never
   : Effect.Effect<
       void,
-      | Event.SubscriptionError
-      | Action.BuiltIn
-      | BuildError<Holding<App, Listed>, Listed>,
-      | RequestOf<App, WatchedOf<App, Listed>>
-      | BuildServices<Holding<App, Listed>, Listed>
+      Event.SubscriptionError | Action.BuiltIn | BuildError<App, Listed>,
+      RequestOf<App, WatchedOf<App, Listed>> | BuildServices<App, Listed>
     >;
 
 type Watched<M, E extends Event.Any> = M extends {

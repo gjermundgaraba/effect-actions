@@ -40,7 +40,6 @@ import type {
   Contract as AnyContract,
   ErasedAuthorize,
   ErasedValue,
-  Holding,
 } from "../contract/implementation.js";
 import type { Only } from "../contract/listed.js";
 import { memoized } from "../contract/memo.js";
@@ -488,7 +487,7 @@ type EntityLayer<
   never,
   never,
   | Exclude<
-      | ServerBuildServices<Holding<Member<Apps>, C>, C>
+      | ServerBuildServices<Member<Apps>, C>
       | ServedProvider<
           Member<Apps>,
           C,

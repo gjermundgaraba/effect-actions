@@ -13,7 +13,6 @@ import type {
   ActionOf,
   BuildServices,
   BuildError,
-  Holding,
   RequestOf,
   Serving,
   ErasedValue,
@@ -282,8 +281,8 @@ export function make<
       > as T["name"]
     ]: T;
   },
-  BuildError<Holding<Member<Apps>, SelectedOf<O, Apps>>, SelectedOf<O, Apps>>,
-  BuildServices<Holding<Member<Apps>, SelectedOf<O, Apps>>, SelectedOf<O, Apps>>
+  BuildError<Member<Apps>, SelectedOf<O, Apps>>,
+  BuildServices<Member<Apps>, SelectedOf<O, Apps>>
 >;
 export function make(
   apps: ServedActions,

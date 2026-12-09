@@ -53,7 +53,6 @@ import type {
   BuildError,
   Contract,
   ErasedValue,
-  Holding,
 } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
@@ -161,8 +160,8 @@ type HttpLayer<
   C extends Contract = H["actions"][number] | H["events"][number],
 > = Layer.Layer<
   never,
-  BuildError<Holding<Member<Apps>, C>, C>,
-  | ServerBuildServices<Holding<Member<Apps>, C>, C>
+  BuildError<Member<Apps>, C>,
+  | ServerBuildServices<Member<Apps>, C>
   | HttpRouter.HttpRouter
   | HttpRouter.Request.From<"Requires", LayerRequest<Member<Apps>, C, M>>
   | ServedProvider<

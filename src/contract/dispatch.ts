@@ -18,6 +18,7 @@ import type { Keyed } from "./caller.js";
 import type { Codec } from "./codec.js";
 import { projectedErrors } from "./declared.js";
 import { Unauthenticated } from "./errors.js";
+import { serveOf } from "./implementation.js";
 import type { Entry, ErasedAuthorize, ErasedValue } from "./implementation.js";
 import { memoized } from "./memo.js";
 import type { Memoized } from "./memo.js";
@@ -273,36 +274,25 @@ export const actionEntries = (
   authorizer: Memoized<ErasedAuthorize<Action.Any>, unknown, unknown>
 ): readonly Entry[] =>
   actions.map((action) => {
-    const isPublic = action.caller === Anyone;
-
-    const serve = memoized(
-      Effect.gen(function* () {
-        const written = yield* handlers.key;
-
-        const before: ErasedAuthorize<Action.Any> = isPublic
-          ? () => Effect.void
-          : yield* authorizer.key;
-
-        const [, handle, keeping] = yield* Effect.fromNullishOr(
-          written.find(([held]) => held === action)
-        );
-
-        return (keyed: Keyed | undefined) =>
-          dispatch(action, handle, before, keyed, keeping);
-      })
+    const handler = memoized(
+      Effect.flatMap(Effect.service(handlers.key), (written) =>
+        Effect.fromNullishOr(written.find(([held]) => held === action))
+      )
     );
 
     return {
       _tag: "Action",
       contract: action,
-      serve: {
-        key: serve.key,
-        layer: Layer.provide(
-          serve.layer,
-          isPublic
-            ? handlers.layer
-            : Layer.merge(handlers.layer, authorizer.layer)
-        ),
-      },
+      serve: serveOf(
+        action,
+        {
+          key: handler.key,
+          layer: Layer.provide(handler.layer, handlers.layer),
+        },
+        authorizer,
+        ([, handle, keeping], before) =>
+          (keyed) =>
+            dispatch(action, handle, before, keyed, keeping)
+      ),
     } as const;
   });

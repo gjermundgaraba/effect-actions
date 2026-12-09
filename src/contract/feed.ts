@@ -17,6 +17,7 @@ import { Unauthenticated } from "./errors.js";
 import type * as Event from "./Event.js";
 import { attachmentsOf, Events, reaches } from "./hub.js";
 import type { Checking } from "./hub.js";
+import { serveOf } from "./implementation.js";
 import type {
   Entry as Held,
   ErasedAuthorize,
@@ -494,32 +495,18 @@ export const eventEntries = (
   runs: (event: Event.Any) => Memoized<Run, unknown, unknown>,
   authorizer: Memoized<ErasedAuthorize<Event.Any>, unknown, unknown>
 ): readonly Held[] =>
-  events.map((event) => {
-    const isPublic = event.caller === Anyone;
-    const run = runs(event);
+  events.map(
+    (event) =>
+      ({
+        _tag: "Event",
+        contract: event,
+        serve: serveOf(event, runs(event), authorizer, (run, before) => {
+          const feed = guarded(event, run, before);
 
-    const serve = memoized(
-      Effect.gen(function* () {
-        const before: ErasedAuthorize<Event.Any> = isPublic
-          ? () => Effect.void
-          : yield* authorizer.key;
-
-        return guarded(event, yield* run.key, before);
-      })
-    );
-
-    return {
-      _tag: "Event",
-      contract: event,
-      serve: {
-        key: serve.key,
-        layer: Layer.provide(
-          serve.layer,
-          isPublic ? run.layer : Layer.merge(run.layer, authorizer.layer)
-        ),
-      },
-    } as const;
-  });
+          return () => feed;
+        }),
+      }) as const
+  );
 
 export const sourcesOf = (
   single: boolean,

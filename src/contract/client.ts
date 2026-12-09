@@ -26,7 +26,6 @@ import type {
   ContractOf,
   ErasedValue,
   EventOf,
-  Holding,
   RequestOf,
   Serving,
 } from "./implementation.js";
@@ -246,12 +245,8 @@ export function client<
     Offered<O, ActionOf<Member<Apps>>>,
     Offered<O, EventOf<Member<Apps>>>
   >,
-  BuildError<Holding<Member<Apps>, SelectedOf<O, Apps>>, SelectedOf<O, Apps>>,
-  | BuildServices<
-      Holding<Member<Apps>, SelectedOf<O, Apps>>,
-      SelectedOf<O, Apps>
-    >
-  | Scope.Scope
+  BuildError<Member<Apps>, SelectedOf<O, Apps>>,
+  BuildServices<Member<Apps>, SelectedOf<O, Apps>> | Scope.Scope
 >;
 export function client(
   served: Served,

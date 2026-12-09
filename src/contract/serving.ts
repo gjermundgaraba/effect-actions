@@ -206,7 +206,7 @@ export const servedOf = (
       if (entry._tag === "Action") {
         bound.push([entry.contract, (yield* entry.serve.key)(keyed)]);
       } else {
-        feeds.push(yield* entry.serve.key);
+        feeds.push((yield* entry.serve.key)(keyed));
       }
     }
 

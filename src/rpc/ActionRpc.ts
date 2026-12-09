@@ -42,11 +42,7 @@ import type { Certain, ErrorsOf } from "../contract/declared.js";
 import { Forbidden, Unauthenticated, Unavailable } from "../contract/errors.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
-import type {
-  BuildError,
-  Contract,
-  Holding,
-} from "../contract/implementation.js";
+import type { BuildError, Contract } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
 import { reservedList, reservedNames } from "../contract/names.js";
@@ -344,8 +340,8 @@ type RpcLayer<
   C extends Contract = B["actions"][number] | B["events"][number],
 > = Layer.Layer<
   never,
-  BuildError<Holding<Member<Apps>, C>, C>,
-  | ServerBuildServices<Holding<Member<Apps>, C>, C>
+  BuildError<Member<Apps>, C>,
+  | ServerBuildServices<Member<Apps>, C>
   | RpcServer.Protocol
   | HttpRouter.Request.From<"Requires", LayerRequest<Member<Apps>, C, M>>
   | ServedProvider<

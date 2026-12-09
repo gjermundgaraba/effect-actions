@@ -111,7 +111,6 @@ const groupOf = (
 
 export interface Serving {
   readonly apps: ReadonlyArray<AnyImplementation<Contract>>;
-  readonly events: readonly Event.Any[];
   readonly authentication: Authentication | undefined;
 }
 

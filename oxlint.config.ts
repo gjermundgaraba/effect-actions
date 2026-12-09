@@ -75,10 +75,6 @@ const lint: ReturnType<typeof config> = config({
       rules: { "typescript/no-invalid-void-type": "off" },
     },
     {
-      files: ["tests/guarantees/types.test-d.ts"],
-      rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
-    },
-    {
       files: ["src/cli/commands.ts", "src/contract/reported.ts"],
       rules: { "unicorn/custom-error-definition": "off" },
     },

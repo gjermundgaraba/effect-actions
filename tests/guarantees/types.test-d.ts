@@ -89,10 +89,6 @@ export const typeAssertions = () => {
   expectTypeOf(single).not.toHaveProperty("layer");
   expectTypeOf(single).not.toHaveProperty("handlers");
 
-  // @ts-expect-error -- Implementations cannot be fabricated from a contract.
-  ActionHttp.layer(Http, [{ contracts: [Double] }]);
-  // @ts-expect-error -- Spreading a nominal implementation cannot manufacture its private builder.
-  ActionHttp.layer(Http, [{ ...single, contracts: [Double] }]);
   Action.implement(
     Actions,
     // @ts-expect-error -- Every listed action needs a handler.

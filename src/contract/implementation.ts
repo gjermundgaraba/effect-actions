@@ -1,12 +1,14 @@
-import { Layer } from "effect";
-import type { Context, Effect } from "effect";
+import { Effect, Layer } from "effect";
+import type { Context } from "effect";
 
 import type * as Action from "./Action.js";
-import type { Anyone, Keyed } from "./caller.js";
+import { Anyone } from "./caller.js";
+import type { Keyed } from "./caller.js";
 import type { Dispatched } from "./dispatch.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
 import type { Feed } from "./feed.js";
+import { memoized } from "./memo.js";
 import type { Memoized } from "./memo.js";
 
 export type ErasedValue = Action.Any["input"]["Type"];
@@ -25,21 +27,49 @@ export type ErasedAuthorize<C = Contract> = (
   contract: C
 ) => Effect.Effect<void, unknown, unknown>;
 
+type Serve<S> = Memoized<(keyed: Keyed | undefined) => S, unknown, unknown>;
+
 export type Entry =
   | {
       readonly _tag: "Action";
       readonly contract: Action.Any;
-      readonly serve: Memoized<
-        (keyed: Keyed | undefined) => Dispatched,
-        unknown,
-        unknown
-      >;
+      readonly serve: Serve<Dispatched>;
     }
   | {
       readonly _tag: "Event";
       readonly contract: Event.Any;
-      readonly serve: Memoized<Feed, unknown, unknown>;
+      readonly serve: Serve<Feed>;
     };
+
+export const serveOf = <C extends Contract, B, S>(
+  contract: C,
+  built: Memoized<B, unknown, unknown>,
+  authorizer: Memoized<ErasedAuthorize<C>, unknown, unknown>,
+  serve: (
+    value: B,
+    before: ErasedAuthorize<C>
+  ) => (keyed: Keyed | undefined) => S
+): Serve<S> => {
+  const isPublic = contract.caller === Anyone;
+
+  const served = memoized(
+    Effect.gen(function* () {
+      const before: ErasedAuthorize<C> = isPublic
+        ? () => Effect.void
+        : yield* authorizer.key;
+
+      return serve(yield* built.key, before);
+    })
+  );
+
+  return {
+    key: served.key,
+    layer: Layer.provide(
+      served.layer,
+      isPublic ? built.layer : Layer.merge(built.layer, authorizer.layer)
+    ),
+  };
+};
 
 /**
  * Actions and event types bound to their handlers, sources and authorizer: everything one
@@ -158,12 +188,6 @@ export type Serving<App, Listed extends Contract> =
   ContractOf<App> extends infer C extends Contract
     ? ServingOf<C, Listed>
     : never;
-
-export type Holding<App, Listed extends Contract> = App extends unknown
-  ? [Serving<App, Listed>] extends [never]
-    ? never
-    : App
-  : never;
 
 export type Protected<C extends Pick<Contract, "caller">> = C extends unknown
   ? C["caller"] extends typeof Anyone

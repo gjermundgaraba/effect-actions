@@ -42,7 +42,6 @@ import type {
   BuildError,
   ContractOf,
   ErasedValue,
-  Holding,
   RequestOf,
 } from "../contract/implementation.js";
 import { liftedFrom, liftOf } from "../contract/lift.js";
@@ -228,7 +227,7 @@ type Features<R> = Exclude<
 type FeatureRequest<R> = McpServer.McpRequest.Only<"Requires", R>;
 
 type ServerError<Apps extends Served, O> =
-  | BuildError<Holding<Member<Apps>, SelectedOf<O, Apps>>, SelectedOf<O, Apps>>
+  | BuildError<Member<Apps>, SelectedOf<O, Apps>>
   | Cause.IllegalArgumentError;
 
 const assertToolsServable = (
@@ -535,19 +534,18 @@ const servingEvents = <P extends readonly McpProtocol.AnyProtocolAdapter[]>(
   >,
   ...P,
 ] =>
-  serving.events.length === 0
+  split(serving.apps.flatMap((app) => app.contracts)).events.length === 0
     ? [stateless, ...rest]
     : [withEvents(stateless, serving), ...rest];
 
 const server = <Out, E, R>(
-  apps: ReadonlyArray<AnyImplementation<Contract>>,
   serving: Serving,
   transport: (
     registrations: Layer.Layer<never, unknown, unknown>
   ) => Layer.Layer<Out, E, R>,
   features: Layer.Layer<never, unknown, unknown> = Layer.empty
 ) => {
-  const { authentication } = serving;
+  const { apps, authentication } = serving;
   const { actions } = split(apps.flatMap((app) => app.contracts));
 
   assertOnce("MCP tool", actions, heldOnce);
@@ -728,10 +726,7 @@ export function layerHttp<
 ): Layer.Layer<
   never,
   ServerError<Apps, O> | E,
-  | ServerBuildServices<
-      Holding<Member<Apps>, SelectedOf<O, Apps>>,
-      SelectedOf<O, Apps>
-    >
+  | ServerBuildServices<Member<Apps>, SelectedOf<O, Apps>>
   | HttpRouter.HttpRouter
   | HttpRouter.Request.From<
       "Requires",
@@ -764,10 +759,9 @@ export function layerHttp(
   assertAuthentication(events, authentication, "event");
   assertEventsServable(events);
 
-  const serving = { apps: selected, events, authentication };
+  const serving = { apps: selected, authentication };
 
   const transport = server(
-    selected,
     serving,
     (registrations) =>
       requestScoped === true
@@ -858,10 +852,7 @@ export function runStdio<
 ): Effect.Effect<
   void,
   ServerError<Apps, O> | E,
-  | BuildServices<
-      Holding<Member<Apps>, SelectedOf<O, Apps>>,
-      SelectedOf<O, Apps>
-    >
+  | BuildServices<Member<Apps>, SelectedOf<O, Apps>>
   | Stdio.Stdio
   | ToolRequestContext<
       | RequestOf<Member<Apps>, SelectedOf<O, Apps>>
@@ -877,10 +868,9 @@ export function runStdio(
   const { events } = split(selected.flatMap((app) => app.contracts));
   assertEventsServable(events);
 
-  const serving = { apps: selected, events, authentication: undefined };
+  const serving = { apps: selected, authentication: undefined };
 
   const transport = server(
-    selected,
     serving,
     (registrations) =>
       McpServer.layerStdio({
