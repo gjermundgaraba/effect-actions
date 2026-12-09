@@ -54,7 +54,7 @@ export const WhoAmI = Action.make("whoAmI", {
 });
 ```
 
-The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over HTTPS and honours `advanced.cookiePrefix`. `BetterAuth.layer` reads the cookie under the instance's name, so the client and the server share `Login` as declared.
+The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over HTTPS and honours `advanced.cookiePrefix`. `BetterAuth.layer` reads the cookie under the instance's name, so the client and the server share `Login` as declared. The API key's header is the other way round: Better Auth keeps `apiKeyHeaders` inside its plugin, so the instance reads it from `Login`, as below.
 
 ## Serve the instance
 
@@ -71,6 +71,7 @@ import type { BetterAuthOptions } from "better-auth";
 import { bearer, jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
+import { Login } from "../identity/Identity.js";
 import { NoteStore } from "../notes/store.js";
 
 export const demoUrl = "http://localhost:3000";
@@ -86,6 +87,7 @@ export const demoOptions = {
   plugins: [
     bearer(),
     apiKey({
+      apiKeyHeaders: Login.security.key.key,
       enableSessionForAPIKeys: true,
       rateLimit: { timeWindow: 60_000, maxRequests: 120 },
     }),

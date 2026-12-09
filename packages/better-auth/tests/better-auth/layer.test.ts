@@ -11,6 +11,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
 
 import {
+  apiKeyHeader,
   CurrentUser,
   dynamicApp,
   pluggedApp,
@@ -135,7 +136,7 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
 
         const byKeyRequest = HttpClientRequest.setHeader(
           whoAmI,
-          "x-api-key",
+          apiKeyHeader,
           key
         );
 
@@ -152,7 +153,7 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
         expect(byLimitedKey.body).toHaveProperty("_tag", "Unavailable");
 
         const byWrongKey = yield* sent(
-          HttpClientRequest.setHeader(whoAmI, "x-api-key", "not-a-key")
+          HttpClientRequest.setHeader(whoAmI, apiKeyHeader, "not-a-key")
         );
 
         expect(byWrongKey.status).toBe(401);
@@ -197,7 +198,7 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
           )
         );
 
-        for (const beside of [ada.headers, { "x-api-key": key }]) {
+        for (const beside of [ada.headers, { [apiKeyHeader]: key }]) {
           const forged = yield* sent(
             whoAmI.pipe(
               HttpClientRequest.setHeaders(beside),

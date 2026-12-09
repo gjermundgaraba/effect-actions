@@ -546,22 +546,22 @@ export type LayerOptions<
    */
   readonly protectedResource?: P;
   /**
-   * The name the provider reads the descriptor's cookie schemes from; the descriptor's own when
-   * left out. It is for a cookie the server names per deployment, as an auth library does over
-   * HTTPS, so one descriptor serves the server and its clients, whose browsers send the cookie on
-   * their own: return it from the Effect building the verifier. A descriptor without a cookie
-   * scheme reads none.
+   * The name the provider reads each API key scheme from, a cookie's or a header's, by the
+   * scheme's name in the descriptor; the descriptor's own for a scheme left out. It is for a name
+   * the server decides per deployment, such as a cookie an auth library prefixes over HTTPS, so
+   * one descriptor serves the server and its clients: return it from the Effect building the
+   * verifier. A name for a scheme that is not an API key is not read.
    *
    * **Gotchas**
    *
-   * - The descriptor keeps its own name, so the OpenAPI document and a client that sets the cookie itself, with `HttpApiClient.securityEncode`, use that one: such a client is refused unless the names agree.
+   * - The descriptor keeps its own names, so the OpenAPI document and a client that sets the key itself, with `HttpApiClient.securityEncode`, use those: such a client is refused unless the names agree.
    */
-  readonly cookie?: string | undefined;
+  readonly keys?: { readonly [K in keyof S]?: string } | undefined;
 } & ResourceOf<S>;
 
 /**
  * What the Effect building a verifier returns: the verifier, and the provider's parts decided
- * when it is built, such as a `protectedResource` or a `cookie` read from configuration or a
+ * when it is built, such as a `protectedResource` or the `keys` read from configuration or a
  * service, each replacing the option of its name.
  */
 export interface Built<
@@ -578,8 +578,8 @@ export interface Built<
    * without a Bearer scheme, the layer refuses it when it builds.
    */
   readonly protectedResource?: P;
-  /** The name of the cookie read: its rules are on `LayerOptions`. */
-  readonly cookie?: string | undefined;
+  /** The names the API key schemes are read from: their rules are on `LayerOptions`. */
+  readonly keys?: { readonly [K in keyof S]?: string } | undefined;
 }
 
 interface Chosen {
@@ -599,13 +599,14 @@ type Erased = (
 type ErasedBuilt = { readonly verify: Erased } & LayerOptions;
 
 const readFrom =
-  (cookie: string | undefined) =>
-  (security: Security): Security =>
-    cookie !== undefined &&
-    Predicate.isTagged(security, "ApiKey") &&
-    security.in === "cookie"
-      ? HttpApiSecurity.apiKey({ in: "cookie", key: cookie })
+  (keys: LayerOptions["keys"]) =>
+  ({ name, security }: Scheme): Security => {
+    const key = keys?.[name];
+
+    return key !== undefined && Predicate.isTagged(security, "ApiKey")
+      ? HttpApiSecurity.apiKey({ in: security.in, key })
       : security;
+  };
 
 /**
  * The provider of `authentication`: `verify`, or an Effect building it once per layer graph with the
@@ -617,7 +618,7 @@ const readFrom =
  *
  * **Gotchas**
  *
- * - Call it once per descriptor, and provide that value to every layer serving a protected action: nothing else satisfies the provider they require, neither the identity nor another descriptor's provider, which type-checks under the same name and identity, then dies when the layer builds; a cookie name the server decides at startup is its `cookie` option, not another descriptor.
+ * - Call it once per descriptor, and provide that value to every layer serving a protected action: nothing else satisfies the provider they require, neither the identity nor another descriptor's provider, which type-checks under the same name and identity, then dies when the layer builds; a cookie or header name the server decides at startup is its `keys` option, not another descriptor.
  * - Over `ActionRpc` a verifier reading `HttpServerRequest` reads one holding the message's headers alone, a socket's upgrade headers before its own, at `/` with no query or body, on every protocol: one judging the URL or query sees none of the client's.
  */
 export function layer<
@@ -677,10 +678,10 @@ export function layer(
         yield* router.addGlobalMiddleware(discovery);
       }
 
-      const read = readFrom(built.cookie ?? options.cookie);
+      const read = readFrom(built.keys ?? options.keys);
 
       const reading = refusing.schemes.map(
-        (scheme) => [scheme, read(scheme.security)] as const
+        (scheme) => [scheme, read(scheme)] as const
       );
 
       const decode = Effect.gen(function* () {

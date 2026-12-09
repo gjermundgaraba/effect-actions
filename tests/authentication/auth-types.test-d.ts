@@ -223,19 +223,24 @@ export const declarationTypes = () => {
     },
   });
 
-  const cookieFromConfig = Authentication.layer(
+  Authentication.layer(Session, () => Effect.succeed("s"), {
+    // @ts-expect-error -- `keys` names only the descriptor's schemes.
+    keys: { sesion: "__Secure-session" },
+  });
+
+  const keysFromConfig = Authentication.layer(
     Session,
     Effect.gen(function* () {
       yield* Permissions;
 
       return {
         verify: () => Effect.succeed("s"),
-        cookie: yield* Stranger.useSync((name) => name),
+        keys: { session: yield* Stranger.useSync((name) => name) },
       };
     })
   );
 
-  expectTypeOf<Layer.Services<typeof cookieFromConfig>>().toEqualTypeOf<
+  expectTypeOf<Layer.Services<typeof keysFromConfig>>().toEqualTypeOf<
     Permissions | Stranger
   >();
 
