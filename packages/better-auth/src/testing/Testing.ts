@@ -1,7 +1,6 @@
 import { testUtils } from "better-auth/plugins";
 import type { TestCookie, TestHelpers } from "better-auth/plugins";
 import { Effect } from "effect";
-import { Base64Url } from "effect/encoding";
 
 import type {
   BetterAuthError,
@@ -66,7 +65,6 @@ interface OAuthProviderEndpoints {
       readonly response_type: "code";
       readonly client_id: string;
       readonly redirect_uri: string;
-      readonly state: string;
       readonly code_challenge: string;
       readonly code_challenge_method: "S256";
       readonly resource: string;
@@ -87,6 +85,7 @@ interface OAuthProviderEndpoints {
 
 const redirectUri = "http://127.0.0.1/callback";
 const verifier = "a-code-verifier-testing-sends-with-every-authorization";
+const challenge = "NPg-uw0wm7ALSX3IS_X2WgV5JJ8p7qD6ykW3rQGmMNE";
 
 /**
  * An access token `user` authorized for `resource`, as an MCP client gets one through OAuth:
@@ -126,17 +125,6 @@ export const accessToken = <
         })
     );
 
-    const challenge = yield* Effect.promise(async () =>
-      Base64Url.encode(
-        new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(verifier)
-          )
-        )
-      )
-    );
-
     const authorized = yield* api(
       async (endpoints) =>
         await endpoints.oauth2Authorize({
@@ -146,7 +134,6 @@ export const accessToken = <
             response_type: "code",
             client_id: client.client_id,
             redirect_uri: redirectUri,
-            state: "state",
             code_challenge: challenge,
             code_challenge_method: "S256",
             resource,
@@ -155,16 +142,21 @@ export const accessToken = <
         })
     );
 
-    const code = new URL(
-      authorized.headers.get("location") ?? ""
-    ).searchParams.get("code");
+    const location = new URL(authorized.headers.get("location") ?? "");
+    const code = location.searchParams.get("code");
+
+    if (code === null) {
+      return yield* Effect.die(
+        new Error(`Better Auth refused to authorize: ${location.href}`)
+      );
+    }
 
     const { access_token } = yield* api(
       async (endpoints) =>
         await endpoints.oauth2Token({
           body: {
             grant_type: "authorization_code",
-            code: code ?? "",
+            code,
             redirect_uri: redirectUri,
             client_id: client.client_id,
             code_verifier: verifier,
