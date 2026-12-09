@@ -1,16 +1,14 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 
 import { demoTasksFile } from "../../src/platform/tasks-file.js";
 import { TaskStore } from "../../src/tasks/store.js";
 
 const fileStore = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const directory = yield* files.makeTempDirectoryScoped();
-  const tasks = path.join(directory, "tasks.json");
-  const config = ConfigProvider.fromUnknown({ ASSISTANT_TASKS: tasks });
+  const config = ConfigProvider.fromUnknown({ ASSISTANT_TASKS: directory });
 
   return demoTasksFile.pipe(Layer.provide(ConfigProvider.layer(config)));
 });

@@ -19,7 +19,7 @@ node --import tsx examples/assistant/src/cli.ts list-tasks -a grace --json 2>/de
 vp test examples/assistant
 ```
 
-The agent and each command are separate processes. They share one JSON file, named by `ASSISTANT_TASKS` and kept in the system's temporary directory by default. Running the agent again adds the same tasks again: delete the file to start over.
+The agent and each command are separate processes. They share one directory, named by `ASSISTANT_TASKS` and kept in the system's temporary directory by default. Running the agent again adds the same tasks again: delete the directory to start over.
 
 ## Layout
 
@@ -27,7 +27,7 @@ The agent and each command are separate processes. They share one JSON file, nam
 src/
 ├── tasks/
 │   ├── Tasks.ts         contract: schemas, an error, four actions
-│   ├── store.ts         TaskStore, its constructor and its memory Layer
+│   ├── store.ts         TaskStore, its Layer over a KeyValueStore and its memory Layer
 │   └── handlers.ts      Action.implement: contract to store
 ├── identity/
 │   ├── Identity.ts      contract: CurrentCaller, a Member or the Operator; whoAmI
@@ -36,7 +36,7 @@ src/
 │   ├── members.ts       the demo team
 │   └── handlers.ts
 ├── platform/
-│   └── tasks-file.ts    DEMO ONLY: TaskStore's Layer over a JSON file
+│   └── tasks-file.ts    DEMO ONLY: TaskStore's Layer over files in a directory
 ├── toolkit.ts           the implementations as a Toolkit, and which calls need approval
 ├── commands.ts          the implementations as commands, and each command's syntax
 ├── scripted.ts          a model that needs no API key
@@ -61,13 +61,13 @@ test/
 | Where a real `LanguageModel` plugs in | `src/agent.ts`, `src/scripted.ts` |
 | Local commands with `positional`, `aliases`, `render`, `stdin` | `src/commands.ts` |
 | Services provided on the command, and the host naming the caller | `src/cli.ts` |
-| A command's result alone on stdout, its handler's logs on stderr | `src/cli.ts`, `src/platform/tasks-file.ts` |
+| A command's result alone on stdout, its handler's logs on stderr | `src/cli.ts`, `src/tasks/store.ts` |
 | `logToStderr` moving a defect's report from stdout to stderr | `src/cli.ts` |
 | An identity only the host builds: the trusted operator | `src/identity/Identity.ts` |
 | An authorizer built once from a service, reading the caller per call | `src/identity/authorize.ts` |
-| One service with two Layers: a file for entrypoints, memory for tests | `src/tasks/store.ts`, `src/platform/tasks-file.ts` |
+| One Layer over a `KeyValueStore`: files for entrypoints, memory for tests | `src/tasks/store.ts`, `src/platform/tasks-file.ts` |
 | Changes serialized, since a turn's tool calls run concurrently | `src/tasks/store.ts` |
 | Testing handlers and authorization, each caller around its calls | `test/tasks/tasks.test.ts` |
-| Testing a Layer over a temporary file, its path set through config | `test/platform/tasks-file.test.ts` |
+| Testing a Layer over a temporary directory, its path set through config | `test/platform/tasks-file.test.ts` |
 | Testing a tool call, an approval required, an approval answered | `test/toolkit.test.ts` |
 | Testing a command's syntax and output without a process | `test/commands.test.ts` |
