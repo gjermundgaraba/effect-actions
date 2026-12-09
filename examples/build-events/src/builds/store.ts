@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { BuildNotFound } from "./Builds.js";
 import type { Build } from "./Builds.js";
@@ -11,21 +11,22 @@ export interface Finished {
   readonly epoch: string;
 }
 
+const decodeCursor = Schema.decodeUnknownOption(
+  Schema.TemplateLiteralParser([Schema.String, ":", Schema.Int])
+);
+
 const positionOf = (
   epoch: string,
   cursor: string,
   length: number
-): number | undefined => {
-  const [of, at] = cursor.split(":");
-  const position = Number(at);
-
-  return of === epoch &&
-    Number.isInteger(position) &&
-    position >= 0 &&
-    position <= length
-    ? position
-    : undefined;
-};
+): number | undefined =>
+  decodeCursor(cursor).pipe(
+    Option.filter(
+      ([of, , position]) => of === epoch && position >= 0 && position <= length
+    ),
+    Option.map((parts) => parts[2]),
+    Option.getOrUndefined
+  );
 
 export class BuildStore extends Context.Service<
   BuildStore,

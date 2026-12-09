@@ -6,18 +6,17 @@ import { MessagePosted } from "./Chat.js";
 import { CurrentRoom } from "./room.js";
 import { MessageStore } from "./store.js";
 
-const idOf = Schema.decodeUnknownOption(
-  Schema.NumberFromString.pipe(Schema.check(Schema.isInt()))
+const decodeCursor = Schema.decodeUnknownOption(
+  Schema.TemplateLiteralParser([Schema.String, ":", Schema.Int])
 );
 
-const positionOf = (epoch: string, cursor: string | null) => {
-  const parts =
-    cursor?.includes(":") === true ? cursor.split(":") : [epoch, cursor];
-
-  return parts.length === 2 && parts[0] === epoch
-    ? idOf(parts[1])
-    : Option.none();
-};
+const positionOf = (epoch: string, cursor: string | null) =>
+  decodeCursor(
+    cursor?.includes(":") === true ? cursor : `${epoch}:${cursor}`
+  ).pipe(
+    Option.filter(([of]) => of === epoch),
+    Option.map((parts) => parts[2])
+  );
 
 export const messageEvents = Event.implement(
   MessagePosted,
