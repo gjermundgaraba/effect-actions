@@ -28,13 +28,16 @@ describe.each([
         const exit = yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* api.signUpEmail({
-                body: {
-                  email: "ada@example.com",
-                  password: "a-long-password",
-                  name: "Ada",
-                },
-              });
+              yield* api(
+                async (endpoints) =>
+                  await endpoints.signUpEmail({
+                    body: {
+                      email: "ada@example.com",
+                      password: "a-long-password",
+                      name: "Ada",
+                    },
+                  })
+              );
               yield* sql`INSERT INTO note (id) VALUES ('n1')`;
 
               return yield* Effect.fail("the note is refused");
@@ -85,13 +88,16 @@ it.effect(
       const exit = yield* sql
         .withTransaction(
           Effect.andThen(
-            api.signUpEmail({
-              body: {
-                email: "ada@example.com",
-                password: "a-long-password",
-                name: "Ada",
-              },
-            }),
+            api(
+              async (endpoints) =>
+                await endpoints.signUpEmail({
+                  body: {
+                    email: "ada@example.com",
+                    password: "a-long-password",
+                    name: "Ada",
+                  },
+                })
+            ),
             Effect.fail("the sign-up is refused")
           )
         )
@@ -131,22 +137,28 @@ it.effect(
       const application = yield* SqlClient.SqlClient;
 
       yield* application.withTransaction(
-        api.signUpEmail({
-          body: {
-            email: "ada@example.com",
-            password: "a-long-password",
-            name: "Ada",
-          },
-        })
+        api(
+          async (endpoints) =>
+            await endpoints.signUpEmail({
+              body: {
+                email: "ada@example.com",
+                password: "a-long-password",
+                name: "Ada",
+              },
+            })
+        )
       );
 
       expect(
         yield* application`SELECT name FROM sqlite_master WHERE type = 'table'`
       ).toStrictEqual([]);
       expect(
-        (yield* api.signInEmail({
-          body: { email: "ada@example.com", password: "a-long-password" },
-        })).user.email
+        (yield* api(
+          async (endpoints) =>
+            await endpoints.signInEmail({
+              body: { email: "ada@example.com", password: "a-long-password" },
+            })
+        )).user.email
       ).toBe("ada@example.com");
     }).pipe(
       Effect.provide(
@@ -374,13 +386,16 @@ describe("hooks on BetterAuth.database", () => {
         const exit = yield* sql
           .withTransaction(
             Effect.andThen(
-              api.signUpEmail({
-                body: {
-                  email: "mae@example.com",
-                  password: "a-long-password",
-                  name: "Ada",
-                },
-              }),
+              api(
+                async (endpoints) =>
+                  await endpoints.signUpEmail({
+                    body: {
+                      email: "mae@example.com",
+                      password: "a-long-password",
+                      name: "Ada",
+                    },
+                  })
+              ),
               Effect.fail("the caller rolls back")
             )
           )
@@ -402,13 +417,16 @@ describe("hooks on BetterAuth.database", () => {
 
         const during = yield* sql.withTransaction(
           Effect.andThen(
-            api.signUpEmail({
-              body: {
-                email: "lin@example.com",
-                password: "a-long-password",
-                name: "Lin",
-              },
-            }),
+            api(
+              async (endpoints) =>
+                await endpoints.signUpEmail({
+                  body: {
+                    email: "lin@example.com",
+                    password: "a-long-password",
+                    name: "Lin",
+                  },
+                })
+            ),
             Effect.sync(() => [...welcomed])
           )
         );
@@ -427,13 +445,16 @@ describe("hooks on BetterAuth.database", () => {
 
         yield* sql.withTransaction(
           Effect.flip(
-            api.signUpEmail({
-              body: {
-                email: "refused@example.com",
-                password: "a-long-password",
-                name: "Ada",
-              },
-            })
+            api(
+              async (endpoints) =>
+                await endpoints.signUpEmail({
+                  body: {
+                    email: "refused@example.com",
+                    password: "a-long-password",
+                    name: "Ada",
+                  },
+                })
+            )
           )
         );
 

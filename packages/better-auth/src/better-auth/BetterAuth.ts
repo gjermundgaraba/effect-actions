@@ -179,62 +179,23 @@ const called = <A>(
   );
 };
 
-type Called<F> = F extends (...args: infer P) => Promise<infer R>
-  ? {
-      (
-        context: NonNullable<P[0]> & { readonly returnHeaders: true }
-      ): Effect.Effect<
-        { readonly headers: Headers; readonly response: Awaited<R> },
-        BetterAuthError
-      >;
-      (...args: P): Effect.Effect<Awaited<R>, BetterAuthError>;
-    }
-  : never;
-
-interface SessionContext {
-  readonly headers: Headers;
-  readonly query?:
-    | {
-        readonly disableCookieCache?: boolean;
-        readonly disableRefresh?: boolean;
-      }
-    | undefined;
-}
-
 /** The session `getSession` resolves for the instance `A`, its plugins' fields included. */
 export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
-/** `A`'s `auth.api`, each endpoint an Effect failing with `BetterAuthError`. */
-export type Api<A extends Instance> = {
-  readonly [K in keyof A["api"]]: K extends "getSession"
-    ? {
-        (
-          context: SessionContext & { readonly returnHeaders: true }
-        ): Effect.Effect<
-          { readonly headers: Headers; readonly response: SessionOf<A> | null },
-          BetterAuthError
-        >;
-        (
-          context: SessionContext
-        ): Effect.Effect<SessionOf<A> | null, BetterAuthError>;
-      }
-    : Called<A["api"][K]>;
-};
-
-/** What a `Service` holds: the instance, its `api` as Effects, and its session cookie's name. */
+/** What a `Service` holds: the instance, its `api` calls as Effects, and its session cookie's name. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
   /**
-   * Each `auth.api` endpoint as an Effect: `getSession({ headers })`, and with
-   * `returnHeaders: true` the headers Better Auth answers with, such as a renewed cookie.
+   * Calls the instance's `api` as an Effect in the caller's context and transaction, such as
+   * `api((endpoints) => endpoints.getSession({ headers }))`, typed as Better Auth types the call.
    */
-  readonly api: Api<A>;
+  readonly api: <B>(
+    call: (endpoints: A["api"]) => Promise<B>
+  ) => Effect.Effect<B, BetterAuthError>;
   /** The session cookie's name in this deployment, as Better Auth resolves it, `__Secure-` first over HTTPS. */
   readonly cookie: string;
 }
-
-type Endpoint = (context?: unknown) => Promise<unknown>;
 
 const make = <A extends Instance>(instance: A) =>
   Effect.gen(function* () {
@@ -245,15 +206,8 @@ const make = <A extends Instance>(instance: A) =>
 
     return {
       instance,
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      api: Object.fromEntries(
-        Object.entries(instance.api).map(([name, endpoint]) => [
-          name,
-          (context?: unknown) =>
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            called(instance, async () => await (endpoint as Endpoint)(context)),
-        ])
-      ) as Api<A>,
+      api: <B>(call: (endpoints: A["api"]) => Promise<B>) =>
+        called(instance, async () => await call(instance.api)),
       cookie: authCookies.sessionToken.name,
     } satisfies Auth<A>;
   });
