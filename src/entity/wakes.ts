@@ -1,11 +1,12 @@
 import {
   Clock,
   DateTime,
-  Deferred,
   Duration,
   Effect,
   Schema,
   Semaphore,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 import { ClusterSchema, DeliverAt } from "effect/cluster";
 import { Rpc } from "effect/rpc";
@@ -36,8 +37,7 @@ export const makeWake = (
     const clock = yield* Clock.Clock;
     const pendingLock = yield* Semaphore.make(1);
     const pending = new Set<number>();
-    let latest = -Infinity;
-    let fired = Deferred.makeUnsafe<undefined>();
+    const latest = yield* SubscriptionRef.make(-Infinity);
 
     const stored = (at: number, covers: (sent: number) => boolean) =>
       pendingLock.withPermit(
@@ -57,11 +57,11 @@ export const makeWake = (
         Duration.millis(Math.max(at - clock.currentTimeMillisUnsafe(), 0))
       );
 
-    const due = (at: number): Effect.Effect<void> =>
-      Effect.suspend(() =>
-        latest >= at
-          ? Effect.void
-          : Effect.andThen(Deferred.await(fired), due(at))
+    const due = (at: number) =>
+      SubscriptionRef.changes(latest).pipe(
+        Stream.filter((woken) => woken >= at),
+        Stream.runHead,
+        Effect.asVoid
       );
 
     const until = (at: number) =>
@@ -73,25 +73,18 @@ export const makeWake = (
       );
 
     const woke = (at: number) =>
-      pendingLock
-        .withPermit(
+      pendingLock.withPermit(
+        Effect.andThen(
           Effect.sync(() => {
             for (const sent of pending) {
               if (sent <= at) {
                 pending.delete(sent);
               }
             }
-
-            latest = Math.max(latest, at);
-
-            const done = fired;
-
-            fired = Deferred.makeUnsafe();
-
-            return done;
-          })
+          }),
+          SubscriptionRef.update(latest, (woken) => Math.max(woken, at))
         )
-        .pipe(Effect.flatMap((done) => Deferred.succeed(done, undefined)));
+      );
 
     return {
       wake: Wake.of({
