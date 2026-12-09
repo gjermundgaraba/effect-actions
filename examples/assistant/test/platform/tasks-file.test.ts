@@ -9,7 +9,7 @@ const fileStore = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* files.makeTempDirectoryScoped();
-  const tasks = path.join(directory, "tasks.json");
+  const tasks = path.join(directory, "tasks");
   const config = ConfigProvider.fromUnknown({ ASSISTANT_TASKS: tasks });
 
   return demoTasksFile.pipe(Layer.provide(ConfigProvider.layer(config)));
