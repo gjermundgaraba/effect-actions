@@ -1,5 +1,5 @@
+import type { AuthContext } from "@better-auth/core";
 import { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
-import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import type { BetterAuthOptions, JWTPayload } from "better-auth";
@@ -40,13 +40,7 @@ export interface Instance {
     readonly [endpoint: string]: (context: never) => Promise<unknown>;
   };
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<{
-    readonly baseURL: string;
-    readonly adapter: unknown;
-    readonly authCookies: {
-      readonly sessionToken: { readonly name: string };
-    };
-  }>;
+  readonly $context: Promise<unknown>;
   readonly $Infer: { readonly Session: unknown };
 }
 
@@ -119,10 +113,10 @@ type PendingHooks = Parameters<
 >[0]["pendingHooks"];
 
 const called = <A>(
-  instance: Instance,
+  context: AuthContext,
   call: (signal: AbortSignal) => Promise<A>
 ): Effect.Effect<A, BetterAuthError> => {
-  const { database } = instance.options;
+  const { database } = context.options;
 
   const sql =
     Predicate.hasProperty(database, "dialect") &&
@@ -145,15 +139,11 @@ const called = <A>(
               const pendingHooks: PendingHooks = [];
 
               const result = yield* entered(async (signal) => {
-                const [{ adapter }, storage] = await Promise.all([
-                  instance.$context,
-                  getCurrentDBAdapterAsyncLocalStorage(),
-                ]);
+                const storage = await getCurrentDBAdapterAsyncLocalStorage();
 
                 return await storage.run(
                   {
-                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                    adapter: adapter as DBTransactionAdapter,
+                    adapter: context.adapter,
                     pendingHooks,
                     isTransactionActive: true,
                   },
@@ -182,10 +172,12 @@ const called = <A>(
 /** The session `getSession` resolves for the instance `A`, its plugins' fields included. */
 export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
-/** What a `Service` holds: the instance, its `api` calls as Effects, and its session cookie's name. */
+/** What a `Service` holds: the instance, its context, its `api` calls as Effects, and its session cookie's name. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
+  /** The instance's awaited `$context`, Better Auth's `AuthContext`, such as its `internalAdapter` or `authCookies`. */
+  readonly context: AuthContext;
   /**
    * Calls the instance's `api` as an Effect in the caller's context and transaction, such as
    * `api((endpoints) => endpoints.getSession({ headers }))`, typed as Better Auth types the call.
@@ -199,20 +191,25 @@ export interface Auth<A extends Instance> {
 
 const make = <A extends Instance>(instance: A) =>
   Effect.gen(function* () {
-    const { authCookies } = yield* Effect.tryPromise({
-      try: async () => await instance.$context,
+    const context = yield* Effect.tryPromise({
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      try: async () => (await instance.$context) as AuthContext,
       catch: failed,
     });
 
     return {
       instance,
+      context,
       api: <B>(call: (endpoints: A["api"]) => Promise<B>) =>
-        called(instance, async () => await call(instance.api)),
-      cookie: authCookies.sessionToken.name,
+        called(context, async () => await call(instance.api)),
+      cookie: context.authCookies.sessionToken.name,
     } satisfies Auth<A>;
   });
 
-const planned = Effect.fnUntraced(function* (instance: Instance) {
+const planned = Effect.fnUntraced(function* (
+  instance: Instance,
+  context: AuthContext
+) {
   const { options } = instance;
 
   if (
@@ -227,7 +224,7 @@ const planned = Effect.fnUntraced(function* (instance: Instance) {
   }
 
   const migrations = yield* called(
-    instance,
+    context,
     async () => await getMigrations(options, { throwOnUnsafe: false })
   );
 
@@ -240,17 +237,17 @@ const planned = Effect.fnUntraced(function* (instance: Instance) {
   return migrations;
 });
 
-const migrate = (instance: Instance) =>
-  Effect.flatMap(planned(instance), (migrations) =>
-    called(instance, async () => {
+const migrate = (instance: Instance, context: AuthContext) =>
+  Effect.flatMap(planned(instance, context), (migrations) =>
+    called(context, async () => {
       await migrations.runMigrations();
     })
   );
 
-const pending = (instance: Instance) =>
-  Effect.flatMap(planned(instance), (migrations) =>
+const pending = (instance: Instance, context: AuthContext) =>
+  Effect.flatMap(planned(instance, context), (migrations) =>
     Effect.map(
-      called(instance, async () => await migrations.compileMigrations()),
+      called(context, async () => await migrations.compileMigrations()),
       Option.liftPredicate((sql) => sql !== ";")
     )
   );
@@ -334,13 +331,13 @@ export const Service =
 
     return Object.assign(Tag, {
       layer: Layer.effect(Tag, built),
-      migrate: Tag.use(({ instance: auth }) => migrate(auth)),
-      pending: Tag.use(({ instance: auth }) => pending(auth)),
+      migrate: Tag.use(({ instance: auth, context }) => migrate(auth, context)),
+      pending: Tag.use(({ instance: auth, context }) => pending(auth, context)),
       routes: (options?: {
         readonly paths?: ReadonlyArray<`/${string}`> | undefined;
       }) =>
         Layer.unwrap(
-          Tag.useSync(({ instance: auth }) => {
+          Tag.useSync(({ instance: auth, context }) => {
             const base = (auth.options.basePath ?? "/api/auth").replace(
               /^\/+/u,
               ""
@@ -356,7 +353,7 @@ export const Service =
               Effect.flatMap((request) =>
                 Effect.orDie(
                   called(
-                    auth,
+                    context,
                     async (signal) =>
                       await auth.handler(new Request(request, { signal }))
                   )
@@ -491,7 +488,12 @@ export interface AccessTokenOptions {
  */
 export const accessToken =
   ({ resource }: AccessTokenOptions) =>
-  async (auth: Instance, request: Request): Promise<Lookup<JWTPayload>> => {
+  async (
+    auth: Instance & {
+      readonly $context: Promise<{ readonly baseURL: string }>;
+    },
+    request: Request
+  ): Promise<Lookup<JWTPayload>> => {
     const { oauthProviderResourceClient } =
       await import("@better-auth/oauth-provider/resource-client");
 
@@ -634,7 +636,7 @@ export const layer = <
   >(
     descriptor,
     Effect.gen(function* () {
-      const { instance } = yield* service;
+      const { instance, context } = yield* service;
 
       return ({ scheme }: { readonly scheme: keyof S & string }) =>
         Effect.gen(function* () {
@@ -647,7 +649,7 @@ export const layer = <
           const chosen: S[keyof S & string] = descriptor.security[scheme];
 
           const found = yield* called(
-            instance,
+            context,
             async () => await lookup(instance, withChosenAlone(chosen, web))
           ).pipe(
             Effect.mapError(({ reason }) =>
