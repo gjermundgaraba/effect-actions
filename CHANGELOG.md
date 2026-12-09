@@ -41,6 +41,7 @@
 ### Examples
 
 - **`notes-service` keeps retries with `idempotencyKey`.** `CreateNote` names `requestId` as its `idempotencyKey`, and every entrypoint provides `Action.layerIdempotency` beside its store, in place of the example's own deduplication: a key reused with changed content fails with the built-in `InvalidInput` (400) where it failed with `RequestConflict` (409), which is gone, and an answer is kept 24 hours where the store kept it for good. No library API changes.
+- **`shopping-carts` and `better-auth-notes` create their tables with migrations.** Their SQL stores read rows with `SqlSchema.findAll` and `findOne` and create their tables with a `Migrator.fromRecord` migration run as the store builds and recorded in the store's own migrations table, so a copied application adds a numbered migration to change its schema, and two copied stores on one database each run theirs. A database the earlier `CREATE TABLE IF NOT EXISTS` created fails that first migration at every start: delete it, or give the copied migration `IF NOT EXISTS`.
 
 ## 0.42.0
 
