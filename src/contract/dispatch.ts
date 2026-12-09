@@ -12,10 +12,9 @@ import {
 import type { Tracer } from "effect";
 
 import type * as Action from "./Action.js";
-import type { Keyed } from "./caller.js";
-import type { Codec } from "./codec.js";
+import type { Keyed, Admit } from "./caller.js";
+import type { Codec, ErasedValue } from "./codec.js";
 import { projectedErrors } from "./declared.js";
-import type { Admit, ErasedValue } from "./implementation.js";
 import { reportedTo, streamReportedTo } from "./progress.js";
 import type { Reporting } from "./progress.js";
 import { elementOf } from "./stream.js";

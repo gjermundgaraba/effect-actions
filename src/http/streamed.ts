@@ -12,12 +12,11 @@ import type { HttpClientResponse } from "effect/http";
 import { HttpApiSchema } from "effect/http-api";
 
 import type * as Action from "../contract/Action.js";
-import type { Codec } from "../contract/codec.js";
+import type { Codec, ErasedValue } from "../contract/codec.js";
 import type {
   ErasedHandler,
   ErasedStreamHandler,
 } from "../contract/dispatch.js";
-import type { ErasedValue } from "../contract/implementation.js";
 import { answerFrom, elementsFrom, Progressed } from "../contract/progress.js";
 import type { CallOptions, Reporting } from "../contract/progress.js";
 import { concealed } from "../contract/reported.js";

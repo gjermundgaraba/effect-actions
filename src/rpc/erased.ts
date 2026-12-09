@@ -31,7 +31,7 @@ import type {
   ErasedStreamMethod,
 } from "../contract/call.js";
 import { Anyone, principalOf } from "../contract/caller.js";
-import type { Codec } from "../contract/codec.js";
+import type { Codec, ErasedValue } from "../contract/codec.js";
 import { bindingErrors, eventErrors } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
 import { Dispatched } from "../contract/dispatch.js";
@@ -42,7 +42,7 @@ import type {
 import { Unavailable } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
 import type { Feed } from "../contract/feed.js";
-import type { Entry, ErasedValue } from "../contract/implementation.js";
+import type { Entry } from "../contract/implementation.js";
 import { pageOf, rpcPageOf } from "../contract/pages.js";
 import { answerFrom, elementsFrom } from "../contract/progress.js";
 import type { Reporting, Progressed } from "../contract/progress.js";

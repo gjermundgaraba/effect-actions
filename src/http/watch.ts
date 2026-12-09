@@ -1,8 +1,8 @@
 import { Effect, Predicate, Stream } from "effect";
 import { HttpClientError } from "effect/http";
 
+import type { ErasedValue } from "../contract/codec.js";
 import * as Event from "../contract/Event.js";
-import type { ErasedValue } from "../contract/implementation.js";
 import { fedOf } from "../contract/pages.js";
 import type { Fed, Page } from "../contract/pages.js";
 import type { AnySubscription, Pushed } from "../contract/push.js";

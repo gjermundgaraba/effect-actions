@@ -46,9 +46,9 @@ import type { BuildError, Contract } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
 import { reservedList, reservedNames } from "../contract/names.js";
+import type { Known } from "../contract/options.js";
 import { provideServed, servingOf } from "../contract/serving.js";
 import type {
-  Known,
   Member,
   MiddlewareOf,
   Selected,

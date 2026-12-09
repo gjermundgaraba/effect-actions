@@ -1,7 +1,6 @@
 import { Effect, Predicate, Schema } from "effect";
 
-import type { Codec } from "./codec.js";
-import type { ErasedValue } from "./implementation.js";
+import type { Codec, ErasedValue } from "./codec.js";
 
 export const canonical = (value: ErasedValue): string =>
   JSON.stringify(value, (_key, nested: ErasedValue) =>

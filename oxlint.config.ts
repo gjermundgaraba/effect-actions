@@ -44,7 +44,7 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/authentication/Authentication.ts",
         "src/cli/{ActionCli,commands}.ts",
-        "src/contract/{Action,call,client,serving,watch}.ts",
+        "src/contract/{Action,call,client,options,serving,watch}.ts",
         "src/http/{ActionHttp,client}.ts",
         "src/mcp/{ActionMcp,client}.ts",
         "src/rpc/ActionRpc.ts",

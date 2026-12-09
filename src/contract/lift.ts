@@ -1,8 +1,7 @@
 import { Predicate, Schema, SchemaAST } from "effect";
 
 import { unsuspended } from "./ast.js";
-import type { Codec } from "./codec.js";
-import type { ErasedValue } from "./implementation.js";
+import type { Codec, ErasedValue } from "./codec.js";
 import { kindOf, Media } from "./media.js";
 import type { Kind } from "./media.js";
 

@@ -17,10 +17,9 @@ import {
   sentInput,
 } from "../contract/call.js";
 import type { Call, CheckedMethod } from "../contract/call.js";
-import type { Codec } from "../contract/codec.js";
+import type { Codec, ErasedValue } from "../contract/codec.js";
 import type { BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
-import type { ErasedValue } from "../contract/implementation.js";
 import type { Receiving } from "../contract/receiving.js";
 import { Answering, answeringOf } from "../contract/stream.js";
 import type { Answer, StreamOf } from "../contract/stream.js";

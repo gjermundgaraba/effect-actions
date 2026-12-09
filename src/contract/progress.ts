@@ -11,8 +11,7 @@ import {
 } from "effect";
 import type { Scope } from "effect";
 
-import type { Codec } from "./codec.js";
-import type { ErasedValue } from "./implementation.js";
+import type { Codec, ErasedValue } from "./codec.js";
 
 export interface Reporting {
   readonly progress: (value: ErasedValue) => Effect.Effect<void>;

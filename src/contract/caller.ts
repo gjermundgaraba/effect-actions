@@ -12,6 +12,8 @@ export const Anyone: unique symbol = Symbol.for(
   "@gjermundgaraba/effect-actions/Anyone"
 );
 
+export type Admit = Effect.Effect<void, unknown, unknown>;
+
 export interface Proving {
   readonly identity: { readonly key: string };
 }

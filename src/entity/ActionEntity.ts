@@ -29,6 +29,7 @@ import type {
 } from "../authentication/provider.js";
 import * as Action from "../contract/Action.js";
 import type { Call } from "../contract/call.js";
+import type { ErasedValue } from "../contract/codec.js";
 import type { Handling, WrittenHandler } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
@@ -41,7 +42,6 @@ import {
 import type {
   Contract as AnyContract,
   ErasedAuthorize,
-  ErasedValue,
 } from "../contract/implementation.js";
 import type { Only } from "../contract/listed.js";
 import { memoized, projected } from "../contract/memo.js";

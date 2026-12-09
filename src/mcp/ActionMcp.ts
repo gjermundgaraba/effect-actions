@@ -28,7 +28,7 @@ import { asCaller } from "../authentication/refusal.js";
 import type * as Action from "../contract/Action.js";
 import { inputParseOptions } from "../contract/call.js";
 import { Anyone, assertAuthentication } from "../contract/caller.js";
-import type { Codec } from "../contract/codec.js";
+import type { Codec, ErasedValue } from "../contract/codec.js";
 import { projectedErrors } from "../contract/declared.js";
 import { wholeOf } from "../contract/dispatch.js";
 import type { Bound, ErasedHandler } from "../contract/dispatch.js";
@@ -39,15 +39,14 @@ import type {
   BuildServices,
   BuildError,
   ContractOf,
-  ErasedValue,
   RequestOf,
 } from "../contract/implementation.js";
 import { liftedFrom, liftOf } from "../contract/lift.js";
 import type { Lift, Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
+import type { Known } from "../contract/options.js";
 import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
 import type {
-  Known,
   Member,
   SelectedOf,
   Selection,

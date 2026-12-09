@@ -3,6 +3,7 @@ import type { Context } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone } from "./caller.js";
+import type { Admit } from "./caller.js";
 import type { Handling } from "./dispatch.js";
 import { Unauthenticated } from "./errors.js";
 import type { Refusal } from "./errors.js";
@@ -10,8 +11,6 @@ import type * as Event from "./Event.js";
 import type { Run } from "./feed.js";
 import { projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
-
-export type ErasedValue = Action.Any["input"]["Type"];
 
 export type Contract = Action.Any | Event.Any;
 
@@ -27,9 +26,7 @@ export type ErasedAuthorize<C = Contract> = (
   contract: C
 ) => Effect.Effect<void, unknown, unknown>;
 
-export type Admit = Effect.Effect<void, unknown, unknown>;
-
-export interface Admitted<B> {
+interface Admitted<B> {
   readonly built: B;
   readonly admit: Admit;
 }
@@ -42,7 +39,7 @@ export interface ActionEntry {
   readonly prepared: Prepared<Handling>;
 }
 
-export interface EventEntry {
+interface EventEntry {
   readonly _tag: "Event";
   readonly contract: Event.Any;
   readonly prepared: Prepared<Run>;
@@ -178,7 +175,7 @@ export type ContractOf<App> = App extends {
   ? C
   : never;
 
-export type ServingOf<
+type ServingOf<
   Held extends Contract,
   Listed extends Contract,
 > = Held extends unknown

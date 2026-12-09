@@ -14,11 +14,11 @@ import {
 import type * as Action from "./Action.js";
 import { principalOf } from "./caller.js";
 import { canonicalInput } from "./canonical.js";
+import type { ErasedValue } from "./codec.js";
 import { projectedErrors } from "./declared.js";
 import { sha256Hex } from "./digest.js";
 import type { Keeping } from "./dispatch.js";
 import { InvalidInput } from "./errors.js";
-import type { ErasedValue } from "./implementation.js";
 import { declaredStatus, isTransientStatus } from "./status.js";
 
 export const Kept = Schema.Struct({

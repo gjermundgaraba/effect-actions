@@ -3,7 +3,7 @@ import type { Context, Layer } from "effect";
 import { Prompt, Tool, Toolkit } from "effect/ai";
 
 import type * as Action from "../contract/Action.js";
-import type { Codec } from "../contract/codec.js";
+import type { Codec, ErasedValue } from "../contract/codec.js";
 import { projectedErrors } from "../contract/declared.js";
 import { wholeOf } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
@@ -14,18 +14,16 @@ import type {
   ContractOf,
   RequestOf,
   Serving,
-  ErasedValue,
 } from "../contract/implementation.js";
 import { liftedFrom, liftOf } from "../contract/lift.js";
 import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
+import type { Known, OptionalUnless } from "../contract/options.js";
 import { progressSink } from "../contract/progress.js";
 import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
 import type {
-  Known,
   Member,
   Offered,
-  OptionalUnless,
   SelectedOf,
   ServedActions,
 } from "../contract/serving.js";

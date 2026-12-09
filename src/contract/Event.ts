@@ -14,12 +14,12 @@ import { authorizerOf } from "./authorizer.js";
 import type { Deferred, ErasedAuthorizer } from "./authorizer.js";
 import { Anyone, assertCaller } from "./caller.js";
 import { codecOf } from "./codec.js";
-import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
+import type { Codec, CodecOf, Fields, NoInput, ErasedValue } from "./codec.js";
 import type { Refusal, Unavailable } from "./errors.js";
 import { sourcesOf } from "./feed.js";
 import type { Events, KeyOptions } from "./hub.js";
 import { eventEntry, Implementation } from "./implementation.js";
-import type { Authorize, ErasedValue, Protected } from "./implementation.js";
+import type { Authorize, Protected } from "./implementation.js";
 import { assertEventName, assertOnce } from "./names.js";
 import type { Gap, OccurrenceSchema } from "./occurrence.js";
 

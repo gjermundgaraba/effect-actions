@@ -1,6 +1,6 @@
 import { Context, Duration, Effect, Equal, Hash, RcMap, Scope } from "effect";
 
-import type { ErasedValue } from "./implementation.js";
+import type { ErasedValue } from "./codec.js";
 
 class Lease implements Equal.Equal {
   readonly key: string;

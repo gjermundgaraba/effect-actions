@@ -9,12 +9,13 @@ import {
 } from "effect";
 
 import { jsonRoundTrip } from "./call.js";
+import type { Admit } from "./caller.js";
 import { canonical, canonicalInput } from "./canonical.js";
+import type { ErasedValue } from "./codec.js";
 import { sha256Hex } from "./digest.js";
 import type * as Event from "./Event.js";
 import { attachmentsOf, Events, reaches } from "./hub.js";
 import type { Checking } from "./hub.js";
-import type { Admit, ErasedValue } from "./implementation.js";
 import { makeLeases } from "./lease.js";
 import type { Leases } from "./lease.js";
 import type { Entry, Log, Logged, Read } from "./log.js";

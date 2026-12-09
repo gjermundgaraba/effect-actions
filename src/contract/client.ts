@@ -10,7 +10,7 @@ import type { Cause, Scope } from "effect";
 import type * as Action from "./Action.js";
 import { checked, checkedStream, jsonRoundTrip, sentInput } from "./call.js";
 import type { Call, CheckedInput, CheckedMethod } from "./call.js";
-import type { Codec } from "./codec.js";
+import type { Codec, ErasedValue } from "./codec.js";
 import { projectedErrors } from "./declared.js";
 import { Dispatched, failuresThrough } from "./dispatch.js";
 import type { ErasedHandler } from "./dispatch.js";
@@ -23,23 +23,16 @@ import type {
   BuildServices,
   Contract,
   ContractOf,
-  ErasedValue,
   RequestOf,
   Serving,
 } from "./implementation.js";
 import { uniqueKey } from "./memo.js";
 import { assertOnce, heldOnce } from "./names.js";
+import type { Known, OptionalUnless } from "./options.js";
 import { progressSink } from "./progress.js";
 import { polledOn, queuedPush, readOn } from "./push.js";
 import { builtWith, selectFrom, servedOf } from "./serving.js";
-import type {
-  Known,
-  Member,
-  Offered,
-  OptionalUnless,
-  SelectedOf,
-  Served,
-} from "./serving.js";
+import type { Member, Offered, SelectedOf, Served } from "./serving.js";
 import type { Answer } from "./stream.js";
 import { watching } from "./watch.js";
 import type { WatchArgs } from "./watch.js";

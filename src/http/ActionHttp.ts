@@ -39,6 +39,7 @@ import type * as Action from "../contract/Action.js";
 import { inputParseOptions } from "../contract/call.js";
 import { Anyone } from "../contract/caller.js";
 import type { Called } from "../contract/caller.js";
+import type { ErasedValue } from "../contract/codec.js";
 import {
   projectedErrors,
   bindingErrors,
@@ -49,18 +50,14 @@ import type { Certain, ErrorsOf } from "../contract/declared.js";
 import { Dispatched } from "../contract/dispatch.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
-import type {
-  BuildError,
-  Contract,
-  ErasedValue,
-} from "../contract/implementation.js";
+import type { BuildError, Contract } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
+import type { Known } from "../contract/options.js";
 import type { pageOf } from "../contract/pages.js";
 import type { SubscriptionOf } from "../contract/push.js";
 import { provideServed, servedOf, servingOf } from "../contract/serving.js";
 import type {
-  Known,
   Member,
   MiddlewareOf,
   Selected,

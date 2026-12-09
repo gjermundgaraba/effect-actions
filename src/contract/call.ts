@@ -1,9 +1,8 @@
 import { Effect, Predicate, Schema, Stream } from "effect";
 
 import type * as Action from "./Action.js";
-import type { Codec } from "./codec.js";
+import type { Codec, ErasedValue } from "./codec.js";
 import { InvalidInput } from "./errors.js";
-import type { ErasedValue } from "./implementation.js";
 import type { CallOptions, ProgressArgs } from "./progress.js";
 
 export type Call<A extends Action.Any, R> = {} extends A["input"]["Encoded"]

@@ -5,6 +5,7 @@ import type { HttpClient } from "effect/http";
 
 import * as Action from "../contract/Action.js";
 import type { CheckedMethod } from "../contract/call.js";
+import type { ErasedValue } from "../contract/codec.js";
 import {
   projectedErrors,
   bindingErrors,
@@ -17,7 +18,6 @@ import type {
   ActionEntry,
   ContractOf,
   Entry,
-  ErasedValue,
   BuildServices,
   BuildError,
   RequestOf,
@@ -25,12 +25,12 @@ import type {
 } from "../contract/implementation.js";
 import { selection } from "../contract/listed.js";
 import { assertDistinct, assertKnown } from "../contract/names.js";
+import type { Known } from "../contract/options.js";
 import { progressSink } from "../contract/progress.js";
 import type { CallOptions } from "../contract/progress.js";
 import type { Receiving } from "../contract/receiving.js";
 import { assertHeld, notHeld, selectFrom } from "../contract/serving.js";
 import type {
-  Known,
   Member,
   Selected,
   SelectedOf,

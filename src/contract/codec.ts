@@ -2,6 +2,8 @@ import { Schema } from "effect";
 
 export type Codec = Schema.Codec<unknown>;
 
+export type ErasedValue = Codec["Type"];
+
 export type Fields = Readonly<Record<string, Codec>>;
 
 export const NoInput = Schema.Record(Schema.String, Schema.Never);
