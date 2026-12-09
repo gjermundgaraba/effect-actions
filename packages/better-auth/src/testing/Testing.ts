@@ -1,4 +1,3 @@
-import type { AuthContext } from "@better-auth/core";
 import { testUtils } from "better-auth/plugins";
 import type { TestCookie, TestHelpers } from "better-auth/plugins";
 import { Effect } from "effect";
@@ -30,12 +29,9 @@ export const signedIn = <Self, Id extends string, A extends Instance, E, R>(
   service: ServiceClass<Self, Id, A, E, R>,
   fields: { readonly email: string } & Parameters<TestHelpers["createUser"]>[0]
 ): Effect.Effect<SignedIn, never, Self> =>
-  service.use(({ instance }) =>
+  service.use(({ context }) =>
     Effect.promise(async () => {
-      const { test } = testUtils().init(
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        (await instance.$context) as AuthContext
-      ).context;
+      const { test } = testUtils().init(context).context;
 
       const user = await test.saveUser(test.createUser(fields));
 

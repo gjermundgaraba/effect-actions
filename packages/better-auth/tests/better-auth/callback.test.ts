@@ -89,12 +89,10 @@ const signUp = (email: string) =>
   );
 
 const userOf = (email: string) =>
-  Auth.use(({ instance }) =>
-    Effect.promise(async () => {
-      const { internalAdapter } = await instance.$context;
-
-      return await internalAdapter.findUserByEmail(email);
-    })
+  Auth.use(({ context }) =>
+    Effect.promise(
+      async () => await context.internalAdapter.findUserByEmail(email)
+    )
   );
 
 describe("BetterAuth.callback", () => {
