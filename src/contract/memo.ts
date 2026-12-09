@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import type { Scope } from "effect";
 
-export const uniqueKey = (): string => Math.random().toString(36).slice(2);
+export const uniqueKey = (): string => globalThis.crypto.randomUUID();
 
 export interface Memoized<S, E, R> {
   readonly key: Context.Key<S, S>;
