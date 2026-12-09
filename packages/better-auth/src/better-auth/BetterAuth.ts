@@ -295,12 +295,10 @@ const migrate = (instance: Instance) =>
 
 const pending = (instance: Instance) =>
   Effect.flatMap(planned(instance), (migrations) =>
-    migrations.toBeCreated.length +
-      migrations.toBeAdded.length +
-      migrations.toBeAddedIndexes.length ===
-    0
-      ? Effect.succeed("")
-      : called(instance, async () => await migrations.compileMigrations())
+    Effect.map(
+      called(instance, async () => await migrations.compileMigrations()),
+      Option.liftPredicate((sql) => sql !== ";")
+    )
   );
 
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
@@ -332,16 +330,20 @@ export type ServiceClass<
    */
   readonly migrate: Effect.Effect<void, BetterAuthError | SchemaDrift, Self>;
   /**
-   * The SQL `migrate` would run now, empty when Better Auth's tables are current, failing with
+   * The SQL `migrate` would run now, `None` when Better Auth's tables are current, failing with
    * `SchemaDrift` as `migrate` does: to review a plugin's or an upgrade's schema change before it
-   * runs, or to fail startup on one, `Effect.filterOrFail(Auth.pending, (sql) => sql === "", …)`,
+   * runs, or to fail startup on one, `Effect.filterOrFail(Auth.pending, Option.isNone, …)`,
    * leaving the change to a migration of the application's own.
    *
    * **Gotchas**
    *
    * - Over an adapter other than `BetterAuth.database` it dies, as `migrate` does.
    */
-  readonly pending: Effect.Effect<string, BetterAuthError | SchemaDrift, Self>;
+  readonly pending: Effect.Effect<
+    Option.Option<string>,
+    BetterAuthError | SchemaDrift,
+    Self
+  >;
   /**
    * Native routes serving Better Auth's own endpoints, everything under its `basePath`
    * (`/api/auth` when left out), or only the `paths` under it given.
