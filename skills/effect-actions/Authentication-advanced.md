@@ -88,6 +88,6 @@ export const download = Layer.unwrap(
 
 `RequestPolicy`'s middleware, provided to a route layer, runs before that layer's authentication, so a request from a foreign `Host` or `Origin` is refused 403 before its credential is read, never challenged. [ActionHttp.md](ActionHttp.md#check-host-and-origin) builds and provides it; [kitchen-sink/test/request-policy.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/test/request-policy.test.ts) asserts the order. It does not cover the Bearer provider's discovery, which is public and answers before routing, as `Authentication.LayerOptions.protectedResource` says.
 
-## Refuse outside the router
+## Admit outside the router
 
-For a caller the router never routes, such as a Node `upgrade` handler admitting a socket, read the token with `Authentication.bearerTokenOf` and answer a refusal with `Authentication.refusalResponse`, whose JSDoc holds the rest.
+A caller the router never routes, such as a Node `upgrade` handler admitting a socket, is admitted with `Authentication.admit`, whose JSDoc holds the rest. `Authentication.refusalResponse` renders only a refusal no provider verified, such as a forward-auth check's challenge.
