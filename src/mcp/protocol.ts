@@ -20,35 +20,6 @@ export const defaultPath = "/mcp";
 
 export const isObjectSchema = Schema.is(McpSchema.ToolJson);
 
-const isJson = Schema.is(Schema.Json);
-
-const definitionsReferenced = (value: Schema.Json): readonly string[] => {
-  if (
-    value === null ||
-    Predicate.isString(value) ||
-    Predicate.isNumber(value) ||
-    Predicate.isBoolean(value)
-  ) {
-    return [];
-  }
-
-  if (Array.isArray(value)) {
-    return value.flatMap(definitionsReferenced);
-  }
-
-  return Object.entries(value).flatMap(([field, nested]) => {
-    if (field !== "$ref") {
-      return definitionsReferenced(nested);
-    }
-
-    const [scope, key] = Predicate.isString(nested)
-      ? (JsonPointer.parseUriFragment(nested) ?? [])
-      : [];
-
-    return scope === "$defs" && key !== undefined ? [key] : [];
-  });
-};
-
 const definitionReferenced = (
   schema: JsonSchema.JsonSchema
 ): string | undefined => {
@@ -63,65 +34,45 @@ const inlineRoot = (
   schema: JsonSchema.JsonSchema | undefined,
   definitions: JsonSchema.Definitions,
   inlined: readonly string[]
-): readonly [JsonSchema.JsonSchema | undefined, readonly string[]] => {
+): JsonSchema.JsonSchema | undefined => {
   const key = schema === undefined ? undefined : definitionReferenced(schema);
 
   if (key === undefined) {
-    return [schema, inlined];
+    return schema;
   }
 
   return inlined.includes(key)
-    ? [undefined, inlined]
+    ? undefined
     : inlineRoot(definitions[key], definitions, [...inlined, key]);
 };
 
-const withoutUnreferenced = (
-  root: JsonSchema.JsonSchema,
-  definitions: JsonSchema.Definitions,
-  inlined: readonly string[]
-): JsonSchema.Definitions => {
-  const referenced = new Set(
-    [root, ...Object.values(definitions)].flatMap((definition) =>
-      isJson(definition) ? definitionsReferenced(definition) : []
-    )
-  );
+const encodedSide = (ast: SchemaAST.AST): SchemaAST.AST => {
+  const last = ast.encoding?.at(-1);
 
-  const unreferenced = inlined.filter(
-    (name) => Object.hasOwn(definitions, name) && !referenced.has(name)
-  );
-
-  return unreferenced.length === 0
-    ? definitions
-    : withoutUnreferenced(
-        root,
-        Object.fromEntries(
-          Object.entries(definitions).filter(
-            ([name]) => !unreferenced.includes(name)
-          )
-        ),
-        inlined
-      );
+  return last === undefined ? ast : encodedSide(last.to);
 };
 
 export const toolJsonSchema = (
   schema: Schema.Top,
   strict: boolean
 ): JsonSchema.JsonSchema | undefined => {
+  const top = encodedSide(Schema.toCodecJson(schema).ast);
+
   const document = Schema.toJsonSchemaDocument(schema, {
     onExcessProperty: strict ? "error" : "ignore",
+    referencePolicy: ({ ast, identifier, occurrences }) =>
+      ast === top && occurrences === 1 ? undefined : identifier,
   });
 
-  const [root, inlined] = inlineRoot(document.schema, document.definitions, []);
+  const root = inlineRoot(document.schema, document.definitions, []);
 
   if (root === undefined) {
     return undefined;
   }
 
-  const definitions = withoutUnreferenced(root, document.definitions, inlined);
-
-  return Object.keys(definitions).length === 0
+  return Object.keys(document.definitions).length === 0
     ? root
-    : { ...root, $defs: definitions };
+    : { ...root, $defs: document.definitions };
 };
 
 export const fieldKey = "io.github.gjermundgaraba.effect-actions/field";
