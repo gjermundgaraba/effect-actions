@@ -105,28 +105,14 @@ const Challenged = Schema.fromJsonString(
 const challengeAnswerByteLimit = 4096;
 
 const textOf = (response: HttpClientResponse.HttpClientResponse) =>
-  Effect.suspend(() => {
-    const decoder = new TextDecoder();
-
-    return response.stream.pipe(
-      Stream.scan(
-        () => ({ bytes: 0, text: "" }),
-        ({ bytes, text }, chunk: Uint8Array) => ({
-          bytes: bytes + chunk.length,
-          text: text + decoder.decode(chunk, { stream: true }),
-        })
-      ),
-      Stream.takeUntil(({ bytes }) => bytes > challengeAnswerByteLimit),
-      Stream.runLast,
-      Effect.map((last) =>
-        Option.map(
-          Option.filter(last, ({ bytes }) => bytes <= challengeAnswerByteLimit),
-          ({ text }) => text + decoder.decode()
-        )
-      ),
-      Effect.orElseSucceed(() => Option.none<string>())
-    );
-  });
+  response.stream.pipe(
+    Stream.limitBytes<unknown, never>(challengeAnswerByteLimit, () =>
+      Stream.fail(undefined)
+    ),
+    Stream.decodeText,
+    Stream.mkString,
+    Effect.option
+  );
 
 export const challenged = (
   posting: Posting,
