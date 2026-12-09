@@ -19,7 +19,7 @@ node --import tsx examples/assistant/src/cli.ts list-tasks -a grace --json 2>/de
 vp test examples/assistant
 ```
 
-The agent and each command are separate processes. They share one directory, named by `ASSISTANT_TASKS` and kept in the system's temporary directory by default, whose `tasks` file holds the tasks as JSON. Running the agent again adds the same tasks again: delete the directory to start over.
+The agent and each command are separate processes. They share one directory, named by `ASSISTANT_TASKS` and kept in the system's temporary directory by default. Running the agent again adds the same tasks again: delete the directory to start over.
 
 ## Layout
 

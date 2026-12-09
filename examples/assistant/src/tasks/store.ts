@@ -5,6 +5,8 @@ import { Task, TaskNotFound } from "./Tasks.js";
 
 type TaskList = readonly Task[];
 
+const key = "tasks";
+
 const make = Effect.gen(function* () {
   const store = KeyValueStore.toSchemaStore(
     yield* KeyValueStore.KeyValueStore,
@@ -12,11 +14,11 @@ const make = Effect.gen(function* () {
   );
 
   const load = store
-    .get("tasks")
+    .get(key)
     .pipe(Effect.map(Option.getOrElse((): TaskList => [])), Effect.orDie);
 
   const save = (tasks: TaskList) =>
-    store.set("tasks", tasks).pipe(
+    store.set(key, tasks).pipe(
       Effect.tap(() => Effect.log(`Saved ${tasks.length} tasks.`)),
       Effect.orDie
     );
