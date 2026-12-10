@@ -195,7 +195,13 @@ export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
-  /** The instance's awaited `$context`, Better Auth's `AuthContext`, such as its `internalAdapter` or `authCookies`. */
+  /**
+   * The instance's awaited `$context`, Better Auth's `AuthContext`, such as its `internalAdapter` or `authCookies`.
+   *
+   * **Gotchas**
+   *
+   * - A call through it, such as `internalAdapter.findUserById`, has no Effect wrapper as `api` has, so it runs outside the caller's context and transaction, as a call on `instance.api` does: `database`'s gotchas say what that does.
+   */
   readonly context: AuthContext;
   /**
    * Calls the instance's `api` as an Effect in the caller's context and transaction, such as
@@ -318,6 +324,10 @@ export type ServiceClass<
    * when left out, and the OAuth authorization server's metadata at the root,
    * `/.well-known/oauth-authorization-server` followed by the issuer's path, where an MCP client
    * looks for it, which `@better-auth/oauth-provider` answers and an instance without it answers 404.
+   *
+   * **Gotchas**
+   *
+   * - It serves every endpoint of the instance and its plugins, such as `update-user`, `unlink-account` or `get-access-token`, whether the application uses it or not, and `disabledPaths` blocks only the paths it lists: to serve an allow list, add a plugin whose `onRequest` answers every other path `{ response: new Response(null, { status: 404 }) }`, which these routes run and `api` and `layer` never do.
    */
   readonly routes: Layer.Layer<
     never,
@@ -578,6 +588,7 @@ const withChosenAlone = (
  * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header and an API key's none, as `apiKeyGetter` reads it: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
  * - An API key reaches Better Auth only through `apiKeyGetter`: give `apiKey()` `customAPIKeyGetter: BetterAuth.apiKeyGetter`, with `enableSessionForAPIKeys: true`, or every key is refused with a 401.
  * - A descriptor with an API key scheme in the query throws when `layer` is called: Better Auth reads no credential from the query.
+ * - The cookies Better Auth answers the lookup with reach the response before `identity` runs, so a caller `identity` refuses, such as for its origin or its membership, still has its session renewed and gets the renewed cookie.
  * - A cookie Better Auth renews never reaches an `ActionRpc` client, as `Authentication.Verify` says.
  * - `apiKey()` rate-limits each key to 10 requests a day unless its `rateLimit` option says otherwise, so a key's 11th call that day is `Action.Unavailable`: the plugin writes the limit onto each key as it creates it, so a changed `rateLimit` reaches only keys created after, and `rateLimit: { enabled: false }` lifts it for every key.
  */
