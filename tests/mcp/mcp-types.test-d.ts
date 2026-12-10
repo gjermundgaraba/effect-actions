@@ -248,13 +248,13 @@ const stored = Action.implement(
 );
 
 expectTypeOf(
-  ActionMcp.layerHttp([mixed, stored], { ...options, actions: [Open] })
+  ActionMcp.layerHttp([mixed, stored], { ...options, contracts: [Open] })
 ).toEqualTypeOf<
   Layer.Layer<never, Cause.IllegalArgumentError, HttpRouter.HttpRouter>
 >();
 
 expectTypeOf(
-  ActionMcp.runStdio([mixed, stored], { ...options, actions: [Private] })
+  ActionMcp.runStdio([mixed, stored], { ...options, contracts: [Private] })
 ).toEqualTypeOf<
   Effect.Effect<void, Cause.IllegalArgumentError, Stdio.Stdio | Caller | Region>
 >();
@@ -263,7 +263,7 @@ const verify = Authentication.layer(Login, () => Effect.succeed("c"));
 
 const remote = ActionMcp.layerHttp([mixed, stored], {
   ...options,
-  actions: [Private],
+  contracts: [Private],
   authentication: Login,
 });
 
@@ -276,7 +276,7 @@ expectTypeOf<Layer.Services<typeof remote>>().toEqualTypeOf<
 ActionMcp.layerHttp(mixed, {
   ...options,
   // @ts-expect-error -- An action none of the implementations holds.
-  actions: [Action.make("closed", read)],
+  contracts: [Action.make("closed", read)],
 });
 
 const erasedMixed: Action.AnyImplementation = mixed;
@@ -286,7 +286,7 @@ expectTypeOf<
     ReturnType<
       typeof ActionMcp.layerHttp<
         typeof erasedMixed,
-        { readonly actions: readonly [typeof Open] },
+        { readonly contracts: readonly [typeof Open] },
         never,
         never,
         undefined

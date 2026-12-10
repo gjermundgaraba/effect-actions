@@ -163,7 +163,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `InvalidInput` with `issues`, from a handler | `src/attachments/handlers.ts` |
 | `layer`, one builder run for an implementation two ports serve | `src/routes.ts` (`builders`), `src/server.ts`, `test/routes.test.ts` |
 | `client` | `src/agent.ts`, `test/issues/issues.test.ts` |
-| `client`: `actions` | `test/issues/issues.test.ts` |
+| `client`: `contracts` | `test/issues/issues.test.ts` |
 | `Any`, an authorizer's parameter | `src/identity/authorize.ts` |
 
 ### Authentication
@@ -208,7 +208,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `make`: `prefix`, `authentication`, `error` | `src/Api.ts` (`Http`) |
 | A second binding for a second identity | `src/Api.ts` (`AdminHttp`) |
 | One action in two bindings | `src/Api.ts` (`GetStatus`), `src/routes.ts` (`adminRoutes`) |
-| `layer`: `actions` | `src/routes.ts` (`api`) |
+| `layer`: `contracts` | `src/routes.ts` (`api`) |
 | `layer`: `middleware` | `src/routes.ts` (`api`), `src/identity/quota.ts` (`HttpQuota`) |
 | `Http.api`, `Http.prefix`: the OpenAPI document and Swagger UI | `src/routes.ts` (`documentation`) |
 | A request body limit | `src/server.ts` |
@@ -234,7 +234,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | --- | --- |
 | `layerHttp`, public and protected tools together | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `authentication`, `instructions` | `src/routes.ts` (`mcp`) |
-| `layerHttp`: `actions`, one action left off | `src/routes.ts` (`mcp`), `src/Actions.ts` (`Tools`) |
+| `layerHttp`: `contracts`, one action left off | `src/routes.ts` (`mcp`), `src/Actions.ts` (`Tools`) |
 | `layerHttp`: `allowedOrigins` | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `features`, a resource and a prompt | `src/issues/guide.ts` |
 | CORS for a browser MCP client | `src/cors.ts` |
@@ -262,7 +262,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 
 | Export or option | File |
 | --- | --- |
-| `make`: `actions`, `needsApproval` (a boolean rule) | `src/issues/assistant.ts` |
+| `make`: `contracts`, `needsApproval` (a boolean rule) | `src/issues/assistant.ts` |
 | `toolkit` given to `LanguageModel` | `src/issues/assistant.ts` (`triage`) |
 | `layer`, and the caller per turn | `src/agent.ts` |
 | `toolkit` and the model yielded in a builder | `src/assistant/handlers.ts` |
@@ -305,8 +305,8 @@ Left out because this application has no honest place for them:
 - `Authentication.admit` and `refusalResponse`. They serve a caller the router never routes, such as a Node `upgrade` handler. Every caller here is routed: the socket is Effect's own WebSocket route, authenticated per message.
 - A descriptor with `HttpApiSecurity.basic`, and an API key in the query.
 - `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.contracts`. `mcp._meta`.
-- `ActionCli.command` and `remoteCommand`, one action as one command; `make`'s and `remote`'s `actions`. Both CLIs here are aggregates of every action, and the remote one reads its client from `Config`. `subcommands` and `toUserError`, a command written by hand: [notes-service](../notes-service/) has two.
-- `ActionRpc.layer`'s `actions` and `ActionRpc.client`'s options.
+- `ActionCli.command` and `remoteCommand`, one action as one command; `make`'s and `remote`'s `contracts`. Both CLIs here are aggregates of every action, and the remote one reads its client from `Config`. `subcommands` and `toUserError`, a command written by hand: [notes-service](../notes-service/) has two.
+- `ActionRpc.layer`'s `contracts` and `ActionRpc.client`'s options.
 - A binding's other fields, `Http.actions`, `Http.error` and `Http.authentication`.
 - `ActionMcp`'s `path`, `description`, `websiteUrl`, `icons`, `extensions`, `allowSubscriptions` and `requestScoped` ([notes-service](../notes-service/) has it), and `McpCallError`; `fetchClient`'s `fetch`.
 - `needsApproval` as an Effect reading the caller: the rule here is a boolean of the action.

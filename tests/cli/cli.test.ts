@@ -2067,7 +2067,7 @@ it.effect(
 
       const local = ActionCli.make([app, other], {
         name: "tool",
-        actions: [Read],
+        contracts: [Read],
       });
 
       expect(yield* lines(local, ["read"])).toStrictEqual(['"read"']);
@@ -2080,7 +2080,7 @@ it.effect(
 
       const remote = ActionCli.remote(ActionHttp.make([Read, Write]), {
         name: "tool",
-        actions: [Write],
+        contracts: [Write],
       });
 
       expect(
@@ -2092,7 +2092,7 @@ it.effect(
       const erasedBinding: ActionHttp.Any = ActionHttp.make([Read]);
 
       expect(() =>
-        ActionCli.remote(erasedBinding, { name: "tool", actions: [Write] })
+        ActionCli.remote(erasedBinding, { name: "tool", contracts: [Write] })
       ).toThrow(
         "Listed in actions, but the binding does not hold it: write (add it to the binding's actions)"
       );
@@ -2100,7 +2100,7 @@ it.effect(
 
       const reader = ActionCli.make(app, {
         name: "tool",
-        actions: [Read],
+        contracts: [Read],
         commands: shared,
       });
 
@@ -2165,7 +2165,7 @@ it.effect(
 
       const admin = ActionCli.make(app, {
         name: "admin",
-        actions: [Purge],
+        contracts: [Purge],
       }).pipe(Command.provideSync(Operator, { id: "ops", role: "admin" }));
 
       const users = ActionCli.make(app, { name: "users" }).pipe(

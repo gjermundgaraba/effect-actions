@@ -135,7 +135,7 @@ export const buildErrorOnAcquisitionNotCalls = Effect.gen(function* () {
 });
 
 export const selectionWithItsBuilderAndAuthorization = Effect.gen(function* () {
-  const selected = Action.client(userActions, { actions: [GetUser] });
+  const selected = Action.client(userActions, { contracts: [GetUser] });
   const client = yield* selected;
   const got = client.getUser({ id: "1" });
 

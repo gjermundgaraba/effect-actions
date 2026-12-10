@@ -64,7 +64,7 @@ const protectedEventsThroughIdentityMiddleware = ActionHttp.layer(
   Http,
   [watchedPlainly],
   {
-    actions: [Watched],
+    contracts: [Watched],
     middleware: [NeedsCaller],
   }
 );

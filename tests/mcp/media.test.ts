@@ -1044,14 +1044,17 @@ describe("misplaced media", () => {
       `success, one, optional or a required array: ${misplaced.map(({ name }) => name).join(", ")} ` +
       "(make the image such a field, or give an optional array as a required one, empty when " +
       "absent; an image in input or an error is not served over MCP, so leave that action out " +
-      "of actions)";
+      "of contracts)";
 
     expect(() => ActionMcp.layerHttp([lifted, ...refused], options)).toThrow(
       message
     );
     expect(() => ActionMcp.runStdio(refused, options)).toThrow(message);
     expect(() =>
-      ActionMcp.layerHttp([lifted, ...refused], { ...options, actions: [Shot] })
+      ActionMcp.layerHttp([lifted, ...refused], {
+        ...options,
+        contracts: [Shot],
+      })
     ).not.toThrow();
     expect(() => ActionHttp.make(misplaced)).not.toThrow();
   });

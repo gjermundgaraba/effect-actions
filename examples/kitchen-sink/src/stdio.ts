@@ -17,7 +17,7 @@ import { WorkspaceRegistry } from "./workspaces/registry.js";
 ActionMcp.runStdio([status, identity, issues, attachments], {
   name: "tracker",
   version: "1.0.0",
-  actions: Tools,
+  contracts: Tools,
   features,
 }).pipe(
   Effect.provideService(CurrentMember, demoMembers.ada),

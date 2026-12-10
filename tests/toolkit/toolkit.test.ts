@@ -631,7 +631,7 @@ describe("ActionToolkit.make", () => {
 
         expect(servedByTwoMakeCallsLayers).toStrictEqual([["read"], ["other"]]);
 
-        const reader = ActionToolkit.make(app, { actions: [Read] }).toolkit;
+        const reader = ActionToolkit.make(app, { contracts: [Read] }).toolkit;
 
         const shared = yield* Effect.flatMap(reader, (handled) =>
           Effect.flatMap(handled.handle("read", {}), Stream.runCollect)

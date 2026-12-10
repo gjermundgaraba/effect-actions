@@ -90,7 +90,7 @@ const QueryHttp = ActionHttp.make([Identify, Ping], {
 const serveKeyed = (seen: string[], served: "identify" | "ping") =>
   serveWithContext(
     ActionHttp.layer(QueryHttp, app, {
-      actions: [served === "identify" ? Identify : Ping],
+      contracts: [served === "identify" ? Identify : Ping],
     }).pipe(Layer.provide(Authentication.layer(QueryKey, verifier(seen))))
   );
 

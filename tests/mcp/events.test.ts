@@ -350,7 +350,7 @@ describe("MCP events over HTTP", () => {
               ActionMcp.layerHttp([makeLog().posted, changes], {
                 name: "events",
                 version: "0",
-                actions: [Posted],
+                contracts: [Posted],
               })
             ),
             Event.layerMemory

@@ -170,13 +170,13 @@ describe("a CLI's watch", () => {
           help(
             ActionCli.make([pinged, posted, changes], {
               name: "cli",
-              actions: [Ping, Posted],
+              contracts: [Ping, Posted],
             })
           ),
           help(
-            ActionCli.remote(Http, { name: "cli", actions: [Ping, Posted] })
+            ActionCli.remote(Http, { name: "cli", contracts: [Ping, Posted] })
           ),
-          help(ActionCli.remote(Http, { name: "cli", actions: [Ping] })),
+          help(ActionCli.remote(Http, { name: "cli", contracts: [Ping] })),
         ]).pipe(
           Effect.provide(
             Testing.layer(async () => new Response(null, { status: 500 }))

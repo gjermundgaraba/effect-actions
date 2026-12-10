@@ -222,7 +222,7 @@ describe("ActionRpc native rpcs", () => {
       Effect.gen(function* () {
         const servers = {
           publicOnly: ActionRpc.layer(Protected, [status, userActions], {
-            actions: [Status],
+            contracts: [Status],
           }),
           noAction: ActionRpc.layer(OnlyNative, []),
         };

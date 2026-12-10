@@ -327,7 +327,7 @@ expectTypeOf<
 >().toEqualTypeOf<Principal>();
 
 const listed = ActionToolkit.make(app, {
-  actions: [ServiceFree, Named],
+  contracts: [ServiceFree, Named],
   needsApproval: (call) => {
     const name: "guarded" | "named" | "service_free" = call.name;
 
@@ -344,7 +344,7 @@ expectTypeOf<typeof listed.toolkit.tools.service_free>().toEqualTypeOf<
 >();
 
 const unlistedImplementationUnbuilt = ActionToolkit.make([left, right], {
-  actions: [Right],
+  contracts: [Right],
 });
 
 expectTypeOf<
@@ -360,13 +360,13 @@ expectTypeOf<
 >().toEqualTypeOf<"right-build">();
 
 // @ts-expect-error -- An action none of the implementations holds.
-ActionToolkit.make(app, { actions: [Left] });
+ActionToolkit.make(app, { contracts: [Left] });
 
 // @ts-expect-error -- No option `needsAproval`.
 ActionToolkit.make(app, { needsAproval: () => true });
 
 // @ts-expect-error -- No option `needsAproval`.
-ActionToolkit.make(app, { actions: [Named], needsAproval: () => true });
+ActionToolkit.make(app, { contracts: [Named], needsAproval: () => true });
 
 const erasedApp: Action.AnyImplementation = app;
 
@@ -375,7 +375,7 @@ expectTypeOf<
     ReturnType<
       typeof ActionToolkit.make<
         typeof erasedApp,
-        { readonly actions: readonly [typeof Named] }
+        { readonly contracts: readonly [typeof Named] }
       >
     >["layer"]
   >

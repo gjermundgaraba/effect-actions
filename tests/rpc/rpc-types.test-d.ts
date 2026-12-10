@@ -177,18 +177,22 @@ expectTypeOf<OwedAtStartup<typeof served>>().toEqualTypeOf<
 
 expectTypeOf<OwedPerRequest<typeof served>>().toEqualTypeOf<Tenant>();
 
-const publicOnlyOwesNoProvider = ActionRpc.layer(Rpc, app, { actions: [Open] });
+const publicOnlyOwesNoProvider = ActionRpc.layer(Rpc, app, {
+  contracts: [Open],
+});
 
 expectTypeOf<OwedAtStartup<typeof publicOnlyOwesNoProvider>>().toEqualTypeOf<
   RpcServer.Protocol | BuilderClock
 >();
 
-const protectedOnlyOwesNoTenant = ActionRpc.layer(Rpc, app, { actions: [Get] });
+const protectedOnlyOwesNoTenant = ActionRpc.layer(Rpc, app, {
+  contracts: [Get],
+});
 
 expectTypeOf<OwedPerRequest<typeof protectedOnlyOwesNoTenant>>().toBeNever();
 
 // @ts-expect-error -- Listed actions are the binding's.
-ActionRpc.layer(ActionRpc.make([Open]), app, { actions: [Get] });
+ActionRpc.layer(ActionRpc.make([Open]), app, { contracts: [Get] });
 
 // @ts-expect-error -- No option `actons`.
 ActionRpc.layer(Rpc, app, { actons: [Open] });
@@ -261,7 +265,7 @@ expectTypeOf<
 >().toEqualTypeOf<Actor>();
 
 const protectedOnly = ActionRpc.layer(Rpc, app, {
-  actions: [Get],
+  contracts: [Get],
   middleware: [NeedsActor],
 });
 

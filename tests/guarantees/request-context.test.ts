@@ -176,7 +176,7 @@ describe("the caller of a local surface", () => {
     () =>
       Effect.gen(function* () {
         const client = yield* Action.client(userActions, {
-          actions: [GetUser, WhoAmI],
+          contracts: [GetUser, WhoAmI],
         });
 
         const whoAmI = client.whoAmI();
@@ -201,7 +201,7 @@ describe("the caller of a local surface", () => {
         ).toStrictEqual({ id: "1", name: "Grace" });
 
         const open = yield* Action.client([status, userActions], {
-          actions: [Status],
+          contracts: [Status],
         });
 
         expect(yield* open.status()).toStrictEqual({
@@ -214,7 +214,7 @@ describe("the caller of a local surface", () => {
   it.effect(
     "is read per call by one Toolkit, the innermost caller winning",
     () => {
-      const binding = ActionToolkit.make(userActions, { actions: [WhoAmI] });
+      const binding = ActionToolkit.make(userActions, { contracts: [WhoAmI] });
 
       return Effect.gen(function* () {
         const tools = yield* binding.toolkit;

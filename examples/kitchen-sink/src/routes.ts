@@ -43,9 +43,9 @@ const implementations = [
 ];
 
 const api = Layer.mergeAll(
-  ActionHttp.layer(Http, implementations, { actions: [GetStatus] }),
+  ActionHttp.layer(Http, implementations, { contracts: [GetStatus] }),
   ActionHttp.layer(Http, implementations, {
-    actions: [...MemberActions, IssueChanged],
+    contracts: [...MemberActions, IssueChanged],
     middleware: [HttpQuota],
   })
 );
@@ -57,7 +57,7 @@ const mcp = Layer.unwrap(
       version: "1.0.0",
       instructions: "Read an issue before commenting on it or closing it.",
       authentication: Login,
-      actions: [...Tools, IssueChanged],
+      contracts: [...Tools, IssueChanged],
       features,
       allowedOrigins: origins,
     })

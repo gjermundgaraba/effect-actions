@@ -186,7 +186,7 @@ export interface LayerOptions<
    *
    * - A list naming actions alone serves no event type: each event route answers 404 until the event types are listed beside them; two layers of one binding given lists that overlap fail at startup with Effect's duplicate-route message.
    */
-  readonly actions?: readonly C[] | undefined;
+  readonly contracts?: readonly C[] | undefined;
   /**
    * Native endpoint middleware every served route runs, the first innermost: inside the
    * authentication of a protected route, outside its decoding, so it also sees invalid input.
@@ -548,11 +548,11 @@ const jsonContentType = () =>
 
 /**
  * Serve the binding's actions and event types among `implementations` in one layer, or those its
- * `actions` lists, authenticating a protected action's request before decoding it, then running
+ * `contracts` lists, authenticating a protected action's request before decoding it, then running
  * its implementation's `authorize` before each handler. An implementation's actions the binding
  * leaves out have no route here, and one holding none of those served is not built, so
  * `ActionEntity.reaching` serves a binding of some of the entity's contracts alone. Several layers
- * may serve one binding, each with its own `actions` and `middleware` covering its routes only.
+ * may serve one binding, each with its own `contracts` and `middleware` covering its routes only.
  * The layer fails as the builders do, needs at startup what they need, and per request what the
  * authorization and handlers of the actions it serves need, until its `middleware` or middleware
  * around it provides them, the identity of a protected action excepted, which its authentication

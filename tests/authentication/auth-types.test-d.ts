@@ -251,19 +251,19 @@ export const declarationTypes = () => {
   ActionMcp.layerHttp(appNotReadingIdentity, {
     name: "missing",
     version: "0",
-    actions: [Double],
+    contracts: [Double],
   });
   ActionMcp.layerHttp(appNotReadingIdentity, {
     name: "named",
     version: "0",
-    actions: [Double],
+    contracts: [Double],
     authentication: Login,
   });
 
   const wrongOptions = {
     name: "wrong",
     version: "0",
-    actions: [Double],
+    contracts: [Double],
     authentication: wrong,
   };
 
@@ -324,7 +324,7 @@ export const providerTypes = () => {
 export const selectionTypes = () => {
   ActionMcp.layerHttp<
     typeof appNotReadingIdentity,
-    { readonly actions: readonly [typeof Status] }
+    { readonly contracts: readonly [typeof Status] }
   >(
     appNotReadingIdentity,
     // @ts-expect-error -- The selection the type argument states is absent.
@@ -332,15 +332,15 @@ export const selectionTypes = () => {
   );
   ActionMcp.layerHttp<
     typeof appNotReadingIdentity,
-    { readonly actions: readonly [typeof Status] }
+    { readonly contracts: readonly [typeof Status] }
   >(appNotReadingIdentity, {
     name: "selected",
     version: "0",
-    actions: [Status],
+    contracts: [Status],
   });
 
   const inProcessCallOwingCaller = Effect.flatMap(
-    Action.client(appNotReadingIdentity, { actions: [Double] }),
+    Action.client(appNotReadingIdentity, { contracts: [Double] }),
     (client) => client.double({ value: 2 })
   ).pipe(Effect.scoped);
 
@@ -356,7 +356,7 @@ export const selectionTypes = () => {
   );
 
   const toolkit = ActionToolkit.make(appNotReadingIdentity, {
-    actions: [Double],
+    contracts: [Double],
   });
 
   const tool = Effect.flatMap(toolkit.toolkit, (tools) =>
@@ -370,7 +370,7 @@ export const selectionTypes = () => {
   );
 
   const publicSelection = Action.client(guardedByStartupPermissions, {
-    actions: [Status],
+    contracts: [Status],
   });
 
   const publicStatusCall = Effect.flatMap(publicSelection, (client) =>
@@ -399,7 +399,7 @@ export const selectionTypes = () => {
       ActionMcp.layerHttp(guardedByStartupPermissions, {
         name: "open",
         version: "0",
-        actions: [Status],
+        contracts: [Status],
       })
     )
   );

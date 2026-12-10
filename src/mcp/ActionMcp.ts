@@ -130,7 +130,7 @@ export interface Options<
    *
    * - A list naming actions alone serves no event type: the events extension is not declared, and `events/*` answer `-32601`, until the event types are listed beside them.
    */
-  readonly actions?: readonly A[] | undefined;
+  readonly contracts?: readonly A[] | undefined;
   /**
    * Native MCP features served beside the actions' tools, such as `McpServer.resource`,
    * `McpServer.prompt` and `McpServer.toolkit` layers merged into one: Effect's `registrations`,
@@ -239,7 +239,7 @@ const assertToolsServable = (
 
   if (inputs.length > 0) {
     throw new Error(
-      `MCP tool input must be one object with keys, such as a struct: ${inputs.join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of actions)`
+      `MCP tool input must be one object with keys, such as a struct: ${inputs.join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`
     );
   }
 
@@ -249,7 +249,7 @@ const assertToolsServable = (
 
   if (misplaced.length > 0) {
     throw new Error(
-      `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of actions)`
+      `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of contracts)`
     );
   }
 };
@@ -562,7 +562,7 @@ const server = <Out, E, R>(
     if (namesClaimedByFeatures.length > 0) {
       return yield* Effect.die(
         new Error(
-          `Duplicate MCP tool: ${namesClaimedByFeatures.join(", ")}, claimed by an action and a native feature (rename the native tool, or leave the action out of actions)`
+          `Duplicate MCP tool: ${namesClaimedByFeatures.join(", ")}, claimed by an action and a native feature (rename the native tool, or leave the action out of contracts)`
         )
       );
     }
@@ -673,7 +673,7 @@ type Inferring<D, A extends Pick<Action.Any, "caller">> = [D] extends [
  * answered 404. Protected
  * tools need `authentication`; for a serverless host, see `requestScoped`. In a tool call, what
  * middleware provides per request wins over what the endpoint was built with. The event
- * types among `implementations`, or those `actions` lists, are served as SEP-3415 events,
+ * types among `implementations`, or those `contracts` lists, are served as SEP-3415 events,
  * `events/list`, `events/poll` and `events/stream`, and, where `Webhook.layer` is provided or for a protected event `ActionEntity.reaching` serves, `events/subscribe`
  * and `events/unsubscribe`: experimental, as that extension is a draft, pinned to its PR head
  * 2ec39b9c49c583411b73cb460dea5f52b5c541a6.
@@ -734,7 +734,7 @@ export function layerHttp<
 export function layerHttp(
   apps: Served,
   {
-    actions,
+    contracts,
     features,
     path = defaultPath,
     authentication,
@@ -743,7 +743,7 @@ export function layerHttp(
     ...options
   }: LayerHttpOptions<unknown, unknown>
 ) {
-  const selected = selectFrom(apps, actions);
+  const selected = selectFrom(apps, contracts);
   const { actions: served, events } = selected;
 
   assertAuthentication(served, authentication);
@@ -853,9 +853,9 @@ export function runStdio<
 >;
 export function runStdio(
   apps: Served,
-  { actions, features, ...options }: RunStdioOptions<unknown, unknown>
+  { contracts, features, ...options }: RunStdioOptions<unknown, unknown>
 ) {
-  const selected = selectFrom(apps, actions);
+  const selected = selectFrom(apps, contracts);
   assertEventsServable(selected.events);
 
   const serving = { ...selected, authentication: undefined };

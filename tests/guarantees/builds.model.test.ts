@@ -537,7 +537,7 @@ const runScenario = (scenario: Scenario) =>
         .join("; ");
 
     const remoteLayer = (surface: ResolvedSurface, kind: RemoteKind) => {
-      const options = { actions: contractsOf(surface.listed) };
+      const options = { contracts: contractsOf(surface.listed) };
 
       switch (kind) {
         case "http": {
@@ -582,7 +582,7 @@ const runScenario = (scenario: Scenario) =>
     );
 
     const toolkitOf = (surface: ResolvedSurface) =>
-      ActionToolkit.make(apps, { actions: contractsOf(surface.listed) });
+      ActionToolkit.make(apps, { contracts: contractsOf(surface.listed) });
 
     type Tools = ReturnType<typeof toolkitOf>;
 

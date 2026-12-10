@@ -98,7 +98,7 @@ export interface Options<A extends Action.Any> {
    * Each keeps its implementation's authorization and builder. Defaults to every action of them,
    * one added to an implementation later included.
    */
-  readonly actions?: readonly A[] | undefined;
+  readonly contracts?: readonly A[] | undefined;
   /**
    * Whether a model's call needs approval before it runs: a boolean, or an Effect of one, for
    * each call, with Effect's native approval context. `LanguageModel` asks for approval
@@ -109,7 +109,7 @@ export interface Options<A extends Action.Any> {
    *
    * **Gotchas**
    *
-   * - `call` ranges over every action of the implementations, whatever `actions` lists: check `call.name` to narrow `action` and `input`.
+   * - `call` ranges over every action of the implementations, whatever `contracts` lists: check `call.name` to narrow `action` and `input`.
    * - Approval authorizes nothing, which stays `authorize`'s, and only a model's turn asks for it: `handle` and `ActionMcp` never do.
    */
   readonly needsApproval?: (
@@ -243,7 +243,7 @@ type ErasedTools = Tools<Record<string, Tool.Any>, unknown, unknown>;
 
 /**
  * Project implementations into Effect's native AI toolkit: one tool per action, keyed by its
- * name, of the listed `actions` or, without them, of every action of the implementations.
+ * name, of the listed `contracts` or, without them, of every action of the implementations.
  * Startup services build `layer`; request services, the identity `authorize` reads included,
  * are provided around each turn or call the toolkit handles. Guide: `docs/ActionToolkit.md` in
  * this package; a loop served behind a route, with approval:
@@ -287,7 +287,7 @@ export function make(
   apps: ServedActions,
   options?: Options<Action.Any>
 ): ErasedTools {
-  const served = selectFrom(apps, options?.actions);
+  const served = selectFrom(apps, options?.contracts);
 
   const needsApproval = options?.needsApproval;
 

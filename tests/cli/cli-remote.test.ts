@@ -872,7 +872,7 @@ it.effect(
 
       const group = ActionCli.remote(Both, {
         name: "api",
-        actions: [Remote],
+        contracts: [Remote],
         client: remoteOnly,
       });
 

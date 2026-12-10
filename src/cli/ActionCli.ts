@@ -95,7 +95,7 @@ export interface Options<
    *
    * - A list naming actions alone adds no `watch`: list the event types beside them.
    */
-  readonly actions?: readonly A[] | undefined;
+  readonly contracts?: readonly A[] | undefined;
   /**
    * The options of each subcommand, keyed by its action's name, as `command` takes them:
    * `{ readFile: { positional: ["path"], render } }`.
@@ -506,7 +506,7 @@ export interface Calling<C> {
    * reading `Config` is an `Effect.gen` returning `yield* ActionHttp.client(…)` and `--help`
    * reads nothing. What it requires, the host provides. Omitted, it is
    * `ActionHttp.client(binding)` on the host's `HttpClient`, with no `baseUrl`. It needs only the
-   * methods of the actions it derives commands for: those `remote`'s `actions` lists, or
+   * methods of the actions it derives commands for: those `remote`'s `contracts` lists, or
    * `remoteCommand`'s one.
    *
    * **Gotchas**
@@ -541,7 +541,7 @@ type Needed<
   O,
   L extends readonly unknown[],
   All extends Action.Any,
-> = "actions" extends (O extends unknown ? keyof O : never)
+> = "contracts" extends (O extends unknown ? keyof O : never)
   ? Selected<O, All>
   : Extract<L[number], All>;
 
@@ -549,7 +549,7 @@ type NeededEvents<
   O,
   L extends readonly unknown[],
   All extends Event.Any,
-> = "actions" extends (O extends unknown ? keyof O : never)
+> = "contracts" extends (O extends unknown ? keyof O : never)
   ? Selected<O, All>
   : Extract<L[number], All>;
 
@@ -582,11 +582,11 @@ type CallServices<C, A extends Action.Any> =
     : HttpClient.HttpClient;
 
 /**
- * Project the implemented actions, every one or those `actions` selects, as subcommands of one
+ * Project the implemented actions, every one or those `contracts` selects, as subcommands of one
  * aggregate command, each derived as `command` derives it and run in process. `commands` gives a
  * subcommand the options `command` takes, by action name; `subcommands` adds commands of your
  * own. `remote` calls a server instead. Each event type among the implementations, or each
- * `actions` lists, adds `watch <event>`, a flag per input field and `--cursor`, printing each
+ * `contracts` lists, adds `watch <event>`, a flag per input field and `--cursor`, printing each
  * occurrence, or a `Gap`, as one line of JSON, its `cursor` included, until it is stopped. A test
  * runs it in memory, with no process: `Command.runWith(command, { version })(args)`.
  * Guide: `docs/ActionCli.md` in this package; in an application: `examples/assistant/src/commands.ts`.
@@ -628,7 +628,7 @@ export const make = <
   | Command.Services<OwnCommand<Own>>
 > => {
   const all: Served = implementations;
-  const served = selectFrom(all, options.actions);
+  const served = selectFrom(all, options.contracts);
 
   const commands = checkedCommandsOf(
     options.commands,
@@ -644,7 +644,7 @@ export const make = <
     served.events.map((event) =>
       watched(
         event,
-        Action.client(all, { actions: [event] }),
+        Action.client(all, { contracts: [event] }),
         eventErrors(event, { error: [] })
       )
     )
@@ -655,11 +655,11 @@ export const make = <
 };
 
 /**
- * Project the actions of an HTTP binding, every one or those `actions` selects, as subcommands of
+ * Project the actions of an HTTP binding, every one or those `contracts` selects, as subcommands of
  * one aggregate command, derived as `make` derives them, each calling its action through
  * `client`'s method, as `remoteCommand` does. `commands` gives one the options `command` takes;
  * `subcommands` adds commands of your own, which call through the same client by yielding the
- * Effect given as `client`. Each event type of the binding, or each `actions` lists, adds
+ * Effect given as `client`. Each event type of the binding, or each `contracts` lists, adds
  * `watch <event>`, as `make` adds it, watching through `client`'s `watch`, which reconnects as
  * `ActionHttp.client`'s does.
  * In an application: `examples/notes-service/src/commands.ts`, and for events,
@@ -686,7 +686,7 @@ export function remote<
     NoInfer<Options<H["actions"][number] | H["events"][number]>> &
     NoInfer<KnownOptions<O, RemoteKeys<Options>, H["actions"][number]>> &
     Calling<C> & {
-      readonly actions?: L | undefined;
+      readonly contracts?: L | undefined;
       readonly subcommands?: Own | undefined;
     }
 ): Command.Command<
@@ -706,7 +706,7 @@ export function remote(
   binding: AnyHttp,
   options: Options & { readonly client?: ErasedClient | undefined }
 ): Command.Command<string, {}, {}, unknown, unknown> {
-  const listed = selection(options.actions);
+  const listed = selection(options.contracts);
 
   if (listed.actions !== undefined) {
     assertHeld(notHeld.byBinding, listed.actions, binding.actions);

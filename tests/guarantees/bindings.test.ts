@@ -294,7 +294,7 @@ describe("selecting an implementation's actions", () => {
           ActionMcp.layerHttp([app, counter], {
             name: "tools",
             version: "0",
-            actions: [identity],
+            contracts: [identity],
           })
         );
 
@@ -312,7 +312,7 @@ describe("selecting an implementation's actions", () => {
 
         expect(runs.built).toBe(1);
 
-        const { toolkit } = ActionToolkit.make(app, { actions: [identity] });
+        const { toolkit } = ActionToolkit.make(app, { contracts: [identity] });
 
         expect(Object.keys(toolkit.tools)).toStrictEqual(["identity"]);
 
@@ -342,14 +342,14 @@ describe("selecting an implementation's actions", () => {
       ActionMcp.layerHttp(app, {
         name: "tools",
         version: "0",
-        actions: [lookalike],
+        contracts: [lookalike],
         authentication: Login,
       })
     ).toThrow(
       "Listed in actions, but no implementation holds it: identity (another contract) (pass the implementation holding it, or list the contract it implements; one marked (another contract) is a contract of that name they do not hold: list the one they hold)"
     );
     expect(() =>
-      ActionToolkit.make(narrowed, { actions: [identity, secret] })
+      ActionToolkit.make(narrowed, { contracts: [identity, secret] })
     ).toThrow(
       "Listed in actions, but no implementation holds it: secret (pass the implementation holding it, or list the contract it implements)"
     );
@@ -1314,16 +1314,16 @@ describe("HTTP bindings", () => {
 
     expect(() =>
       // @ts-expect-error -- The binding does not hold it.
-      ActionHttp.layer(bound, apps, { actions: [Beta] })
+      ActionHttp.layer(bound, apps, { contracts: [Beta] })
     ).toThrow(
       "Listed in actions, but the binding does not hold it: beta (add it to the binding's actions)"
     );
     expect(() =>
-      ActionHttp.layer(bound, apps, { actions: [LookAlike] })
+      ActionHttp.layer(bound, apps, { contracts: [LookAlike] })
     ).toThrow(
       "Listed in actions, but the binding does not hold it: alpha (another contract) (add it to the binding's actions; one marked (another contract) is a contract of that name it does not hold: list the one it holds)"
     );
-    expect(() => ActionHttp.layer(bound, apps, { actions: [Audit] })).toThrow(
+    expect(() => ActionHttp.layer(bound, apps, { contracts: [Audit] })).toThrow(
       "no implementation holds it: audit"
     );
   });
@@ -1427,8 +1427,8 @@ describe("HTTP bindings", () => {
     const { handler } = serve(
       Layer.mergeAll(
         ActionHttp.layer(Reads, apps),
-        ActionHttp.layer(Writes, apps, { actions: [Beta] }),
-        ActionHttp.layer(Writes, apps, { actions: [Audit] })
+        ActionHttp.layer(Writes, apps, { contracts: [Beta] }),
+        ActionHttp.layer(Writes, apps, { contracts: [Audit] })
       )
     );
 
@@ -1469,7 +1469,7 @@ describe("HTTP bindings", () => {
       ActionHttp.make([Alpha, Beta]),
       [alpha, writes],
       {
-        actions: [Alpha],
+        contracts: [Alpha],
       }
     );
 

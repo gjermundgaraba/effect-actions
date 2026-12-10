@@ -102,7 +102,7 @@ const protectedEventsThroughIdentityMiddleware = ActionRpc.layer(
   Rpc,
   [watchedPlainly],
   {
-    actions: [Watched],
+    contracts: [Watched],
     middleware: [NeedsCaller],
   }
 );

@@ -759,7 +759,7 @@ describe("Action.client", () => {
         );
 
         const all = yield* Action.client(app);
-        const writer = yield* Action.client(app, { actions: [Write] });
+        const writer = yield* Action.client(app, { contracts: [Write] });
 
         expect(yield* Effect.flip(all.write().pipe(asAlice))).toBeInstanceOf(
           Action.Forbidden

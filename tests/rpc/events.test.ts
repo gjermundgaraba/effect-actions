@@ -297,7 +297,7 @@ describe("RPC events", () => {
           Effect.provide(
             overHttp(
               ActionRpc.layer(Rpc, [log.implementation, changes, counts], {
-                actions: [Posted],
+                contracts: [Posted],
               })
             )
           )
