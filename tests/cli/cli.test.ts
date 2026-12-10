@@ -2094,7 +2094,7 @@ it.effect(
       expect(() =>
         ActionCli.remote(erasedBinding, { name: "tool", contracts: [Write] })
       ).toThrow(
-        "Listed in actions, but the binding does not hold it: write (add it to the binding's actions)"
+        "Listed in contracts, but the binding does not hold it: write (add it to the binding's actions)"
       );
       const shared = { read: {}, write: { name: "put" } };
 

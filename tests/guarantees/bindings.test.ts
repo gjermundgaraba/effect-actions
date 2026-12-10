@@ -346,12 +346,12 @@ describe("selecting an implementation's actions", () => {
         authentication: Login,
       })
     ).toThrow(
-      "Listed in actions, but no implementation holds it: identity (another contract) (pass the implementation holding it, or list the contract it implements; one marked (another contract) is a contract of that name they do not hold: list the one they hold)"
+      "Listed in contracts, but no implementation holds it: identity (another contract) (pass the implementation holding it, or list the contract it implements; one marked (another contract) is a contract of that name they do not hold: list the one they hold)"
     );
     expect(() =>
       ActionToolkit.make(narrowed, { contracts: [identity, secret] })
     ).toThrow(
-      "Listed in actions, but no implementation holds it: secret (pass the implementation holding it, or list the contract it implements)"
+      "Listed in contracts, but no implementation holds it: secret (pass the implementation holding it, or list the contract it implements)"
     );
   });
 });
@@ -1316,12 +1316,12 @@ describe("HTTP bindings", () => {
       // @ts-expect-error -- The binding does not hold it.
       ActionHttp.layer(bound, apps, { contracts: [Beta] })
     ).toThrow(
-      "Listed in actions, but the binding does not hold it: beta (add it to the binding's actions)"
+      "Listed in contracts, but the binding does not hold it: beta (add it to the binding's actions)"
     );
     expect(() =>
       ActionHttp.layer(bound, apps, { contracts: [LookAlike] })
     ).toThrow(
-      "Listed in actions, but the binding does not hold it: alpha (another contract) (add it to the binding's actions; one marked (another contract) is a contract of that name it does not hold: list the one it holds)"
+      "Listed in contracts, but the binding does not hold it: alpha (another contract) (add it to the binding's actions; one marked (another contract) is a contract of that name it does not hold: list the one it holds)"
     );
     expect(() => ActionHttp.layer(bound, apps, { contracts: [Audit] })).toThrow(
       "no implementation holds it: audit"

@@ -735,7 +735,7 @@ describe("HTTP events", () => {
         contracts: [Posted, Changed],
       })
     ).toThrow(
-      "Listed in actions, but the binding does not hold it: user.changed (add it to the binding's actions)"
+      "Listed in contracts, but the binding does not hold it: user.changed (add it to the binding's actions)"
     );
   });
 

@@ -159,7 +159,7 @@ describe("a CLI's watch", () => {
   );
 
   it.effect(
-    "adds a watch for each event type its actions list alone, local and remote",
+    "adds a watch for each event type its `contracts` lists alone, local and remote",
     () =>
       Effect.gen(function* () {
         const Http = ActionHttp.make([Ping, Posted, Changed], {

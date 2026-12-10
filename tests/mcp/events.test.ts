@@ -328,7 +328,7 @@ describe("MCP events over HTTP", () => {
   );
 
   it.effect(
-    "lists the event types its actions list alone, needing no authentication for the others",
+    "lists the event types its `contracts` lists alone, needing no authentication for the others",
     () =>
       Effect.gen(function* () {
         const listed = yield* send("events/list");

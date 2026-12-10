@@ -711,7 +711,7 @@ describe("ActionRpc selection", () => {
       // @ts-expect-error -- As plain JavaScript may: Crashy is not the binding's.
       ActionRpc.layer(Rpc, [status, crashy], { contracts: [Crashy] })
     ).toThrow(
-      "Listed in actions, but the binding does not hold it: crashy (add it to the binding's actions)"
+      "Listed in contracts, but the binding does not hold it: crashy (add it to the binding's actions)"
     );
   });
 

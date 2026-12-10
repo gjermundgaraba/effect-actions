@@ -91,7 +91,7 @@ export const assertHeld = <C extends Pick<Contract, "name">>(
     const sameName = missing.some(({ name }) => names.has(name));
 
     throw new Error(
-      `Listed in actions, but ${why}: ${markingOthers(missing, names)} (${fix}${sameName ? `; one marked (another contract) is a contract of that name ${holder}` : ""})`
+      `Listed in contracts, but ${why}: ${markingOthers(missing, names)} (${fix}${sameName ? `; one marked (another contract) is a contract of that name ${holder}` : ""})`
     );
   }
 };
