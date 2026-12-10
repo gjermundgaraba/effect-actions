@@ -1,7 +1,12 @@
-import { SchemaAST } from "effect";
+import { Array as Arr, SchemaAST } from "effect";
+
+export const suspensionChain = (
+  ast: SchemaAST.AST
+): Arr.NonEmptyReadonlyArray<SchemaAST.AST> =>
+  SchemaAST.isSuspend(ast) ? [ast, ...suspensionChain(ast.thunk())] : [ast];
 
 export const unsuspended = (ast: SchemaAST.AST): SchemaAST.AST =>
-  SchemaAST.isSuspend(ast) ? unsuspended(ast.thunk()) : ast;
+  Arr.lastNonEmpty(suspensionChain(ast));
 
 export const members = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
   const resolved = unsuspended(ast);

@@ -304,6 +304,17 @@ export interface Action<
 /** Any action, with its schemas erased. */
 export type Any = Action<string, Codec, Codec, readonly Codec[]>;
 
+type WithErrors<A extends Any, More extends Errors> = Action<
+  A["name"],
+  A["input"],
+  A["success"],
+  readonly [...A["error"], ...More],
+  A["readOnly"],
+  A["caller"],
+  A["progress"],
+  A["idempotencyKey"]
+>;
+
 /**
  * A list of declared errors, as an action's `error` holds it, and a binding's or an
  * authentication descriptor's: `<E extends Action.Errors>` constrains one.
@@ -395,39 +406,12 @@ export function make(name: string, options: Options): Any {
   return action;
 }
 
-const appendErrors = <
-  Name extends string,
-  Input extends Codec,
-  Success extends Codec,
-  ErrorSchemas extends Errors,
-  ReadOnly extends boolean,
-  Caller extends Options["caller"],
-  Progress extends Codec | undefined,
-  Key extends string | undefined,
-  const More extends Errors,
->(
-  action: Action<
-    Name,
-    Input,
-    Success,
-    ErrorSchemas,
-    ReadOnly,
-    Caller,
-    Progress,
-    Key
-  >,
+const appendErrors = <A extends Any, const More extends Errors>(
+  action: A,
   more: More
-): Action<
-  Name,
-  Input,
-  Success,
-  readonly [...ErrorSchemas, ...More],
-  ReadOnly,
-  Caller,
-  Progress,
-  Key
-> => {
-  const error: readonly [...ErrorSchemas, ...More] = [...action.error, ...more];
+): WithErrors<A, More> => {
+  const own: A["error"] = action.error;
+  const error: readonly [...A["error"], ...More] = [...own, ...more];
   const appended = { ...action, error };
 
   assertDistinctTags(`Action "${action.name}"`, projectedErrors(appended));
@@ -450,68 +434,11 @@ const appendErrors = <
 export const withErrors: {
   <const More extends Errors>(
     more: More
-  ): <
-    Name extends string,
-    Input extends Codec,
-    Success extends Codec,
-    ErrorSchemas extends Errors,
-    ReadOnly extends boolean,
-    Caller extends Options["caller"],
-    Progress extends Codec | undefined,
-    Key extends string | undefined,
-  >(
-    action: Action<
-      Name,
-      Input,
-      Success,
-      ErrorSchemas,
-      ReadOnly,
-      Caller,
-      Progress,
-      Key
-    >
-  ) => Action<
-    Name,
-    Input,
-    Success,
-    readonly [...ErrorSchemas, ...More],
-    ReadOnly,
-    Caller,
-    Progress,
-    Key
-  >;
-  <
-    Name extends string,
-    Input extends Codec,
-    Success extends Codec,
-    ErrorSchemas extends Errors,
-    ReadOnly extends boolean,
-    Caller extends Options["caller"],
-    Progress extends Codec | undefined,
-    Key extends string | undefined,
-    const More extends Errors,
-  >(
-    action: Action<
-      Name,
-      Input,
-      Success,
-      ErrorSchemas,
-      ReadOnly,
-      Caller,
-      Progress,
-      Key
-    >,
+  ): <A extends Any>(action: A) => WithErrors<A, More>;
+  <A extends Any, const More extends Errors>(
+    action: A,
     more: More
-  ): Action<
-    Name,
-    Input,
-    Success,
-    readonly [...ErrorSchemas, ...More],
-    ReadOnly,
-    Caller,
-    Progress,
-    Key
-  >;
+  ): WithErrors<A, More>;
 } = Function.dual(2, appendErrors);
 
 /**
