@@ -150,7 +150,7 @@ describe("Action.client given actions", () => {
         );
 
         const watching = yield* Action.client([ping, clock], {
-          actions: [Ticked],
+          contracts: [Ticked],
         });
 
         const ticks = yield* watching
@@ -165,7 +165,7 @@ describe("Action.client given actions", () => {
         );
 
         const pinging = yield* Action.client([ping, clock], {
-          actions: [Ping],
+          contracts: [Ping],
         });
 
         expect(ticks).toMatchObject([
@@ -182,7 +182,7 @@ describe("Action.client given actions", () => {
   it("refuses a listed event type no implementation holds", () => {
     expect(() =>
       // @ts-expect-error -- The failure under test: an event type no implementation holds.
-      Action.client([makeMessages().implementation], { actions: [Ticked] })
+      Action.client([makeMessages().implementation], { contracts: [Ticked] })
     ).toThrow("no implementation holds it: clock.ticked");
   });
 });

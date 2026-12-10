@@ -592,7 +592,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
   const { binding } = entity;
 
   const { entries, authentication } = servingOf(binding, served, {
-    actions: [...binding.actions, ...binding.events],
+    contracts: [...binding.actions, ...binding.events],
   });
 
   const build = Effect.gen(function* () {
@@ -1016,7 +1016,7 @@ type Nothing<C extends Action.Any | Event.Any> = {
  *
  * **Gotchas**
  *
- * - A surface that serves every implementation it is given serves the entity's internal actions to its callers too: `ActionMcp.layerHttp` without `actions`, and `ActionRpc.layer` or `ActionHttp.layer` on `entity.binding`, so give MCP its `actions` and the others a binding of the public contracts.
+ * - A surface that serves every implementation it is given serves the entity's internal actions to its callers too: `ActionMcp.layerHttp` without `contracts`, and `ActionRpc.layer` or `ActionHttp.layer` on `entity.binding`, so give MCP its `contracts` and the others a binding of the public contracts.
  * - The caller's credential is verified by the surface serving these and again by the entity reached, so both are given the verifier: a call the surface refuses reaches no entity.
  * - A refusal by the entity, a credential expired since the surface verified it included, ends a stream after it answered 200, where the surface's own refusal would have answered its 401 or 403.
  * - The caller's request's headers are sent on as `forwardedHeaders` keeps them: its connection's, its body's, what it accepts and an MCP request's routing headers are not.

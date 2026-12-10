@@ -347,7 +347,7 @@ export type Handlers<A extends readonly Any[], R = never> = {
  * **Gotchas**
  *
  * - A name is unique within each binding, MCP endpoint, Toolkit, CLI and client holding it; its form is in the message `Invalid action name` throws.
- * - A contract says nothing about where it is served: an HTTP or RPC binding, or a surface given `actions`, serves an action only once it is listed; MCP, a Toolkit and a CLI given implementations alone serve every action they hold.
+ * - A contract says nothing about where it is served: an HTTP or RPC binding, or a surface given `contracts`, serves an action only once it is listed; MCP, a Toolkit and a CLI given implementations alone serve every action they hold.
  * - Surfaces match an implementation to a contract by object identity, never by name: implement, bind and list the one exported value. A list narrowed at run time is still typed as holding every member.
  * - In a helper whose type parameter stands for `mcp`, `make` refuses the option, since it cannot check the hints: type the parameter `Action.Mcp`, or spread a constant.
  */

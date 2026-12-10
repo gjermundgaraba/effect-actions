@@ -63,13 +63,13 @@ const makeApp = () => {
     ActionMcp.layerHttp(app, {
       name: "overlap",
       version: "0",
-      actions: [Status, RenameUser, ListChanges, Double],
+      contracts: [Status, RenameUser, ListChanges, Double],
       authentication: Login,
     })
   ).pipe(Layer.provide(authenticate));
 
   const tools = ActionToolkit.make(app, {
-    actions: [GetUser, RenameUser, Double],
+    contracts: [GetUser, RenameUser, Double],
   });
 
   return { routes, tools, builds: () => builds };

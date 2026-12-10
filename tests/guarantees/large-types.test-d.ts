@@ -79,5 +79,5 @@ export const largeAuthorizationTypes = (
 
   ActionHttp.layer(ActionHttp.make(twoHundred, { authentication: Login }), app);
   ActionToolkit.make(app);
-  ActionToolkit.make(app, { actions: twoHundred });
+  ActionToolkit.make(app, { contracts: twoHundred });
 };

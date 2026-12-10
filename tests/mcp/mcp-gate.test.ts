@@ -826,7 +826,7 @@ describe("an MCP endpoint of protected tools alone", () => {
       ActionMcp.layerHttp(app, {
         name: "private",
         version: "0",
-        actions: [Double],
+        contracts: [Double],
         authentication: Login,
       }).pipe(Layer.provide(authenticate))
     );

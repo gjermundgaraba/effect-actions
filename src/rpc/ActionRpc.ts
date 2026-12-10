@@ -376,7 +376,7 @@ export interface LayerOptions<
    *
    * - A list naming actions alone serves no event type: a client's watch fails with `Event.SubscriptionError`, reason `NotServed`, until the event types are listed beside them.
    */
-  readonly actions?: readonly C[] | undefined;
+  readonly contracts?: readonly C[] | undefined;
   /**
    * Native rpc middleware every served rpc runs on each message, the first innermost: inside
    * the authentication of a protected rpc, so none provides what a verifier reads, and outside
@@ -396,7 +396,7 @@ export interface LayerOptions<
 
 /**
  * Serve the binding's actions and event types among `implementations` with Effect's own
- * `RpcServer`, or those its `actions` lists, as `ActionHttp.layer` selects them, under the
+ * `RpcServer`, or those its `contracts` lists, as `ActionHttp.layer` selects them, under the
  * protocol and serialization the host provides. Each message of a protected rpc authenticates
  * from its own headers with the binding's descriptor; then the listed `middleware` runs, the
  * input decodes, and the implementation's `authorize` and the handler run, as on every surface.
@@ -419,7 +419,7 @@ export interface LayerOptions<
  * - A stream is read only as fast as its client reads it: a slow reader of a log source falls behind its log, and receives a `Gap`.
  * - An action declaring `progress` streams it to every call, a client's call without `onProgress` too, its values handed on one at a time, so a slow reader drops the oldest; under `RpcSerialization.layerJson` over HTTP they arrive with the answer, at the end.
  * - A failure after an action's progress or its first element ends its stream rpc as it ends any call: a declared failure as the typed failure, a defect as `Internal server error`.
- * - The binding's native `rpcs` are served on the same protocol with their own schemas, every one, whatever `actions` lists, and their handlers are owed until provided: `Rpc.rpcs.toLayer(handlers)`; a native rpc's defect or undeclared failure is answered as Effect's server answers it, never `Internal server error`, and only its verifier's defect is.
+ * - The binding's native `rpcs` are served on the same protocol with their own schemas, every one, whatever `contracts` lists, and their handlers are owed until provided: `Rpc.rpcs.toLayer(handlers)`; a native rpc's defect or undeclared failure is answered as Effect's server answers it, never `Internal server error`, and only its verifier's defect is.
  */
 export function layer<const B extends Any, const Apps extends Served>(
   binding: B,

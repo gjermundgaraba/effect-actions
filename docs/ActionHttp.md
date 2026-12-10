@@ -189,7 +189,7 @@ Effect.gen(function* () {
 
 ## Serve and watch events
 
-List [event types](Event.md) in the binding beside the actions, and their implementations in `layer`'s list, and in its `actions` where it is given: each is served at `POST <prefix>/events/<name>`, which answers a page of JSON, or an SSE stream to a request that accepts `text/event-stream`. Experimental, as [events](Event.md) are.
+List [event types](Event.md) in the binding beside the actions, and their implementations in `layer`'s list, and in its `contracts` where it is given: each is served at `POST <prefix>/events/<name>`, which answers a page of JSON, or an SSE stream to a request that accepts `text/event-stream`. Experimental, as [events](Event.md) are.
 
 ```ts example=build-events/src/Api.ts
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";

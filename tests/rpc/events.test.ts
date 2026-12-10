@@ -273,7 +273,7 @@ describe("RPC events", () => {
   );
 
   it.effect(
-    "serves the event types its actions list alone, a watch of another failing with NotServed, with no mode or with mode stream",
+    "serves the event types its `contracts` lists alone, a watch of another failing with NotServed, with no mode or with mode stream",
     () =>
       Effect.gen(function* () {
         const log = makeMessages();
@@ -297,7 +297,7 @@ describe("RPC events", () => {
           Effect.provide(
             overHttp(
               ActionRpc.layer(Rpc, [log.implementation, changes, counts], {
-                actions: [Posted],
+                contracts: [Posted],
               })
             )
           )

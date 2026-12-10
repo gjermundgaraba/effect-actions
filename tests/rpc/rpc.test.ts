@@ -686,7 +686,7 @@ describe("ActionRpc selection", () => {
       Effect.gen(function* () {
         const selected = servedAtRpcOverHttp(
           ActionRpc.layer(Rpc, [status, userActions, double], {
-            actions: [Status],
+            contracts: [Status],
           })
         );
 
@@ -709,9 +709,9 @@ describe("ActionRpc selection", () => {
   it("refuses a listed action the binding does not hold", () => {
     expect(() =>
       // @ts-expect-error -- As plain JavaScript may: Crashy is not the binding's.
-      ActionRpc.layer(Rpc, [status, crashy], { actions: [Crashy] })
+      ActionRpc.layer(Rpc, [status, crashy], { contracts: [Crashy] })
     ).toThrow(
-      "Listed in actions, but the binding does not hold it: crashy (add it to the binding's actions)"
+      "Listed in contracts, but the binding does not hold it: crashy (add it to the binding's actions)"
     );
   });
 

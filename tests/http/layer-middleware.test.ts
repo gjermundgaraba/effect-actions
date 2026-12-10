@@ -106,10 +106,10 @@ describe("an HTTP layer's middleware", () => {
     const web = serve(
       Layer.mergeAll(
         ActionHttp.layer(Http, app, {
-          actions: [Who],
+          contracts: [Who],
           middleware: [NamesCaller],
         }),
-        ActionHttp.layer(Http, app, { actions: [Public] })
+        ActionHttp.layer(Http, app, { contracts: [Public] })
       ).pipe(
         Layer.provide([
           authenticate,

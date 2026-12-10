@@ -138,13 +138,13 @@ export interface ClientOptions<A extends Contract> {
   /**
    * The actions to call and the event types to watch, among the implementations':
    * `[GetUser, UserRenamed]`, exactly those. Defaults to every one of them. Options whose
-   * `actions` may be absent are typed as every one, as they may run.
+   * `contracts` may be absent are typed as every one, as they may run.
    *
    * **Gotchas**
    *
    * - A list naming actions alone watches no event type: the client has no `watch` until the event types are listed beside them.
    */
-  readonly actions?: readonly A[] | undefined;
+  readonly contracts?: readonly A[] | undefined;
 }
 
 type ErasedWatch = (
@@ -200,7 +200,7 @@ const watcherOf =
  * Call implementations in process: one method per action, taking its input directly as
  * `ActionHttp.client`'s methods do, `client.renameUser({ id, name })`, so moving between the
  * two changes the line acquiring it; and `watch(event, input, options)` for the implementations'
- * event types or those `actions` lists, as every client of a surface serving
+ * event types or those `contracts` lists, as every client of a surface serving
  * events has it. A call runs as a remote one does, its input and its answer through their JSON
  * codecs, the implementation's `authorize` and the handler in a scope of
  * their own, failing with the action's errors and the built-in ones. Acquiring it builds the
@@ -212,7 +212,7 @@ const watcherOf =
  * - Provide the caller around each call, and startup services around the acquisition: a call reads its own context, never the one the client was acquired in, so one client serves every caller.
  * - Acquiring it needs a `Scope`: `it.effect` supplies one, elsewhere `Effect.scoped` does; acquired in a handler, it builds on every request.
  * - Two acquisitions share a build only inside one layer graph, such as under a layer provided around the program; with none around them, each builds its own.
- * - Every implemented action has a method, whether or not a surface serves it; `actions` lists the ones to call, and an implementation holding none of them is left unbuilt.
+ * - Every implemented action has a method, whether or not a surface serves it; `contracts` lists the ones to call, and an implementation holding none of them is left unbuilt.
  * - It drops undeclared input fields as it encodes, and fails with `InvalidInput`, running nothing, for an input that does not encode.
  * - A builder acquiring a client of its own implementation is refused by the compiler, TS7022, and with the types bypassed never completes: call the services both use instead.
  * - `watch` runs as the caller around the stream, authorized when it starts.
@@ -235,13 +235,13 @@ export function client<
 >;
 export function client(
   served: Served,
-  options?: { readonly actions?: readonly Contract[] | undefined }
+  options?: { readonly contracts?: readonly Contract[] | undefined }
 ): Effect.Effect<
   { readonly [name: string]: CheckedMethod<unknown> | ErasedWatch },
   unknown,
   unknown
 > {
-  const { entries, actions, events } = selectFrom(served, options?.actions);
+  const { entries, actions, events } = selectFrom(served, options?.contracts);
 
   assertOnce("action", actions, heldOnce);
   assertOnce("event", events, heldOnce);

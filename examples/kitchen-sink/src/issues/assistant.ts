@@ -7,7 +7,7 @@ import { CloseIssue, CommentOnIssue, GetIssue, ListIssues } from "./Issues.js";
 const tools = [ListIssues, GetIssue, CommentOnIssue, CloseIssue] as const;
 
 export const { toolkit, layer } = ActionToolkit.make(issues, {
-  actions: tools,
+  contracts: tools,
   needsApproval: (call) => !call.action.readOnly,
 });
 

@@ -202,7 +202,7 @@ const protectedOnlyProvidesActor = ActionHttp.layer(ProtectedOnly, app, {
 expectTypeOf<Owed<typeof protectedOnlyProvidesActor>>().toEqualTypeOf<never>();
 
 const protectedActionsSelected = ActionHttp.layer(Http, app, {
-  actions: [Who],
+  contracts: [Who],
   middleware: [NeedsActor],
 });
 
@@ -237,7 +237,7 @@ ActionHttp.layer(
   [app, Action.implement(Elsewhere, () => Effect.succeed("x"))],
   {
     // @ts-expect-error -- Listed actions are the binding's.
-    actions: [Elsewhere],
+    contracts: [Elsewhere],
   }
 );
 

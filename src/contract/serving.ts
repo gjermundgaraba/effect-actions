@@ -26,11 +26,11 @@ export type ServedActions = AnyImplementation | readonly AnyImplementation[];
 export type Member<S> = S extends ReadonlyArray<infer App> ? App : S;
 
 export interface Selection<C extends Contract> {
-  readonly actions?: readonly C[] | undefined;
+  readonly contracts?: readonly C[] | undefined;
 }
 
 export type Selected<O, All extends Contract> = O extends {
-  readonly actions: ReadonlyArray<infer C>;
+  readonly contracts: ReadonlyArray<infer C>;
 }
   ? Extract<C, All>
   : All;
@@ -55,7 +55,7 @@ export type Offered<O, All extends Contract> = [Listing<O>] extends [never]
   : Extract<All, Listing<O> extends ReadonlyArray<infer C> ? C : never>;
 
 type Listing<O> = O extends unknown
-  ? NonNullable<O["actions" & keyof O]>
+  ? NonNullable<O["contracts" & keyof O]>
   : never;
 
 export const notHeld = {
@@ -91,7 +91,7 @@ export const assertHeld = <C extends Pick<Contract, "name">>(
     const sameName = missing.some(({ name }) => names.has(name));
 
     throw new Error(
-      `Listed in actions, but ${why}: ${markingOthers(missing, names)} (${fix}${sameName ? `; one marked (another contract) is a contract of that name ${holder}` : ""})`
+      `Listed in contracts, but ${why}: ${markingOthers(missing, names)} (${fix}${sameName ? `; one marked (another contract) is a contract of that name ${holder}` : ""})`
     );
   }
 };
@@ -145,22 +145,22 @@ export const servingOf = <D extends Proving>(
   },
   served: Served,
   options: {
-    readonly actions?: readonly Contract[] | undefined;
+    readonly contracts?: readonly Contract[] | undefined;
     readonly middleware?: ReadonlyArray<{ readonly key: string }> | undefined;
   }
 ) => {
   const bound: readonly Contract[] = [...binding.actions, ...binding.events];
 
-  if (options.actions !== undefined) {
-    assertHeld(notHeld.byBinding, options.actions, bound);
+  if (options.contracts !== undefined) {
+    assertHeld(notHeld.byBinding, options.contracts, bound);
   }
 
   const picked =
-    options.actions === undefined
+    options.contracts === undefined
       ? pickedOf(
           entriesOf(served).filter(({ contract }) => bound.includes(contract))
         )
-      : pick(entriesOf(served), options.actions);
+      : pick(entriesOf(served), options.contracts);
 
   const { actions, events } = picked;
 

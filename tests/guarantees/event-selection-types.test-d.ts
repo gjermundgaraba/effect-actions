@@ -69,31 +69,34 @@ const changes = Event.implement(
 );
 
 export const inProcess = () => {
-  const watching = Action.client([ping, pong, clock], { actions: [Ticked] });
+  const watching = Action.client([ping, pong, clock], { contracts: [Ticked] });
   expectTypeOf<Effect.Services<typeof watching>>().toEqualTypeOf<
     Feed | Event.Events | Scope.Scope
   >();
   expectTypeOf<Effect.Success<typeof watching>>().toHaveProperty("watch");
   expectTypeOf<Effect.Success<typeof watching>>().not.toHaveProperty("ping");
 
-  const calling = Action.client([ping, pong, clock], { actions: [Ping] });
+  const calling = Action.client([ping, pong, clock], { contracts: [Ping] });
   expectTypeOf<Effect.Services<typeof calling>>().toEqualTypeOf<
     Boot | Scope.Scope
   >();
   expectTypeOf<Effect.Success<typeof calling>>().not.toHaveProperty("watch");
 
-  const both = Action.client([ping, pong, clock], { actions: [Ping, Ticked] });
+  const both = Action.client([ping, pong, clock], {
+    contracts: [Ping, Ticked],
+  });
+
   expectTypeOf<Effect.Services<typeof both>>().toEqualTypeOf<
     Boot | Feed | Event.Events | Scope.Scope
   >();
 
   // @ts-expect-error -- An event type none of the implementations holds.
-  Action.client([ping, clock], { actions: [Changed] });
+  Action.client([ping, clock], { contracts: [Changed] });
 
   type ErasedWatching = ReturnType<
     typeof Action.client<
       Action.AnyImplementation<Event.Any>,
-      { readonly actions: readonly [typeof Ticked] }
+      { readonly contracts: readonly [typeof Ticked] }
     >
   >;
 
@@ -104,14 +107,14 @@ export const overHttp = () => {
   const Http = ActionHttp.make([Ping, Pong, Ticked]);
 
   const routes = ActionHttp.layer(Http, [ping, pong, clock], {
-    actions: [Ping, Ticked],
+    contracts: [Ping, Ticked],
   });
 
   expectTypeOf<Boot | Feed>().toExtend<Layer.Services<typeof routes>>();
   expectTypeOf<Spare>().not.toExtend<Layer.Services<typeof routes>>();
 
   const actionsAlone = ActionHttp.layer(Http, [ping, pong, clock], {
-    actions: [Ping],
+    contracts: [Ping],
   });
 
   expectTypeOf<Feed>().not.toExtend<Layer.Services<typeof actionsAlone>>();
@@ -126,7 +129,7 @@ export const overHttp = () => {
     authorize: Event.allowAll,
   });
 
-  const widerRoutes = ActionHttp.layer(Http, wider, { actions: [Ticked] });
+  const widerRoutes = ActionHttp.layer(Http, wider, { contracts: [Ticked] });
   expectTypeOf<Feed>().toExtend<Layer.Services<typeof widerRoutes>>();
 };
 
@@ -134,14 +137,14 @@ export const overRpc = () => {
   const Rpc = ActionRpc.make([Ping, Pong, Ticked]);
 
   const rpcs = ActionRpc.layer(Rpc, [ping, pong, clock], {
-    actions: [Ping, Ticked],
+    contracts: [Ping, Ticked],
   });
 
   expectTypeOf<Boot | Feed>().toExtend<Layer.Services<typeof rpcs>>();
   expectTypeOf<Spare>().not.toExtend<Layer.Services<typeof rpcs>>();
 
   const eventsAlone = ActionRpc.layer(Rpc, [ping, pong, clock], {
-    actions: [Ticked],
+    contracts: [Ticked],
   });
 
   expectTypeOf<Boot>().not.toExtend<Layer.Services<typeof eventsAlone>>();
@@ -151,7 +154,7 @@ export const overMcp = () => {
   const endpoint = ActionMcp.layerHttp([ping, clock, changes], {
     name: "t",
     version: "0",
-    actions: [Ping],
+    contracts: [Ping],
   });
 
   expectTypeOf<Feed>().not.toExtend<Layer.Services<typeof endpoint>>();
@@ -160,13 +163,13 @@ export const overMcp = () => {
   ActionMcp.layerHttp([ping, clock, changes], {
     name: "t",
     version: "0",
-    actions: [Changed],
+    contracts: [Changed],
   });
 
   const stdio = ActionMcp.runStdio([ping, clock], {
     name: "t",
     version: "0",
-    actions: [Ticked],
+    contracts: [Ticked],
   });
 
   expectTypeOf<Boot>().not.toExtend<Effect.Services<typeof stdio>>();
@@ -174,13 +177,13 @@ export const overMcp = () => {
 };
 
 export const asCommands = () => {
-  const local = ActionCli.make([ping, clock], { name: "t", actions: [Ping] });
+  const local = ActionCli.make([ping, clock], { name: "t", contracts: [Ping] });
   expectTypeOf<Feed>().not.toExtend<Command.Services<typeof local>>();
   expectTypeOf<Boot>().toExtend<Command.Services<typeof local>>();
 
   const watching = ActionCli.make([ping, clock], {
     name: "t",
-    actions: [Ticked],
+    contracts: [Ticked],
     // @ts-expect-error -- No command for an event type.
     commands: { "clock.ticked": {} },
   });
@@ -212,7 +215,7 @@ export const oneImplementation = () => {
 
   const Http = ActionHttp.make([Ticked]);
 
-  const routes = ActionHttp.layer(Http, [written], { actions: [Ticked] });
+  const routes = ActionHttp.layer(Http, [written], { contracts: [Ticked] });
   expectTypeOf<HttpRouter.Request<"Requires", Polls>>().toExtend<
     Layer.Services<typeof routes>
   >();
@@ -223,7 +226,7 @@ export const oneImplementation = () => {
     Layer.Services<typeof routes>
   >();
 
-  const builtRoutes = ActionHttp.layer(Http, [built], { actions: [Ticked] });
+  const builtRoutes = ActionHttp.layer(Http, [built], { contracts: [Ticked] });
   expectTypeOf<Boot | HttpRouter.Request<"Requires", Polls>>().toExtend<
     Layer.Services<typeof builtRoutes>
   >();

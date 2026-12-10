@@ -180,7 +180,7 @@ describe("HTTP events", () => {
             Layer.provideMerge(
               Testing.layer(
                 ActionHttp.layer(ActionHttp.make([Counted]), [both], {
-                  actions: [Counted],
+                  contracts: [Counted],
                 })
               ),
               Event.layerMemory
@@ -708,8 +708,8 @@ describe("HTTP events", () => {
           Effect.provide(
             Testing.layer(
               Layer.mergeAll(
-                ActionHttp.layer(Both, implementations, { actions: [Ping] }),
-                ActionHttp.layer(Both, implementations, { actions: [Posted] })
+                ActionHttp.layer(Both, implementations, { contracts: [Ping] }),
+                ActionHttp.layer(Both, implementations, { contracts: [Posted] })
               )
             )
           )
@@ -718,7 +718,7 @@ describe("HTTP events", () => {
         const actionsAlone = yield* read.pipe(
           Effect.provide(
             Testing.layer(
-              ActionHttp.layer(Both, implementations, { actions: [Ping] })
+              ActionHttp.layer(Both, implementations, { contracts: [Ping] })
             )
           )
         );
@@ -732,10 +732,10 @@ describe("HTTP events", () => {
     expect(() =>
       ActionHttp.layer(Public, [makeMessages().implementation, changes], {
         // @ts-expect-error -- The failure under test: an event type the binding does not hold.
-        actions: [Posted, Changed],
+        contracts: [Posted, Changed],
       })
     ).toThrow(
-      "Listed in actions, but the binding does not hold it: user.changed (add it to the binding's actions)"
+      "Listed in contracts, but the binding does not hold it: user.changed (add it to the binding's actions)"
     );
   });
 

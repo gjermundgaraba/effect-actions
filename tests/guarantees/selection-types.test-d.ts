@@ -40,12 +40,12 @@ const mixed = Action.implement(
 
 const open = Action.implement(Public, () => Effect.succeed("open"));
 
-declare const maybe: { readonly actions?: ReadonlyArray<typeof Public> };
+declare const maybe: { readonly contracts?: ReadonlyArray<typeof Public> };
 
 declare const listing: boolean;
 
 export const selectionTypes = () => {
-  const listed = Action.client(mixed, { actions: [Public] });
+  const listed = Action.client(mixed, { contracts: [Public] });
   expectTypeOf<Effect.Services<typeof listed>>().toEqualTypeOf<Scope.Scope>();
 
   const every = Action.client(mixed);
@@ -55,17 +55,17 @@ export const selectionTypes = () => {
   expectTypeOf<Boot>().toExtend<Effect.Services<typeof unsure>>();
   expectTypeOf<Effect.Success<typeof unsure>>().toHaveProperty("open");
   expectTypeOf<Effect.Success<typeof unsure>>().not.toHaveProperty("guarded");
-  const either = Action.client(mixed, listing ? { actions: [Public] } : {});
+  const either = Action.client(mixed, listing ? { contracts: [Public] } : {});
   expectTypeOf<Boot>().toExtend<Effect.Services<typeof either>>();
   expectTypeOf<Effect.Success<typeof either>>().not.toHaveProperty("guarded");
 
-  // @ts-expect-error -- The options listing actions are not given.
-  Action.client<typeof mixed, { readonly actions: readonly [typeof Public] }>(
+  // @ts-expect-error -- The options listing contracts are not given.
+  Action.client<typeof mixed, { readonly contracts: readonly [typeof Public] }>(
     mixed
   );
 
   // @ts-expect-error -- No option `extra`, beside a list as without one.
-  Action.client(mixed, { actions: [Public], extra: 1 });
+  Action.client(mixed, { contracts: [Public], extra: 1 });
 
   const stdio = ActionMcp.runStdio(mixed, {
     name: "t",
@@ -107,32 +107,32 @@ export const selectionTypes = () => {
   ActionToolkit.make(mixed, narrower);
 
   // @ts-expect-error -- An action none of the implementations holds.
-  Action.client(open, { actions: [Guarded] });
+  Action.client(open, { contracts: [Guarded] });
 
   ActionMcp.runStdio(
     mixed,
     // @ts-expect-error -- No option `instrucions`, beside a list as without one.
-    { name: "t", version: "0", actions: [Public], instrucions: "" }
+    { name: "t", version: "0", contracts: [Public], instrucions: "" }
   );
   ActionMcp.layerHttp(
     open,
     // @ts-expect-error -- No option `allowedOrigin`.
-    { name: "t", version: "0", actions: [Public], allowedOrigin: [] }
+    { name: "t", version: "0", contracts: [Public], allowedOrigin: [] }
   );
   // @ts-expect-error -- No option `descriptoin`.
-  ActionCli.make(mixed, { name: "t", actions: [Public], descriptoin: "" });
+  ActionCli.make(mixed, { name: "t", contracts: [Public], descriptoin: "" });
   ActionCli.make(mixed, {
     name: "t",
-    actions: [Public],
+    contracts: [Public],
     // @ts-expect-error -- No command `nope`.
     commands: { nope: {} },
   });
 
-  const bare = ActionCli.make(mixed, { name: "t", actions: [Public] });
+  const bare = ActionCli.make(mixed, { name: "t", contracts: [Public] });
 
   const unlisted = ActionCli.make(mixed, {
     name: "t",
-    actions: [Public],
+    contracts: [Public],
     commands: { guarded: {} },
   });
 
@@ -141,8 +141,8 @@ export const selectionTypes = () => {
   >();
 
   const commanded = listing
-    ? { name: "t", actions: [Public], commands: { guarded: {} } }
-    : { name: "t", actions: [Public] };
+    ? { name: "t", contracts: [Public], commands: { guarded: {} } }
+    : { name: "t", contracts: [Public] };
 
   const viaUnion = ActionCli.make(mixed, commanded);
 
@@ -151,8 +151,8 @@ export const selectionTypes = () => {
   >();
 
   const renamed = listing
-    ? { name: "t", actions: [Public], commands: { open: { nmae: "o" } } }
-    : { name: "t", actions: [Public] };
+    ? { name: "t", contracts: [Public], commands: { open: { nmae: "o" } } }
+    : { name: "t", contracts: [Public] };
 
   // @ts-expect-error -- No command option `nmae`.
   ActionCli.make(mixed, renamed);
@@ -161,13 +161,13 @@ export const selectionTypes = () => {
     ? {
         name: "t",
         version: "0",
-        actions: [Public],
+        contracts: [Public],
         allowedOrigins: ["https://app"],
       }
     : {
         name: "t",
         version: "0",
-        actions: [Public],
+        contracts: [Public],
         allowedOrigin: ["https://app"],
       };
 
@@ -176,7 +176,7 @@ export const selectionTypes = () => {
 
   ActionCli.make(mixed, {
     name: "t",
-    actions: [Public],
+    contracts: [Public],
     // @ts-expect-error -- No command option `nmae`.
     commands: { open: { nmae: "o" } },
   });
@@ -191,10 +191,10 @@ const Auth = Authentication.make("selection.Auth", Login, {
 });
 
 export const explicitTypes = () => {
-  // @ts-expect-error -- The options listing actions are not given.
+  // @ts-expect-error -- The options listing contracts are not given.
   ActionToolkit.make<
     typeof mixed,
-    { readonly actions: readonly [typeof Public] }
+    { readonly contracts: readonly [typeof Public] }
   >(mixed);
 
   ActionMcp.layerHttp<typeof open>(open, {

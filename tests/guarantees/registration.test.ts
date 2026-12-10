@@ -1153,7 +1153,7 @@ describe("projection boundaries", () => {
     );
 
     const options = { name: "test", version: "0" };
-    const message = `MCP tool input must be one object with keys, such as a struct: ${Object.keys(inputs).join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of actions)`;
+    const message = `MCP tool input must be one object with keys, such as a struct: ${Object.keys(inputs).join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`;
 
     expect(() => ActionMcp.layerHttp([status, ...refused], options)).toThrow(
       message
@@ -1181,7 +1181,7 @@ describe("projection boundaries", () => {
     );
 
     await expect(listTools(served.handler)).rejects.toThrow(
-      "Duplicate MCP tool: ping, claimed by an action and a native feature (rename the native tool, or leave the action out of actions)"
+      "Duplicate MCP tool: ping, claimed by an action and a native feature (rename the native tool, or leave the action out of contracts)"
     );
   });
 

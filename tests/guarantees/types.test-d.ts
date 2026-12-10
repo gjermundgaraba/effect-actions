@@ -372,7 +372,7 @@ export const implementTypes = () => {
   const selected = ActionMcp.runStdio(scoped, {
     name: "t",
     version: "0",
-    actions: [Secured],
+    contracts: [Secured],
   });
 
   expectTypeOf<Effect.Services<typeof selected>>().toEqualTypeOf<
@@ -2142,7 +2142,7 @@ export const exportedTypes = (
   } satisfies Action.Options;
 
   const actionClientOptions: Action.ClientOptions<typeof Double> = {
-    actions: [Double],
+    contracts: [Double],
   };
 
   const layerOptions: ActionHttp.LayerOptions = { middleware: [] };
