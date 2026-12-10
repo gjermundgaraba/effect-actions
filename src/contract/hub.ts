@@ -18,11 +18,7 @@ export interface KeyOptions {
 
 type ErasedEmitted = Event.Emitted<Event.Any>;
 
-type TakeWake = Effect.Effect<void>;
-
-export type Wakes = (
-  key: string | undefined
-) => Effect.Effect<TakeWake, never, Scope.Scope>;
+export type Wakes = (key: string | undefined) => Signal["wakes"];
 
 export interface Checking {
   readonly wakes: Wakes;
@@ -341,7 +337,8 @@ export const makeEvents = (
  * - Build it once, around the handlers that announce and the surfaces that serve, as a store is: each build is its own.
  * - A log lives as long as this build, through rebuilds of the implementations attached to it: a restart forgets it, and a subscriber resuming from one of its cursors receives a gap.
  * - Several builds of one log source share its log, and its `emit` feeds it from one build at a time, so nothing is appended twice.
- * - It also provides the `Reactivity` its subscribers are woken through: a `notify` or `publish` inside `sql.withTransaction` in handlers it is provided to wakes them once the transaction commits, and none if it rolls back.
+ * - It also provides the `Reactivity` its subscribers are woken through: a `notify` or `publish` inside `sql.withTransaction` in handlers it is provided to wakes them once the transaction commits, and none if it rolls back; a `publish` the transaction rolls back stays in the log all the same, reaching subscribers with the next wake.
+ * - A `notify` or `publish` from a fiber forked inside `sql.withTransaction` that runs after the transaction ends dies: fork it with `Context.omit(sql.transactionService)`.
  */
 export const layerMemory: Layer.Layer<Events | Reactivity.Reactivity> =
   Layer.effect(Events)(makeEvents({ log: () => memoryStorage() })).pipe(

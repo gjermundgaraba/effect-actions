@@ -23,7 +23,7 @@ import { Idempotency, Kept, keptFor } from "./idempotency.js";
  *
  * **Gotchas**
  *
- * - It runs synchronously, after the wakes of the change's subscribers: hand any work to another fiber, and throw nothing, as outside a transaction a throw is the write's defect.
+ * - It runs synchronously: hand any work to another fiber, and throw nothing, as outside a transaction a throw is the write's defect.
  */
 export const ChangeListener = Context.Reference<() => void>(
   "effect-actions/Stored/ChangeListener",

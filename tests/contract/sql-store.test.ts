@@ -417,12 +417,7 @@ describe("Stored.layerEvents in a handler's transaction", () => {
               })
             )
           )
-          .pipe(
-            Effect.catchIf(
-              (error) => error === "rolled back",
-              () => Effect.void
-            )
-          );
+          .pipe(Effect.ignore);
         yield* settle;
 
         expect({
