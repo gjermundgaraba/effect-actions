@@ -119,7 +119,7 @@ export const app = <A extends Tested, R = never>(
     Auth.routes
   ).pipe(
     Layer.provide(
-      BetterAuth.layer(Login, Auth, ({ user }) =>
+      BetterAuth.layer(Login, Auth, ({ found: { user } }) =>
         Effect.succeed({ id: user.id, email: user.email })
       )
     ),

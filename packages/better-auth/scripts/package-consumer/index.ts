@@ -23,8 +23,10 @@ class Auth extends BetterAuth.Service<Auth>()(
   })
 ) {}
 
-export const authenticate = BetterAuth.layer(Login, Auth, ({ user }) =>
-  Effect.succeed(user.id)
+export const authenticate = BetterAuth.layer(
+  Login,
+  Auth,
+  ({ found: { user } }) => Effect.succeed(user.id)
 );
 
 export const signedIn = AuthTesting.signedIn(Auth, {
@@ -34,6 +36,10 @@ export const signedIn = AuthTesting.signedIn(Auth, {
 export const authenticateMcp = BetterAuth.layer(
   Login,
   Auth,
-  ({ sub }) => Effect.succeed(sub ?? ""),
-  { lookup: OAuth.accessToken({ resource: "http://localhost:3000/mcp" }) }
+  ({ found }) => Effect.succeed(found.sub ?? ""),
+  {
+    lookup: {
+      bearer: OAuth.accessToken({ resource: "http://localhost:3000/mcp" }),
+    },
+  }
 );

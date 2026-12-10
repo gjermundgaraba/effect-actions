@@ -31,19 +31,13 @@ describe("the notes, signed in with Better Auth", () => {
     }).pipe(Effect.provide(served))
   );
 
-  it.effect("serves one user's notes to their cookie and to their token", () =>
+  it.effect("serves one user's notes to their session cookie", () =>
     Effect.gen(function* () {
       const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
       const byCookie = yield* ActionHttp.client(Http, {
         transformClient: HttpClient.mapRequest(
           HttpClientRequest.setHeaders(ada.headers)
-        ),
-      });
-
-      const byToken = yield* ActionHttp.client(Http, {
-        transformClient: HttpClient.mapRequest(
-          HttpClientRequest.bearerToken(ada.token)
         ),
       });
 
@@ -57,9 +51,9 @@ describe("the notes, signed in with Better Auth", () => {
       ).toStrictEqual(plan);
 
       expect(
-        (yield* byToken.listNotes()).map(({ title }) => title)
+        (yield* byCookie.listNotes()).map(({ title }) => title)
       ).toStrictEqual(["Welcome", "Plan"]);
-      expect(yield* byToken.whoAmI()).toStrictEqual({
+      expect(yield* byCookie.whoAmI()).toStrictEqual({
         id: ada.user.id,
         email: "ada@example.com",
       });

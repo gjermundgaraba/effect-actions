@@ -28,15 +28,6 @@ export const Login = Authentication.make(
   }
 );
 
-export const McpLogin = Authentication.make(
-  "better-auth-notes.McpLogin",
-  CurrentUser,
-  {
-    security: { bearer: HttpApiSecurity.bearer },
-    principal: (user) => user.id,
-  }
-);
-
 export const WhoAmI = Action.make("whoAmI", {
   description: "Show who the session belongs to.",
   success: { id: Schema.String, email: Schema.String },

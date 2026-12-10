@@ -459,7 +459,7 @@ export const callback = <R = never>(): Effect.Effect<
         )
   );
 
-/** What `lookup` resolves: the session, or `null`, and the headers to answer with, such as a renewed cookie. */
+/** What a lookup resolves: what `identity` takes, such as the session or a token's claims, or `null`, and the headers to answer with, such as a renewed cookie. */
 export interface Lookup<L> {
   readonly headers?: Headers | undefined;
   readonly response: L | null;
@@ -480,6 +480,7 @@ export interface Resolver<
    * **Gotchas**
    *
    * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup, and `apiKeyGetter` reads no API key.
+   * - An API key scheme's request carries no key header: its entry reads the key with `apiKeyGetter({ request })`.
    */
   readonly resolve: (request: Request) => Promise<Lookup<L>>;
   /** The OAuth protected resource to publish: its rules are on `Authentication.LayerOptions`. */
@@ -487,18 +488,53 @@ export interface Resolver<
 }
 
 /** What `layer` takes besides the descriptor, the service and the identity rule. */
-export interface LayerOptions<
-  A extends Instance,
-  L,
-  Q extends Authentication.ProtectedResource | undefined = undefined,
-> {
+export interface LayerOptions<Ls> {
   /**
-   * Builds the `Resolver` from the instance once, as the layer builds, such as
-   * `OAuth.accessToken`'s, replacing the one calling
+   * A lookup per scheme of the descriptor, by its name, each building its `Resolver` from the
+   * instance once, as the layer builds, such as `{ bearer: OAuth.accessToken({ resource }) }`; a
+   * scheme with no entry keeps the one calling
    * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`.
+   * The layer publishes the protected resource of the first entry that builds one.
    */
-  readonly lookup?: (auth: A) => Effect.Effect<Resolver<L, Q>>;
+  readonly lookup?: Ls;
 }
+
+type Lookups<A extends Instance, S> = {
+  readonly [K in keyof S]?: (
+    auth: A
+  ) => Effect.Effect<
+    Resolver<unknown, Authentication.ProtectedResource | undefined>
+  >;
+};
+
+type EntryOf<Ls, K> = K extends keyof Ls
+  ? Exclude<Ls[K], undefined> extends (
+      auth: never
+    ) => Effect.Effect<
+      Resolver<
+        infer L,
+        infer Q extends Authentication.ProtectedResource | undefined
+      >
+    >
+    ? { readonly found: L; readonly published: Q }
+    : never
+  : never;
+
+type FoundOf<A extends Instance, Ls, K> = [EntryOf<Ls, K>] extends [never]
+  ? SessionOf<A>
+  : EntryOf<Ls, K>["found"];
+
+type PublishedOf<Ls> = {
+  [K in keyof Ls]-?: EntryOf<Ls, K>["published"];
+}[keyof Ls];
+
+/** What `identity` takes: the name of the scheme the request chose, and what its lookup found. */
+export type Resolved<A extends Instance, S, Ls> = {
+  readonly [K in keyof S & string]: {
+    readonly scheme: K;
+    readonly found: FoundOf<A, Ls, K>;
+  };
+}[keyof S & string];
 
 type GetSession = (context: {
   readonly request: Request;
@@ -575,8 +611,9 @@ const withChosenAlone = (
 /**
  * The provider of `descriptor`, from Better Auth: each request's headers go to the `service`'s
  * instance, whose plugins decide which credential, a cookie, a `bearer()` token or an API key in
- * a header its `apiKey()` plugin reads, resolves the session, and
- * `identity` turns that session into the caller, or refuses it. The cookies Better Auth answers
+ * a header its `apiKey()` plugin reads, resolves the session, or the
+ * scheme's `lookup` entry resolves what it reads, such as an access token's claims, and `identity`
+ * turns what was found, under the name of the scheme the request chose, into the caller, or refuses it. The cookies Better Auth answers
  * with, such as a renewed session's, reach the response. A lookup failing for any reason but the
  * credential, such as the database or a 429 rate limit, is `Action.Unavailable`, a 503. The
  * descriptor's cookie schemes are read under the name the instance gives its session cookie,
@@ -604,24 +641,24 @@ export const layer = <
   SE,
   SR,
   R,
-  L = SessionOf<A>,
+  Ls extends Lookups<A, S> | undefined = undefined,
   P extends Authentication.ProtectedResource | undefined = undefined,
-  Q extends Authentication.ProtectedResource | undefined = undefined,
 >(
   descriptor: Authentication.Descriptor<I, Id, S, Name, E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
   identity: (
-    session: NoInfer<L>
+    resolved: NoInfer<Resolved<A, S, Ls>>
   ) => Effect.Effect<
     NoInfer<Id>,
     Action.Refusal | Action.Unavailable | E[number]["Type"],
     R
   >,
-  options?: LayerOptions<A, L, Q> &
+  options?: LayerOptions<
+    Ls & { readonly [K in Exclude<keyof Ls, keyof S>]: never }
+  > &
     Authentication.LayerOptions<S, P> & { readonly keys?: never }
 ) => {
-  const lookup: (auth: A) => Effect.Effect<Resolver<L, Q | undefined>> =
-    options?.lookup ?? defaultLookup;
+  const lookups: Lookups<A, S> = options?.lookup ?? {};
 
   const carriers = Record.map<
     keyof S & string,
@@ -639,7 +676,22 @@ export const layer = <
     Effect.gen(function* () {
       const { instance, context } = yield* service;
 
-      const { resolve, protectedResource } = yield* lookup(instance);
+      const resolvers = new Map<
+        string,
+        Resolver<unknown, Authentication.ProtectedResource | undefined>
+      >();
+
+      for (const [scheme, lookup] of Object.entries(lookups)) {
+        if (lookup !== undefined) {
+          resolvers.set(scheme, yield* lookup(instance));
+        }
+      }
+
+      const fallback = yield* defaultLookup(instance);
+
+      const protectedResource = [...resolvers.values()].find(
+        (resolver) => resolver.protectedResource !== undefined
+      )?.protectedResource;
 
       const verify = ({
         scheme,
@@ -658,7 +710,9 @@ export const layer = <
           const found = yield* called(
             context,
             async () =>
-              await resolve(withChosenAlone(carriers[scheme], credential, web))
+              await (resolvers.get(scheme) ?? fallback).resolve(
+                withChosenAlone(carriers[scheme], credential, web)
+              )
           ).pipe(
             Effect.mapError(({ reason }) =>
               reason._tag === "Refused"
@@ -673,14 +727,22 @@ export const layer = <
             return yield* new Action.Unauthenticated();
           }
 
-          return yield* identity(found.response);
+          return yield* identity({ scheme, found: found.response });
         });
 
-      return {
+      const built: Authentication.Built<
+        Id,
+        S,
+        R | HttpServerRequest.HttpServerRequest,
+        E[number]["Type"],
+        PublishedOf<Ls>
+      > = {
         verify,
         keys: Record.map(sessions, () => context.authCookies.sessionToken.name),
         protectedResource,
       };
+
+      return built;
     }),
     options
   );
