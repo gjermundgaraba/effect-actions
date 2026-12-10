@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
+import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
 import * as AuthTesting from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { betterAuth } from "better-auth";
@@ -29,3 +30,10 @@ export const authenticate = BetterAuth.layer(Login, Auth, ({ user }) =>
 export const signedIn = AuthTesting.signedIn(Auth, {
   email: "ada@example.com",
 });
+
+export const authenticateMcp = BetterAuth.layer(
+  Login,
+  Auth,
+  ({ sub }) => Effect.succeed(sub ?? ""),
+  { lookup: OAuth.accessToken({ resource: "http://localhost:3000/mcp" }) }
+);

@@ -1,6 +1,7 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
+import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
@@ -64,18 +65,17 @@ const served = CoreTesting.layer(
     Action.implement(WhoAmI, () => CurrentUser.useSync((user) => user), {
       authorize: Action.allowAll,
     }),
-  ])
-).pipe(
-  Layer.provide(
-    BetterAuth.layer(
-      Login,
-      Auth,
-      ({ sub }) => Effect.succeed({ id: sub ?? "", email: "" }),
-      { lookup: BetterAuth.accessToken({ resource: notes }) }
+  ]).pipe(
+    Layer.provide(
+      BetterAuth.layer(
+        Login,
+        Auth,
+        ({ sub }) => Effect.succeed({ id: sub ?? "", email: "" }),
+        { lookup: OAuth.accessToken({ resource: notes }) }
+      )
     )
-  ),
-  Layer.provideMerge(Auth.layer)
-);
+  )
+).pipe(Layer.provideMerge(Auth.layer));
 
 const whoAmI = (token: string) =>
   Effect.flatMap(
@@ -89,7 +89,7 @@ const whoAmI = (token: string) =>
       Effect.map(response.json, (body) => ({ status: response.status, body }))
   );
 
-describe("BetterAuth.accessToken", () => {
+describe("OAuth.accessToken", () => {
   it.effect(
     "resolves a user's access token for the resource to the identity, and refuses one for another resource and a session token",
     () =>

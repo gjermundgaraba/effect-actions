@@ -2,7 +2,7 @@ import type { AuthContext } from "@better-auth/core";
 import { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
-import type { BetterAuthOptions, JWTPayload } from "better-auth";
+import type { BetterAuthOptions } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import {
@@ -297,7 +297,12 @@ export type ServiceClass<
     BetterAuthError | SchemaDrift,
     Self
   >;
-  /** Native routes serving Better Auth's own endpoints, everything under its `basePath`, `/api/auth` when left out. */
+  /**
+   * Native routes serving Better Auth's own endpoints, everything under its `basePath`, `/api/auth`
+   * when left out, and the OAuth authorization server's metadata at the root,
+   * `/.well-known/oauth-authorization-server` followed by the issuer's path, where an MCP client
+   * looks for it, which `@better-auth/oauth-provider` answers and an instance without it answers 404.
+   */
   readonly routes: Layer.Layer<
     never,
     never,
@@ -356,7 +361,14 @@ export const Service =
             Effect.map((response) => HttpServerResponse.fromWeb(response))
           );
 
-          return HttpRouter.add("*", `/${base}/*`, handle);
+          return Layer.mergeAll(
+            HttpRouter.add("*", `/${base}/*`, handle),
+            HttpRouter.add(
+              "*",
+              "/.well-known/oauth-authorization-server/*",
+              handle
+            )
+          );
         })
       ),
     });
@@ -427,57 +439,40 @@ export interface Lookup<L> {
   readonly response: L | null;
 }
 
-/** What `layer` takes besides the descriptor, the service and the identity rule. */
-export interface LayerOptions<A extends Instance, L> {
+/**
+ * What a `lookup` builds once the layer builds: how a request becomes what `identity` takes, and
+ * the OAuth protected resource to publish beside it, if any.
+ */
+export interface Resolver<
+  L,
+  Q extends Authentication.ProtectedResource | undefined = undefined,
+> {
   /**
-   * How a request becomes what `identity` takes, replacing
-   * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`,
-   * such as `accessToken`: a `null` response, or an `APIError` below 500, refuses the caller; any
-   * other failure is `Action.Unavailable`.
+   * Resolves a request to what `identity` takes: a `null` response, or an `APIError` below 500,
+   * refuses the caller; any other failure is `Action.Unavailable`.
    *
    * **Gotchas**
    *
    * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup.
    */
-  readonly lookup?: (auth: A, request: Request) => Promise<Lookup<L>>;
+  readonly resolve: (request: Request) => Promise<Lookup<L>>;
+  /** The OAuth protected resource to publish: its rules are on `Authentication.LayerOptions`. */
+  readonly protectedResource?: Q;
 }
 
-/** What `accessToken` takes. */
-export interface AccessTokenOptions {
-  /** The resource the token must be issued for, its `aud`: the endpoint's public URL, the one `protectedResource` publishes. */
-  readonly resource: string;
+/** What `layer` takes besides the descriptor, the service and the identity rule. */
+export interface LayerOptions<
+  A extends Instance,
+  L,
+  Q extends Authentication.ProtectedResource | undefined = undefined,
+> {
+  /**
+   * Builds the `Resolver` from the instance once, as the layer builds, such as
+   * `OAuth.accessToken`'s, replacing the one calling
+   * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`.
+   */
+  readonly lookup?: (auth: A) => Effect.Effect<Resolver<L, Q>>;
 }
-
-/**
- * A `lookup` for OAuth access tokens the instance issued for `resource`, through `jwt()` with
- * `@better-auth/oauth-provider` or `@better-auth/mcp`, in place of a session: `identity` takes the
- * token's claims, `sub` its user. Better Auth's resource client verifies the token, with the
- * issuer and keys it reads from the instance, its type `at+jwt` and its audience `resource`.
- *
- * **Gotchas**
- *
- * - It needs `@better-auth/oauth-provider` installed, which `@better-auth/mcp` depends on: without it, every call is `Action.Unavailable`.
- * - A session cookie, a session token or an API key is refused: serve the endpoint signing in with OAuth, such as an MCP endpoint, with a descriptor of its own.
- */
-export const accessToken =
-  ({ resource }: AccessTokenOptions) =>
-  async (
-    auth: Instance & {
-      readonly $context: Promise<{ readonly baseURL: string }>;
-    },
-    request: Request
-  ): Promise<Lookup<JWTPayload>> => {
-    const { oauthProviderResourceClient } =
-      await import("@better-auth/oauth-provider/resource-client");
-
-    return {
-      response: await oauthProviderResourceClient(auth)
-        .getActions()
-        .verifyAccessTokenRequest(request, {
-          verifyOptions: { audience: resource, typ: "at+jwt" },
-        }),
-    };
-  };
 
 type GetSession = (context: {
   readonly request: Request;
@@ -486,15 +481,18 @@ type GetSession = (context: {
   readonly returnHeaders: true;
 }) => Promise<Lookup<never>>;
 
-const defaultLookup = async (auth: Instance, request: Request) => {
+const defaultLookup = (auth: Instance): Effect.Effect<Resolver<never>> => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const getSession = auth.api["getSession"] as GetSession;
 
-  return await getSession({
-    request,
-    headers: request.headers,
-    asResponse: false,
-    returnHeaders: true,
+  return Effect.succeed({
+    resolve: async (request: Request) =>
+      await getSession({
+        request,
+        headers: request.headers,
+        asResponse: false,
+        returnHeaders: true,
+      }),
   });
 };
 
@@ -567,6 +565,7 @@ export const layer = <
   R,
   L = SessionOf<A>,
   P extends Authentication.ProtectedResource | undefined = undefined,
+  Q extends Authentication.ProtectedResource | undefined = undefined,
 >(
   descriptor: Authentication.Descriptor<I, Id, S, Name, E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
@@ -577,10 +576,11 @@ export const layer = <
     Action.Refusal | Action.Unavailable | E[number]["Type"],
     R
   >,
-  options?: LayerOptions<A, L> &
+  options?: LayerOptions<A, L, Q> &
     Authentication.LayerOptions<S, P> & { readonly keys?: never }
 ) => {
-  const lookup = options?.lookup ?? defaultLookup;
+  const lookup: (auth: A) => Effect.Effect<Resolver<L, Q | undefined>> =
+    options?.lookup ?? defaultLookup;
 
   const carriers = Record.map<
     keyof S & string,
@@ -598,6 +598,8 @@ export const layer = <
     Effect.gen(function* () {
       const { instance, context } = yield* service;
 
+      const { resolve, protectedResource } = yield* lookup(instance);
+
       const verify = ({ scheme }: { readonly scheme: keyof S & string }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
@@ -608,8 +610,7 @@ export const layer = <
 
           const found = yield* called(
             context,
-            async () =>
-              await lookup(instance, withChosenAlone(carriers[scheme], web))
+            async () => await resolve(withChosenAlone(carriers[scheme], web))
           ).pipe(
             Effect.mapError(({ reason }) =>
               reason._tag === "Refused"
@@ -630,6 +631,7 @@ export const layer = <
       return {
         verify,
         keys: Record.map(sessions, () => context.authCookies.sessionToken.name),
+        protectedResource,
       };
     }),
     options
