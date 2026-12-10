@@ -119,16 +119,19 @@ describe("BetterAuth.callback", () => {
       }).pipe(Effect.provide(served))
   );
 
-  it.effect("reports a hook's defect as a defect, and saves no user", () =>
-    Effect.gen(function* () {
-      reported.length = 0;
+  it.effect(
+    "reports a hook's defect, never its refusal, and saves no user",
+    () =>
+      Effect.gen(function* () {
+        reported.length = 0;
 
-      yield* signUp("broken@example.com");
+        yield* signUp("refused@example.com");
+        yield* signUp("broken@example.com");
 
-      expect(yield* userOf("broken@example.com")).toBeNull();
-      expect(reported.map(Cause.squash)).toStrictEqual([
-        new Error("The hook broke"),
-      ]);
-    }).pipe(Effect.provide(served))
+        expect(yield* userOf("broken@example.com")).toBeNull();
+        expect(reported.map(Cause.squash)).toStrictEqual([
+          new Error("The hook broke"),
+        ]);
+      }).pipe(Effect.provide(served))
   );
 });

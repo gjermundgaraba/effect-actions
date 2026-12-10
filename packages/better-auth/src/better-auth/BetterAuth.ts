@@ -11,8 +11,7 @@ import {
   Data,
   Effect,
   ErrorReporter,
-  Exit,
-  Fiber,
+  FiberSet,
   Layer,
   Option,
   Predicate,
@@ -395,47 +394,32 @@ export const callback = <R = never>(): Effect.Effect<
   never,
   R | Scope.Scope
 > =>
-  Effect.gen(function* () {
-    const built = yield* Effect.context<R>();
-    const scope = yield* Effect.scope;
-
-    return <Args extends readonly unknown[], A>(
-      run: (...args: Args) => Effect.Effect<A, HookRefusal, R>
-    ) =>
-      async (...args: Args) => {
-        const caller = await callerOf();
-
-        const exit = await Effect.runPromiseExitWith(
-          Context.merge(built, caller)
-        )(
+  Effect.map(
+    FiberSet.makeRuntimePromise<R>(),
+    (runPromise) =>
+      <Args extends readonly unknown[], A>(
+        run: (...args: Args) => Effect.Effect<A, HookRefusal, R>
+      ) =>
+      async (...args: Args) =>
+        await runPromise(
           run(...args).pipe(
-            Effect.tapCause((cause) =>
-              Cause.hasDies(cause)
-                ? Effect.andThen(
-                    Effect.logError(cause),
-                    ErrorReporter.report(cause)
-                  )
-                : Effect.void
+            Effect.tapCauseIf(Cause.hasDies, (cause) =>
+              Effect.andThen(
+                Effect.logError(cause),
+                ErrorReporter.report(cause)
+              )
             ),
-            Effect.forkIn(scope),
-            Effect.flatMap(Fiber.join)
+            Effect.mapError(
+              (refusal) =>
+                new APIError("FORBIDDEN", {
+                  code: refusal.code,
+                  message: refusal.message,
+                })
+            ),
+            Effect.provideContext(await callerOf())
           )
-        );
-
-        if (Exit.isSuccess(exit)) {
-          return exit.value;
-        }
-
-        const refusal = Cause.findErrorOption(exit.cause);
-
-        throw Option.isSome(refusal)
-          ? new APIError("FORBIDDEN", {
-              code: refusal.value.code,
-              message: refusal.value.message,
-            })
-          : Cause.squash(exit.cause);
-      };
-  });
+        )
+  );
 
 /** What `lookup` resolves: the session, or `null`, and the headers to answer with, such as a renewed cookie. */
 export interface Lookup<L> {
