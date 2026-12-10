@@ -327,7 +327,7 @@ export type ServiceClass<
    *
    * **Gotchas**
    *
-   * - It serves every endpoint of the instance and its plugins, such as `update-user`, `unlink-account` or `get-access-token`, whether the application uses it or not, and `disabledPaths` blocks only the paths it lists: to serve an allow list, add a plugin whose `onRequest` answers every other path `{ response: new Response(null, { status: 404 }) }`, which these routes run and `api` and `layer` never do.
+   * - It serves every endpoint of the instance and its plugins, such as `update-user`, `unlink-account` or `get-access-token`, whether the application uses it or not, and `disabledPaths` blocks only the paths it lists: to serve an allow list, add a plugin whose `onRequest` answers every other path `{ response: new Response(null, { status: 404 }) }`, which these routes run and `api` and `layer` never do; one listed before `oauthProvider()` that leaves out `/.well-known/oauth-authorization-server` breaks an MCP client's discovery.
    */
   readonly routes: Layer.Layer<
     never,
