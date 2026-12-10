@@ -35,8 +35,4 @@ const stderrOnlyConsole = (console: Console.Console): Console.Console => {
 export const withStderrConsole = <A, E, R>(
   effect: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> =>
-  Effect.provideServiceEffect(
-    effect,
-    Console.Console,
-    Effect.map(Effect.service(Console.Console), stderrOnlyConsole)
-  );
+  Effect.updateService(effect, Console.Console, stderrOnlyConsole);

@@ -220,10 +220,6 @@ const lint: ReturnType<typeof config> = config({
       },
     },
     {
-      files: ["tests/stdio/console.model.test.ts"],
-      rules: { "effecttsgo/schema-number": "off" },
-    },
-    {
       files: ["tests/contract/implement.test.ts"],
       rules: { "class-methods-use-this": "off" },
     },
