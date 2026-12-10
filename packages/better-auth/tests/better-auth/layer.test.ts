@@ -109,7 +109,7 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
   const { Auth, Http, served } = pluggedApp;
 
   it.effect(
-    "resolves a bearer token and an API key to the identity, and answers a rate-limited key 503",
+    "resolves a bearer token and an API key to the identity, never lets the key call Better Auth's own routes, and answers a rate-limited key 503",
     () =>
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
@@ -133,6 +133,15 @@ describe("BetterAuth.layer over an organization(), apiKey() and bearer() instanc
               })
           )
         );
+
+        const minting = yield* sent(
+          HttpClientRequest.post("/api/auth/api-key/create").pipe(
+            HttpClientRequest.setHeader(apiKeyHeader, key),
+            HttpClientRequest.bodyJsonUnsafe({ name: "minted" })
+          )
+        );
+
+        expect(minting.status).toBe(401);
 
         const byKeyRequest = HttpClientRequest.setHeader(
           whoAmI,

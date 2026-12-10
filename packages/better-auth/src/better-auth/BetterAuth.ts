@@ -172,6 +172,21 @@ const called = <A>(
   );
 };
 
+const lookedUpKeys = new WeakMap<Request, string>();
+
+/**
+ * Reads an API key only from the request `layer`'s lookup builds, never from a header a client
+ * sends: give it to `apiKey()` as `customAPIKeyGetter`, with `enableSessionForAPIKeys: true`, so
+ * a key is a session to the actions' lookup alone and never to Better Auth's own endpoints, such
+ * as `/api-key/create`, whether reached through `routes`, `api` or the instance's `handler`.
+ */
+export const apiKeyGetter = (context: {
+  readonly request?: Request | undefined;
+}): string | null =>
+  context.request === undefined
+    ? null
+    : (lookedUpKeys.get(context.request) ?? null);
+
 /** The session `getSession` resolves for the instance `A`, its plugins' fields included. */
 export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
@@ -453,7 +468,7 @@ export interface Resolver<
    *
    * **Gotchas**
    *
-   * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup.
+   * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup, and `apiKeyGetter` reads no API key.
    */
   readonly resolve: (request: Request) => Promise<Lookup<L>>;
   /** The OAuth protected resource to publish: its rules are on `Authentication.LayerOptions`. */
@@ -511,26 +526,45 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
-const carrierOf = (scheme: HttpApiSecurity.HttpApiSecurity, name: string) => {
+interface Carrier {
+  readonly header: string;
+  readonly apiKey: boolean;
+}
+
+const carrierOf = (
+  scheme: HttpApiSecurity.HttpApiSecurity,
+  name: string
+): Carrier => {
   if (scheme._tag !== "ApiKey") {
-    return "authorization";
+    return { header: "authorization", apiKey: false };
   }
 
   if (scheme.in === "query") {
     throw new Error(
-      `BetterAuth.layer reads a credential from a header or a cookie, never the query: declare the API key scheme "${name}" in a header the api-key plugin's apiKeyHeaders names (HttpApiSecurity.apiKey({ in: "header", key: "${scheme.key}" }))`
+      `BetterAuth.layer reads a credential from a header or a cookie, never the query: declare the API key scheme "${name}" in a header (HttpApiSecurity.apiKey({ in: "header", key: "${scheme.key}" }))`
     );
   }
 
-  return scheme.in === "header" ? scheme.key.toLowerCase() : "cookie";
+  return scheme.in === "header"
+    ? { header: scheme.key.toLowerCase(), apiKey: true }
+    : { header: "cookie", apiKey: false };
 };
 
-const withChosenAlone = (carrier: string, request: Request) =>
-  new Request(request.url, {
+const withChosenAlone = ({ header, apiKey }: Carrier, request: Request) => {
+  const chosen = new Request(request.url, {
     method: request.method,
-    headers: [...request.headers].filter(([name]) => name === carrier),
+    headers: [...request.headers].filter(([name]) => name === header),
     signal: request.signal,
   });
+
+  const credential = chosen.headers.get(header);
+
+  if (apiKey && credential !== null) {
+    lookedUpKeys.set(chosen, credential);
+  }
+
+  return chosen;
+};
 
 /**
  * The provider of `descriptor`, from Better Auth: each request's headers go to the `service`'s
@@ -546,7 +580,7 @@ const withChosenAlone = (carrier: string, request: Request) =>
  * **Gotchas**
  *
  * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
- * - An API key scheme's header is the descriptor's, since Better Auth keeps `apiKeyHeaders` inside its plugin: give `apiKey()` that header as `apiKeyHeaders`, with `enableSessionForAPIKeys: true`, or every key is refused with a 401.
+ * - Better Auth reads an API key only through `apiKeyGetter`: give `apiKey()` `customAPIKeyGetter: BetterAuth.apiKeyGetter`, with `enableSessionForAPIKeys: true`, or every key is refused with a 401, or, with `apiKeyHeaders` set instead, every key is a session on each of Better Auth's own endpoints.
  * - A descriptor with an API key scheme in the query throws when `layer` is called: Better Auth reads no credential from the query.
  * - A cookie Better Auth renews never reaches an `ActionRpc` client, as `Authentication.Verify` says.
  * - `apiKey()` rate-limits each key to 10 requests a day unless its `rateLimit` option says otherwise, so a key's 11th call that day is `Action.Unavailable`: the plugin writes the limit onto each key as it creates it, so a changed `rateLimit` reaches only keys created after, and `rateLimit: { enabled: false }` lifts it for every key.
@@ -585,7 +619,7 @@ export const layer = <
   const carriers = Record.map<
     keyof S & string,
     HttpApiSecurity.HttpApiSecurity,
-    string
+    Carrier
   >(descriptor.security, carrierOf);
 
   const sessions = Record.filter(

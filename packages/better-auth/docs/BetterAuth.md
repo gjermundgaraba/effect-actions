@@ -54,7 +54,7 @@ export const WhoAmI = Action.make("whoAmI", {
 });
 ```
 
-The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over HTTPS and honours `advanced.cookiePrefix`. `BetterAuth.layer` reads the cookie under the instance's name, so the client and the server share `Login` as declared. The API key's header is the other way round: Better Auth keeps `apiKeyHeaders` inside its plugin, so the instance reads it from `Login`, as below.
+The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over HTTPS and honours `advanced.cookiePrefix`. `BetterAuth.layer` reads the cookie under the instance's name, so the client and the server share `Login` as declared. The API key's header is `Login`'s alone: the instance gives `apiKey()` `BetterAuth.apiKeyGetter`, which reads a key only from the request `BetterAuth.layer`'s lookup builds, as below.
 
 ## Serve the instance
 
@@ -71,7 +71,6 @@ import type { BetterAuthOptions } from "better-auth";
 import { bearer, jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
-import { Login } from "../identity/Identity.js";
 import { NoteStore } from "../notes/store.js";
 
 export const demoUrl = "http://localhost:3000";
@@ -85,7 +84,7 @@ export const demoOptions = {
   plugins: [
     bearer(),
     apiKey({
-      apiKeyHeaders: Login.security.key.key,
+      customAPIKeyGetter: BetterAuth.apiKeyGetter,
       enableSessionForAPIKeys: true,
       rateLimit: { timeWindow: 60_000, maxRequests: 120 },
     }),
@@ -179,6 +178,8 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 ## Which credential wins
 
 effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request with only the header carrying the credential the descriptor chose, a cookie scheme's being the whole `cookie` header, so Better Auth's other cookies such as `dont_remember` still reach it: a descriptor of Bearer alone never signs a browser's cookie or an API key in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
+
+Better Auth's own routes, those `Auth.routes` serves, see every header the client sends, but `apiKey()` reads a key only through `BetterAuth.apiKeyGetter`: an API key is a session to the actions' lookup alone, so a leaked key can't create another key on `/api-key/create` or change its user, there or through `api`.
 
 A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRpc` no renewed cookie reaches the client.
 

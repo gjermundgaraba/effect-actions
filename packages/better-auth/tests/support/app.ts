@@ -63,7 +63,10 @@ const plugged = () =>
     database: memoryDatabase(),
     plugins: [
       organization(),
-      apiKey({ apiKeyHeaders: apiKeyHeader, enableSessionForAPIKeys: true }),
+      apiKey({
+        customAPIKeyGetter: BetterAuth.apiKeyGetter,
+        enableSessionForAPIKeys: true,
+      }),
       bearer(),
     ],
   });
