@@ -18,6 +18,10 @@
 
 **`Event.Listed` is gone**, a type nothing used.
 
+**`Console` under `ActionMcp.runStdio` and a CLI command writes its arguments to stderr as given.** Every writing method, `count`, `group`, `table`, `timeEnd` and `trace` among them, passes its arguments to `Console.error` without Node's formatting, so `Console.count("x")` writes `x` where it wrote `x: 1`, `timeEnd` and `timeLog` write their label without the elapsed time, and `trace` writes no stack, while `time`, `countReset`, `groupEnd` and `clear` write nothing. Still nothing reaches stdout. Migrate: format such output yourself, such as ``Console.error(`${label}: ${count}`)``.
+
+**`Action.withErrors` takes the action as one type parameter**, `<A extends Action.Any, More>`, where it took the action's eight. Migrate: nothing, unless you passed its type arguments yourself; pass `<typeof action, More>`.
+
 **Run-time checks of what the types already require are gone.** `Authentication.make` no longer throws for a missing `principal` or a `security` that is no native scheme, `Authentication.layer` no longer dies without a verifier, `Event.make` no longer throws without a `payload`, `Event.implement` no longer refuses a source holding not exactly one of `check`, `current` and `log`, an `ActionEntity` key answering no string is no longer refused with `Forbidden`, and `ActionCli.remoteCommand` no longer throws when its `client` lacks the action's method. A caller the compiler checks cannot reach any of them. Migrate: nothing, for typed code.
 
 **A surface no longer refuses implementations holding none of its binding's contracts.** `ActionHttp.layer`, `ActionRpc.layer` and `ActionEntity.layer` given only implementations of contracts their binding lacks serve nothing from them, where they threw `No action of these implementations is in this … binding`. Migrate: nothing; a test asserting that message drops it.

@@ -3,7 +3,6 @@ import { Console, Effect, Logger } from "effect";
 
 import * as Action from "../../src/contract/Action.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
-import { everyConsoleMethod } from "./console-methods.js";
 
 const Status = Action.make("status", {
   description: "Report",
@@ -11,13 +10,8 @@ const Status = Action.make("status", {
   caller: Action.Anyone,
 });
 
-const status = Action.implement(
-  Status,
-  Effect.as(
-    everyConsoleMethod(() => Effect.void),
-    () =>
-      Effect.log("json logger").pipe(Effect.andThen(Console.log("console log")))
-  )
+const status = Action.implement(Status, () =>
+  Effect.log("json logger").pipe(Effect.andThen(Console.log("console log")))
 );
 
 ActionMcp.runStdio(status, { name: "stdio-console", version: "0" }).pipe(

@@ -1,12 +1,10 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { format } from "node:util";
 
 import { describe, expect, it, onTestFinished } from "@effect/vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
-  Console,
   Context,
   Deferred,
   Effect,
@@ -20,13 +18,11 @@ import {
   Stream,
 } from "effect";
 import { McpServer } from "effect/ai";
-import { TestClock } from "effect/testing";
 
 import * as Action from "../../src/contract/Action.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import { statelessRequest } from "../../src/mcp/request.js";
 import * as Testing from "../../src/testing/Testing.js";
-import { everyConsoleMethod } from "../support/console-methods.js";
 import { rawToolCall, send } from "../support/requests.js";
 import { converse, negotiate } from "../support/stdio-host.js";
 
@@ -60,8 +56,6 @@ const connectSubprocess = async (
 
 const subprocessCompilingTypeScriptTimeout = 30_000;
 
-const joinedLines = (...printed: readonly string[]) => printed.join("\n");
-
 describe("the test app's stdio server, as a subprocess", () => {
   it.each(["2026-07-28", "2025-11-25"])(
     "serves list/call to a %s host and keeps logs off protocol stdout",
@@ -92,7 +86,7 @@ describe("the test app's stdio server, as a subprocess", () => {
   );
 
   it(
-    "writes every console method and logger to stderr, and only the answer to stdout",
+    "writes the console and the logger to stderr, and only the answer to stdout",
     async () => {
       const child = spawn(
         process.execPath,
@@ -141,25 +135,6 @@ describe("the test app's stdio server, as a subprocess", () => {
       });
       expect(output.stderr).toContain('"message":"json logger"');
       expect(output.stderr).toContain("console log");
-      expect(output.stderr).toContain(
-        joinedLines("log", "info", "debug", "warn", "error", "dirxml")
-      );
-      expect(output.stderr).toContain(
-        joinedLines("{ dir: true }", "[ { table: 1 } ]")
-      );
-      expect(output.stderr).toContain(
-        joinedLines(
-          "group",
-          "inside",
-          "collapsed",
-          "deeper",
-          "second line",
-          "{ nested: true }"
-        )
-      );
-      expect(output.stderr).toContain(
-        joinedLines("'dir\\nvalue'", "unlabeled", "")
-      );
     },
     subprocessCompilingTypeScriptTimeout
   );
@@ -748,101 +723,5 @@ describe("runStdio's input schemas", () => {
           describedAfter: { type: "string" },
         });
       })
-  );
-});
-
-const recordingHostConsole = () => {
-  const calls: Array<{
-    readonly method: string;
-    readonly args: readonly unknown[];
-  }> = [];
-
-  const record =
-    (method: string) =>
-    (...args: readonly unknown[]) => {
-      calls.push({ method, args });
-    };
-
-  const console: Console.Console = {
-    assert: record("assert"),
-    clear: record("clear"),
-    count: record("count"),
-    countReset: record("countReset"),
-    debug: record("debug"),
-    dir: record("dir"),
-    dirxml: record("dirxml"),
-    error: record("error"),
-    group: record("group"),
-    groupCollapsed: record("groupCollapsed"),
-    groupEnd: record("groupEnd"),
-    info: record("info"),
-    log: record("log"),
-    table: record("table"),
-    time: record("time"),
-    timeEnd: record("timeEnd"),
-    timeLog: record("timeLog"),
-    trace: record("trace"),
-    warn: record("warn"),
-  };
-
-  return { calls, console };
-};
-
-describe("runStdio's console", () => {
-  it.effect("writes every method through the host console's error", () =>
-    Effect.gen(function* () {
-      const host = recordingHostConsole();
-
-      const Status = Action.make("status", {
-        description: "Report",
-        readOnly: true,
-        caller: Action.Anyone,
-      });
-
-      const loggingFromBuilderAtStartup = Action.implement(
-        Status,
-        Effect.as(everyConsoleMethod(TestClock.adjust), () => Effect.void)
-      );
-
-      yield* ActionMcp.runStdio(loggingFromBuilderAtStartup, {
-        name: "console",
-        version: "0",
-      }).pipe(
-        Effect.provideService(Console.Console, host.console),
-        Effect.provide(Stdio.layerTest({}))
-      );
-
-      expect(
-        host.calls.filter(({ method }) => method !== "error")
-      ).toStrictEqual([]);
-      expect(host.calls.map(({ args }) => format(...args))).toStrictEqual([
-        "log",
-        "info",
-        "debug",
-        "warn",
-        "error",
-        "dirxml",
-        "{ dir: true }",
-        "[ { table: 1 } ]",
-        "Assertion failed: assert failed",
-        "Trace: trace",
-        expect.stringMatching(/^ {4}at .*console-methods\.ts/u),
-        "default: 1",
-        "default: 2",
-        "calls: 1",
-        "calls: 1",
-        "timer %s: 250ms logged",
-        "timer %s: 1500ms",
-        "group",
-        "inside",
-        "collapsed",
-        "deeper\nsecond line",
-        "{ nested: true }",
-        "'dir\\nvalue'",
-        "unlabeled",
-        "scoped: 250ms",
-        "after",
-      ]);
-    })
   );
 });

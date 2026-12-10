@@ -19,8 +19,6 @@ overrides:
 peerDependencyRules:
   allowAny:
     - vitest
-  allowedVersions:
-    vitest: "*"
 
 allowBuilds:
   esbuild: true

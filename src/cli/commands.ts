@@ -14,7 +14,12 @@ import type { Types } from "effect";
 import { CliError, Command, Flag, Param } from "effect/cli";
 
 import type * as Action from "../contract/Action.js";
-import { literalValues, members, unsuspended } from "../contract/ast.js";
+import {
+  literalValues,
+  members,
+  suspensionChain,
+  unsuspended,
+} from "../contract/ast.js";
 import { decodeInput } from "../contract/call.js";
 import type { ErasedValue } from "../contract/codec.js";
 import { errorSchemas } from "../contract/declared.js";
@@ -423,13 +428,13 @@ const describedBeforeLastCheck = (ast: SchemaAST.AST): string | undefined =>
     .map((annotations) => annotations?.["description"])
     .findLast(Predicate.isString);
 
-const ownOrSuspendedDescriptionOf = (ast: SchemaAST.AST): string | undefined =>
+const ownDescriptionOf = (ast: SchemaAST.AST): string | undefined =>
   ast.context?.annotations?.description ??
   SchemaAST.resolveDescription(ast) ??
-  describedBeforeLastCheck(ast) ??
-  (SchemaAST.isSuspend(ast)
-    ? ownOrSuspendedDescriptionOf(ast.thunk())
-    : undefined);
+  describedBeforeLastCheck(ast);
+
+const ownOrSuspendedDescriptionOf = (ast: SchemaAST.AST): string | undefined =>
+  suspensionChain(ast).map(ownDescriptionOf).find(Predicate.isString);
 
 const describedThroughAbsence = (ast: SchemaAST.AST): string | undefined =>
   ownOrSuspendedDescriptionOf(ast) ??

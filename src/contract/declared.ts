@@ -1,8 +1,8 @@
-import { Predicate, Schema, SchemaAST } from "effect";
+import { Array as Arr, Predicate, Schema, SchemaAST } from "effect";
 import type { Types } from "effect";
 
 import type * as Action from "./Action.js";
-import { literalValues, members } from "./ast.js";
+import { literalValues, members, suspensionChain } from "./ast.js";
 import { Anyone, assertAuthentication } from "./caller.js";
 import type { Called, Proving } from "./caller.js";
 import { builtIns } from "./errors.js";
@@ -42,21 +42,24 @@ export type Certain<E extends Action.Errors> =
       ? never
       : { readonly [K in keyof E]: Single<E[K]> }[number];
 
-const ownsNothing = (ast: SchemaAST.AST): boolean =>
-  httpApiStatusOf(ast) === undefined &&
-  ast.checks === undefined &&
-  ast.encoding === undefined;
+const ownsSomething = (ast: SchemaAST.AST): boolean =>
+  httpApiStatusOf(ast) !== undefined ||
+  ast.checks !== undefined ||
+  ast.encoding !== undefined;
 
 const schemasOf = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
-  if (!ownsNothing(ast)) {
-    return [ast];
+  const chain = suspensionChain(ast);
+  const owner = chain.find(ownsSomething);
+
+  if (owner !== undefined) {
+    return [owner];
   }
 
-  if (SchemaAST.isSuspend(ast)) {
-    return schemasOf(ast.thunk());
-  }
+  const resolved = Arr.lastNonEmpty(chain);
 
-  return SchemaAST.isUnion(ast) ? ast.types.flatMap(schemasOf) : [ast];
+  return SchemaAST.isUnion(resolved)
+    ? resolved.types.flatMap(schemasOf)
+    : [resolved];
 };
 
 export const errorSchemas = (errors: Action.Errors): Action.Errors => {
