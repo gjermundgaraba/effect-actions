@@ -1,23 +1,19 @@
 import { Cause, Effect, Logger, Runtime, Stream } from "effect";
 import { Command } from "effect/cli";
 import type { CliError } from "effect/cli";
-import type { HttpClient } from "effect/http";
+import type { HttpClient, HttpClientError } from "effect/http";
 
 import * as Action from "../contract/Action.js";
 import type { CheckedMethod } from "../contract/call.js";
-import type { ErasedValue } from "../contract/codec.js";
 import {
   projectedErrors,
   bindingErrors,
   eventErrors,
 } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
-import { dispatch, Dispatched } from "../contract/dispatch.js";
 import type * as Event from "../contract/Event.js";
 import type {
-  ActionEntry,
   ContractOf,
-  Entry,
   BuildServices,
   BuildError,
   RequestOf,
@@ -26,9 +22,6 @@ import type {
 import { selection } from "../contract/listed.js";
 import { assertDistinct, assertKnown } from "../contract/names.js";
 import type { Known } from "../contract/options.js";
-import { progressSink } from "../contract/progress.js";
-import type { CallOptions } from "../contract/progress.js";
-import type { Receiving } from "../contract/receiving.js";
 import { assertHeld, notHeld, selectFrom } from "../contract/serving.js";
 import type {
   Member,
@@ -38,9 +31,13 @@ import type {
   Served,
   ServedActions,
 } from "../contract/serving.js";
-import type { WatchArgs } from "../contract/watch.js";
 import { client as httpClient } from "../http/ActionHttp.js";
-import type { Any as AnyHttp, Client, WatchError } from "../http/ActionHttp.js";
+import type {
+  Any as AnyHttp,
+  Client,
+  ClientOptions,
+  WatchError,
+} from "../http/ActionHttp.js";
 import {
   command as makeCommand,
   failingAsDerived,
@@ -106,10 +103,11 @@ export interface Options<
   /**
    * Commands of your own beside the derived ones, as `Command.withSubcommands` takes them:
    * `[importLinks]`, each made with Effect CLI's `Command.make` and printing its output itself,
-   * with `Console.log`. One calls actions through a client in its own handler: `yield*` the
-   * Effect `remote` takes as `client`, which needs no scope, or `Action.client`, acquired inside
-   * `Effect.scoped`. It fails as you make it fail: through `toUserError` as a derived command
-   * does, or with a `CliError.UserError` for `Command.run` to print its `userMessage` on stderr.
+   * with `Console.log`. One calls actions through a client in its own handler:
+   * `ActionHttp.client` of the binding and the `connection` `remote` takes, which needs no scope,
+   * or `Action.client`, acquired inside `Effect.scoped`. It fails as you make it fail: through
+   * `toUserError` as a derived command does, or with a `CliError.UserError` for `Command.run` to
+   * print its `userMessage` on stderr.
    *
    * **Gotchas**
    *
@@ -178,97 +176,41 @@ type Local<App, A extends Action.Any> = Effect.Effect<
   RequestOf<App, A> | BuildServices<App, A>
 >;
 
-const runWithBuildOfItsOwn = (
-  { contract, prepared }: ActionEntry,
-  input: ErasedValue,
-  onProgress: CallOptions<unknown>["onProgress"]
-): Stream.Stream<ErasedValue, unknown, unknown> => {
-  const sink = progressSink(onProgress);
-
-  const answers = Effect.map(
-    prepared.key,
-    ({ built, admit }): Stream.Stream<ErasedValue, unknown, unknown> => {
-      const dispatched = dispatch(contract, built, admit, undefined);
-
-      return Dispatched.$is("Elements")(dispatched)
-        ? dispatched.run(input, sink)
-        : Stream.fromEffect(dispatched.run(input, sink));
-    }
-  );
-
-  return Stream.unwrap(answers).pipe(
-    Stream.provide(prepared.layer, { local: true })
-  );
-};
-
-const theEntryOf = (
-  entries: readonly Entry[],
-  action: Action.Any
-): ActionEntry => {
-  const [entry, ...others] = entries.flatMap((candidate) =>
-    candidate._tag === "Action" && candidate.contract === action
-      ? [candidate]
-      : []
-  );
-
-  if (entry === undefined) {
-    throw new Error(
-      `Action "${action.name}" has no implementation here (pass its implementation, and select with the contract value it implements: an equal-looking action does not match)`
-    );
-  }
-
-  if (others.length > 0) {
-    throw new Error(
-      `Action "${action.name}" is implemented twice here (pass one of them)`
-    );
-  }
-
-  return entry;
-};
-
-const inProcess = <A extends Action.Any>(
-  entries: readonly Entry[],
+const overClient = <A extends Action.Any>(
   action: A,
-  options: CommandOptions<A> | undefined
-) => {
-  const entry = theEntryOf(entries, action);
-
-  return makeCommand(
-    action,
-    (input, onProgress) => runWithBuildOfItsOwn(entry, input, onProgress),
-    options,
-    projectedErrors(action)
-  );
-};
-
-const overHttp = <A extends Action.Any>(
-  binding: AnyHttp,
-  action: A,
+  client: Effect.Effect<
+    Client<AnyHttp, unknown, unknown> | Action.Client<Served>,
+    unknown,
+    unknown
+  >,
   options: CommandOptions<A> | undefined,
-  client: ErasedClient | undefined
-) => {
-  if (!binding.actions.includes(action)) {
-    throw new Error(
-      `Action "${action.name}" is not in this HTTP binding (pass it to the binding's ActionHttp.make, and select with the contract value it received)`
-    );
-  }
-
-  return makeCommand(
+  errors: Action.Errors
+) =>
+  makeCommand(
     action,
     (input, onProgress) =>
       Stream.unwrap(
-        Effect.map(client ?? httpClient(binding), (methods) => {
+        Effect.map(client, (methods) => {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           const method = methods[action.name] as CheckedMethod<unknown>;
+
           const answer = method(input, { onProgress });
 
           return Stream.isStream(answer) ? answer : Stream.fromEffect(answer);
         })
       ),
     options,
-    bindingErrors(action, binding)
+    errors
   );
-};
+
+const connected = (
+  binding: AnyHttp,
+  connection: Connecting<unknown, unknown, unknown, unknown>["connection"]
+): Effect.Effect<Client<AnyHttp, unknown, unknown>, unknown, unknown> =>
+  Effect.flatMap(
+    Effect.isEffect(connection) ? connection : Effect.succeed(connection),
+    (options) => httpClient(binding, options ?? {})
+  );
 
 type LocalCall<Apps extends Served, O> = [
   Extract<SelectedOf<O, Apps>, Action.Any>,
@@ -291,28 +233,15 @@ type LocalWatch<App, Listed extends Event.Any> = [
       RequestOf<App, WatchedOf<App, Listed>> | BuildServices<App, Listed>
     >;
 
-type Watched<M, E extends Event.Any> = M extends {
-  readonly watch: (
-    event: E,
-    ...args: WatchArgs<E, never>
-  ) => Stream.Stream<unknown, infer WE, infer WR>;
-}
-  ? { readonly error: WE; readonly services: Exclude<WR, Receiving> }
-  : { readonly error: never; readonly services: never };
-
-type WatchFailure<H extends AnyHttp, C, E extends Event.Any> = [E] extends [
+type WatchFailure<H extends AnyHttp, W extends Event.Any, E> = [W] extends [
   never,
 ]
   ? never
-  : C extends Effect.Effect<infer M, infer CE, unknown>
-    ? CE | Watched<M, E>["error"]
-    : WatchError<E, H>;
+  : WatchError<W, H> | E;
 
-type WatchServices<C, E extends Event.Any> = [E] extends [never]
+type WatchServices<W extends Event.Any, R> = [W] extends [never]
   ? never
-  : C extends Effect.Effect<infer M, unknown, infer CR>
-    ? CR | Watched<M, E>["services"]
-    : HttpClient.HttpClient;
+  : HttpClient.HttpClient | R;
 
 const watched = (
   event: Event.Any,
@@ -428,9 +357,9 @@ const checkedCommandsOf = (
  * - An action answering a stream prints each element on stdout as it arrives, one line of compact JSON, or `render`'s text of it; a declared failure ends the command after the elements before it.
  * - A declared error is its JSON on stderr, under Effect CLI's `ERROR` heading, the command failing with a `UserError` whose `cause` is the error, exit 1 or its `Runtime.errorExitCode`; a refusal as `Action.Unauthenticated` and `Action.Forbidden` say; input that does not decode, in `--input` or a flag's JSON value, is `InvalidInput`'s JSON there, while a missing flag or a rejected choice is Effect CLI's own parse error.
  * - Effect CLI styles what it prints, a failure's JSON included, on a terminal and wherever `FORCE_COLOR` forces colour: for plain text there, set `NO_COLOR` or provide `TerminalCapabilities.TerminalCapabilities` with `canColor: false`.
- * - A failure no schema encodes, a builder's or an accepted error that does not encode, is a `UserError` printed as its tag or name and its message, then its causes, never its other fields; a defect, an undeclared failure, or a success that does not encode is the command's defect, which `runMain` reports as `logToStderr` says.
+ * - A builder's failure that no schema encodes is a `UserError` printed as its tag or name and its message, then its causes, never its other fields; a defect, an undeclared failure, or a declared error or a success that does not encode is the command's defect, as on every surface, which `runMain` reports as `logToStderr` says.
  * - Provide services with `Command.provide` on the command, built when an action runs: provided around `Command.run`, they are built before parsing, so `--help` and a mistyped flag open the database.
- * - Each run builds the action's implementation, its builder and an authorizer an Effect builds, and releases them after the call, even where the host already built them; implementations passed beside it are not built.
+ * - A run calls the action through `Action.client`, which builds the implementation, its builder and an authorizer an Effect builds into the layer graph the command runs in: under a layer the host provides around the program, the build that layer made serves every run; with none, each run builds its own and releases it after the call. Implementations passed beside it are not built.
  * - A field named like a global flag (`help`, `version`, `log-level`) is no clash: its flag shadows the global one on this command.
  * - `--help` adds to a flag's description what the field's kind implies: `Repeat for each value.` on a repeated flag, `--no-<flag> sends false.` on an optional switch, `Left out, it sends false.` on a required one, and `A JSON array.` or `A JSON object.` on a value that is one, an array of objects naming its fields: `A JSON array of {id, approved?}.`
  */
@@ -450,64 +379,88 @@ export const command = <
   {},
   Failing<Effect.Error<Local<Owning<Member<Apps>, A>, A>>>,
   Effect.Services<Local<Owning<Member<Apps>, A>, A>>
-> =>
+> => {
+  const served: Served = implementations;
+  const contract: Action.Any = action;
+
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  inProcess(
-    selectFrom(implementations, undefined).entries,
+  return overClient(
     action,
-    options
+    Action.client(served, { contracts: [contract] }),
+    options,
+    projectedErrors(action)
   ) as never;
+};
 
 /**
  * Project one action of an HTTP binding into a native Effect CLI command, derived as `command`
- * derives it, that calls the action through `client`'s method and fails as the method does, or
- * as the Effect building the client does. It runs nothing locally and names no caller: the
- * server verifies the credentials its client sends.
+ * derives it, that calls the action through the method of `ActionHttp.client` of the binding and
+ * `connection`, and fails as the method does, or as the Effect of `connection` does. It runs
+ * nothing locally and names no caller: the server verifies the credentials its client sends.
  */
 export function remoteCommand<
   const H extends AnyHttp,
   A extends H["actions"][number],
   const O = {},
-  C extends ClientOf<H, A> | undefined = undefined,
+  CE = never,
+  CR = never,
 >(
   binding: H,
   action: A,
-  options?: O &
-    NoInfer<CommandOptions<A>> &
-    NoInfer<Known<O, RemoteKeys<CommandOptions<Action.Any>>>> &
-    Calling<C>
-): Command.Command<
-  string,
+  options?: RemoteCommandOptions<A, O> &
+    Connecting<HttpClientError.HttpClientError, never, CE, CR>
+): RemoteCommand<
+  H,
+  A,
+  HttpClientError.HttpClientError,
   never,
-  {},
-  Failing<CallFailure<H, C, A>>,
-  CallServices<C, A>
+  NoInfer<CE>,
+  NoInfer<CR>
 >;
+export function remoteCommand<
+  const H extends AnyHttp,
+  A extends H["actions"][number],
+  const O,
+  E,
+  R,
+  CE = never,
+  CR = never,
+>(
+  binding: H,
+  action: A,
+  options: RemoteCommandOptions<A, O> & Connecting<E, R, CE, CR>
+): RemoteCommand<H, A, E, R, NoInfer<CE>, NoInfer<CR>>;
 export function remoteCommand(
   binding: AnyHttp,
   action: Action.Any,
-  options?: CommandOptions<Action.Any> & Calling<ErasedClient>
+  options?: CommandOptions<Action.Any> &
+    Connecting<unknown, unknown, unknown, unknown>
 ): Command.Command<string, never, {}, unknown, unknown> {
-  const { client, ...syntax } = options ?? {};
+  const { connection, ...syntax } = options ?? {};
 
-  return overHttp(
-    binding,
+  if (!binding.actions.includes(action)) {
+    throw new Error(
+      `Action "${action.name}" is not in this HTTP binding (pass it to the binding's ActionHttp.make, and select with the contract value it received)`
+    );
+  }
+
+  return overClient(
     action,
+    connected(binding, connection),
     options === undefined ? undefined : syntax,
-    client
+    bindingErrors(action, binding)
   );
 }
 
-/** The `client` option of `remote` and `remoteCommand`, declared once for both. */
-export interface Calling<C> {
+/** The `connection` option of `remote` and `remoteCommand`, declared once for both. */
+export interface Connecting<E = never, R = never, CE = never, CR = never> {
   /**
-   * The connection: an Effect of the binding's client, such as
-   * `ActionHttp.client(Http, { baseUrl, transformClient })`, run each time a command runs, so one
-   * reading `Config` is an `Effect.gen` returning `yield* ActionHttp.client(…)` and `--help`
-   * reads nothing. What it requires, the host provides. Omitted, it is
-   * `ActionHttp.client(binding)` on the host's `HttpClient`, with no `baseUrl`. It needs only the
-   * methods of the actions it derives commands for: those `remote`'s `contracts` lists, or
-   * `remoteCommand`'s one.
+   * The options `ActionHttp.client` takes, `{ baseUrl, transformClient }`, from which each command
+   * builds the binding's client on the host's `HttpClient`, or an Effect of them, run each time a
+   * command runs, so options reading `Config` are an `Effect.gen` returning them and `--help`
+   * reads nothing. What the Effect and `transformClient` require, the host provides. Omitted, the
+   * client has no `baseUrl`. A command of your own calls through the same connection with
+   * `ActionHttp.client(Http, options)`, yielding the options first where `connection` is an Effect.
    *
    * **Gotchas**
    *
@@ -515,45 +468,13 @@ export interface Calling<C> {
    * - Credentials go in `transformClient`: a command adds no headers of its own, so without them a protected action answers `Unauthenticated`.
    * - Never transform the `HttpClient` around the program instead: it rewrites every request the program makes, an absolute URL too, and sends each one the token.
    */
-  readonly client?: C;
+  readonly connection?:
+    | ClientOptions<E, R>
+    | Effect.Effect<ClientOptions<E, R>, CE, CR>
+    | undefined;
 }
 
-type ClientOf<
-  H extends AnyHttp,
-  A extends Action.Any,
-  E extends Event.Any = never,
-> = Effect.Effect<
-  Pick<
-    Client<H, unknown, unknown>,
-    A["name"] | ([E] extends [never] ? never : "watch")
-  >,
-  unknown,
-  unknown
->;
-
-type ErasedClient = Effect.Effect<
-  Client<AnyHttp, unknown, unknown>,
-  unknown,
-  unknown
->;
-
-type Needed<
-  O,
-  L extends readonly unknown[],
-  All extends Action.Any,
-> = "contracts" extends (O extends unknown ? keyof O : never)
-  ? Selected<O, All>
-  : Extract<L[number], All>;
-
-type NeededEvents<
-  O,
-  L extends readonly unknown[],
-  All extends Event.Any,
-> = "contracts" extends (O extends unknown ? keyof O : never)
-  ? Selected<O, All>
-  : Extract<L[number], All>;
-
-type RemoteKeys<Keys> = Keys & { readonly client?: unknown };
+type RemoteKeys<Keys> = Keys & { readonly connection?: unknown };
 
 type Failing<F> = [F] extends [never]
   ? never
@@ -571,15 +492,58 @@ type CallError<Call> = Effect.Error<Call> | Stream.Error<Call>;
 
 type CallRequirements<Call> = Effect.Services<Call> | Stream.Services<Call>;
 
-type CallFailure<H extends AnyHttp, C, A extends Action.Any> =
-  C extends Effect.Effect<infer M, infer CE, unknown>
-    ? CE | CallError<Called<M, A>>
-    : CallError<Called<Client<H>, A>>;
+type RemoteCommandOptions<A extends Action.Any, O> = O &
+  NoInfer<CommandOptions<A>> &
+  NoInfer<Known<O, RemoteKeys<CommandOptions<Action.Any>>>>;
 
-type CallServices<C, A extends Action.Any> =
-  C extends Effect.Effect<infer M, unknown, infer CR>
-    ? CR | CallRequirements<Called<M, A>>
-    : HttpClient.HttpClient;
+type RemoteCommand<
+  H extends AnyHttp,
+  A extends Action.Any,
+  E,
+  R,
+  CE,
+  CR,
+> = Command.Command<
+  string,
+  never,
+  {},
+  Failing<CE | CallError<Called<Client<H, E, R>, A>>>,
+  CallServices<Client<H, E, R>, A> | CR
+>;
+
+type RemoteOptions<H extends AnyHttp, O, Own extends Subcommands> = O &
+  NoInfer<Options<H["actions"][number] | H["events"][number]>> &
+  NoInfer<KnownOptions<O, RemoteKeys<Options>, H["actions"][number]>> & {
+    readonly subcommands?: Own | undefined;
+  };
+
+type Remote<
+  H extends AnyHttp,
+  O,
+  Own extends Subcommands,
+  E,
+  R,
+  CE,
+  CR,
+> = Command.Command<
+  string,
+  {},
+  {},
+  | Failing<
+      | CE
+      | CallError<Called<Client<H, E, R>, Selected<O, H["actions"][number]>>>
+      | WatchFailure<H, Selected<O, H["events"][number]>, E>
+    >
+  | Command.Error<OwnCommand<Own>>,
+  | CR
+  | CallServices<Client<H, E, R>, Selected<O, H["actions"][number]>>
+  | WatchServices<Selected<O, H["events"][number]>, R>
+  | Command.Services<OwnCommand<Own>>
+>;
+
+type CallServices<M, A extends Action.Any> =
+  | HttpClient.HttpClient
+  | CallRequirements<Called<M, A>>;
 
 /**
  * Project the implemented actions, every one or those `contracts` selects, as subcommands of one
@@ -640,7 +604,13 @@ export const make = <
     served.actions,
     commands,
     options.subcommands ?? [],
-    (action, syntax) => inProcess(served.entries, action, syntax),
+    (action, syntax) =>
+      overClient(
+        action,
+        Action.client(all, { contracts: [action] }),
+        syntax,
+        projectedErrors(action)
+      ),
     served.events.map((event) =>
       watched(
         event,
@@ -657,10 +627,10 @@ export const make = <
 /**
  * Project the actions of an HTTP binding, every one or those `contracts` selects, as subcommands of
  * one aggregate command, derived as `make` derives them, each calling its action through
- * `client`'s method, as `remoteCommand` does. `commands` gives one the options `command` takes;
- * `subcommands` adds commands of your own, which call through the same client by yielding the
- * Effect given as `client`. Each event type of the binding, or each `contracts` lists, adds
- * `watch <event>`, as `make` adds it, watching through `client`'s `watch`, which reconnects as
+ * `ActionHttp.client` of the binding and `connection`, as `remoteCommand` does. `commands` gives
+ * one the options `command` takes; `subcommands` adds commands of your own, which build the same
+ * client from `connection`. Each event type of the binding, or each `contracts` lists, adds
+ * `watch <event>`, as `make` adds it, watching through that client's `watch`, which reconnects as
  * `ActionHttp.client`'s does.
  * In an application: `examples/notes-service/src/commands.ts`, and for events,
  * `examples/build-events/src/commands.ts`.
@@ -669,44 +639,39 @@ export function remote<
   const H extends AnyHttp,
   const O extends Selection<H["actions"][number] | H["events"][number]> = {},
   const Own extends Subcommands = [],
-  const L extends ReadonlyArray<H["actions"][number] | H["events"][number]> = [
-    ...H["actions"],
-    ...H["events"],
-  ],
-  C extends
-    | ClientOf<
-        H,
-        Needed<O, L, H["actions"][number]>,
-        NeededEvents<O, L, H["events"][number]>
-      >
-    | undefined = undefined,
+  CE = never,
+  CR = never,
 >(
   binding: H,
-  options: O &
-    NoInfer<Options<H["actions"][number] | H["events"][number]>> &
-    NoInfer<KnownOptions<O, RemoteKeys<Options>, H["actions"][number]>> &
-    Calling<C> & {
-      readonly contracts?: L | undefined;
-      readonly subcommands?: Own | undefined;
-    }
-): Command.Command<
-  string,
-  {},
-  {},
-  | Failing<
-      | CallFailure<H, C, Selected<O, H["actions"][number]>>
-      | WatchFailure<H, C, Selected<O, H["events"][number]>>
-    >
-  | Command.Error<OwnCommand<Own>>,
-  | CallServices<C, Selected<O, H["actions"][number]>>
-  | WatchServices<C, Selected<O, H["events"][number]>>
-  | Command.Services<OwnCommand<Own>>
+  options: RemoteOptions<H, O, Own> &
+    Connecting<HttpClientError.HttpClientError, never, CE, CR>
+): Remote<
+  H,
+  O,
+  Own,
+  HttpClientError.HttpClientError,
+  never,
+  NoInfer<CE>,
+  NoInfer<CR>
 >;
+export function remote<
+  const H extends AnyHttp,
+  const O extends Selection<H["actions"][number] | H["events"][number]>,
+  const Own extends Subcommands,
+  E,
+  R,
+  CE = never,
+  CR = never,
+>(
+  binding: H,
+  options: RemoteOptions<H, O, Own> & Connecting<E, R, CE, CR>
+): Remote<H, O, Own, E, R, NoInfer<CE>, NoInfer<CR>>;
 export function remote(
   binding: AnyHttp,
-  options: Options & { readonly client?: ErasedClient | undefined }
+  options: Options & Connecting<unknown, unknown, unknown, unknown>
 ): Command.Command<string, {}, {}, unknown, unknown> {
   const listed = selection(options.contracts);
+  const client = connected(binding, options.connection);
 
   if (listed.actions !== undefined) {
     assertHeld(notHeld.byBinding, listed.actions, binding.actions);
@@ -725,16 +690,11 @@ export function remote(
     ),
     commands,
     options.subcommands ?? [],
-    (action, syntax) => overHttp(binding, action, syntax, options.client),
+    (action, syntax) =>
+      overClient(action, client, syntax, bindingErrors(action, binding)),
     binding.events
       .filter((event) => listed.events?.includes(event) ?? true)
-      .map((event) =>
-        watched(
-          event,
-          options.client ?? httpClient(binding),
-          eventErrors(event, binding)
-        )
-      )
+      .map((event) => watched(event, client, eventErrors(event, binding)))
   );
 
   return group;

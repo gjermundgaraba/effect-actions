@@ -112,15 +112,15 @@ class Offline extends Schema.TaggedError<
 
 const EventsOnly = ActionHttp.make([Ticked]);
 
-const transformed = ActionHttp.client(EventsOnly, {
-  transformClient: HttpClient.mapRequestEffect((request) =>
-    Effect.andThen(Region, Effect.fail(new Offline())).pipe(Effect.as(request))
-  ),
-});
-
 const remoteWith = ActionCli.remote(EventsOnly, {
   name: "x",
-  client: transformed,
+  connection: {
+    transformClient: HttpClient.mapRequestEffect((request) =>
+      Effect.andThen(Region, Effect.fail(new Offline())).pipe(
+        Effect.as(request)
+      )
+    ),
+  },
 });
 
 expectTypeOf<Command.Services<typeof remoteWith>>().toEqualTypeOf<
