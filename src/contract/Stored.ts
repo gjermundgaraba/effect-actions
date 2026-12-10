@@ -1,6 +1,6 @@
 import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { Persistence } from "effect/persistence";
-import { Reactivity } from "effect/reactivity";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -23,7 +23,7 @@ import { Idempotency, Kept, keptFor } from "./idempotency.js";
  *
  * **Gotchas**
  *
- * - It runs synchronously, in the fiber that committed: hand any work to another fiber; a throw is logged, and the change stays committed.
+ * - It runs synchronously, after the wakes of the change's subscribers: hand any work to another fiber, and throw nothing, as outside a transaction a throw is the write's defect.
  */
 export const ChangeListener = Context.Reference<() => void>(
   "effect-actions/Stored/ChangeListener",
@@ -45,7 +45,7 @@ export const ChangeListener = Context.Reference<() => void>(
  * **Gotchas**
  *
  * - Written for SQLite, such as a cluster entity's own on a Durable Object, `CloudflareCluster.DurableObjectSqlClient`, and tested on `@effect/sql-sqlite-node`'s: another dialect is unsupported.
- * - Its subscribers are woken through the `Reactivity` it also provides: a `notify` or `publish` inside `sql.withTransaction` wakes them once the outermost transaction commits, and none if it rolls back, only where that `Reactivity` is in the transaction's context, as it is in handlers this layer is provided to; under another instance they wake at once.
+ * - Its subscribers, and `ChangeListener`, are woken through the `Reactivity` it also provides: a `notify` or `publish` inside `sql.withTransaction` in handlers this layer is provided to wakes them once the outermost transaction commits, and none if it rolls back.
  * - Build it once per database, as `Event.layerMemory` is built once per process: two builds over one database each wake only their own subscribers, and their appends to one log collide, dying on the table's key.
  * - Logs are kept by their event's name: two event types of one name attached to one build die, naming it.
  * - A `key` holding a lone surrogate, not well-formed UTF-16, is kept with U+FFFD in its place: its occurrences no longer reach that key's subscribers.
@@ -62,16 +62,9 @@ export const layerEvents: Layer.Layer<
 
     yield* createLogTables(sql);
 
-    const counted = yield* sqlRevisions(sql);
-    const listener = yield* ChangeListener;
-    const changed = sql.afterCommit(Effect.sync(listener));
+    const revisions = yield* sqlRevisions(sql);
+    const changed = yield* ChangeListener;
     const named = new Map<string, Event.Any>();
-
-    const revisions = {
-      ...counted,
-      bump: (names: readonly string[]) =>
-        Effect.andThen(counted.bump(names), changed),
-    };
 
     return yield* makeEvents({
       log: (event) => {
@@ -85,7 +78,7 @@ export const layerEvents: Layer.Layer<
 
         named.set(event.name, event);
 
-        const storage = sqlStorage(
+        return sqlStorage(
           sql,
           event.name,
           Schema.fromJsonString(
@@ -98,16 +91,9 @@ export const layerEvents: Layer.Layer<
             )
           )
         );
-
-        return {
-          ...storage,
-          put: (position, entry) =>
-            Effect.tap(storage.put(position, entry), () =>
-              entry === undefined ? Effect.void : changed
-            ),
-        };
       },
       revisions,
+      changed,
     });
   }).pipe(Effect.orDie)
 ).pipe(Layer.provideMerge(Reactivity.layer));

@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Queue, Stream } from "effect";
 import type { Scope } from "effect";
-import { Reactivity } from "effect/reactivity";
+import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
 import { makeLog, makeLogStore, memoryStorage } from "./log.js";
@@ -147,6 +147,7 @@ const holding = <A>(
 export interface MakeEventsOptions {
   readonly log: (event: Event.Any) => LogStorage<ErasedEmitted>;
   readonly revisions?: RevisionStorage | undefined;
+  readonly changed?: (() => void) | undefined;
 }
 
 export const makeEvents = (
@@ -162,11 +163,17 @@ export const makeEvents = (
     const reactivity = yield* Reactivity.Reactivity;
     const build = uniqueKey();
 
-    const signalOf = (
-      kind: "check" | "log",
-      names: readonly string[]
-    ): Signal => {
-      const keys = names.map((name) => `${build}\u0000${kind}\u0000${name}`);
+    if (options.changed !== undefined) {
+      const { changed } = options;
+
+      yield* Effect.acquireRelease(
+        Effect.sync(() => reactivity.registerUnsafe([build], changed)),
+        (unregister) => Effect.sync(unregister)
+      );
+    }
+
+    const signalOf = (names: readonly string[]): Signal => {
+      const keys = names.map((name) => `${build}\u0000${name}`);
 
       return {
         wake: Effect.contextWith((context) => {
@@ -179,7 +186,7 @@ export const makeEvents = (
             current?.registerUnsafe === reactivity.registerUnsafe
               ? current
               : reactivity
-          ).invalidate(keys);
+          ).invalidate([...keys, build]);
         }),
         wakes: Effect.flatMap(Queue.sliding<undefined>(1), (woken) =>
           Effect.as(
@@ -257,10 +264,7 @@ export const makeEvents = (
             key === undefined ? noKey(event) : ofKey(event, key),
           ];
 
-          return Effect.andThen(
-            revisions.bump(names),
-            signalOf("check", names).wake
-          );
+          return Effect.andThen(revisions.bump(names), signalOf(names).wake);
         }),
       publish: (event, emitted, publishOptions) =>
         Effect.suspend(() => {
@@ -285,7 +289,6 @@ export const makeEvents = (
         Effect.map(holding(checkOf(event), {}), (): Checking => ({
           wakes: (key) =>
             signalOf(
-              "check",
               key === undefined
                 ? [everyKey(event)]
                 : [noKey(event), ofKey(event, key)]
@@ -311,7 +314,7 @@ export const makeEvents = (
           const kept = logs.get(event) ?? {
             log: makeLog(
               makeLogStore(options.log(event), bounds),
-              signalOf("log", [event.name])
+              signalOf([everyKey(event)])
             ),
             waiting: new Set(),
             feeding: false,

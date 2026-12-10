@@ -54,7 +54,7 @@ const importMapEffectSpecifiers = new Set([
   "effect",
   "effect/http",
   "effect/http-api",
-  "effect/reactivity",
+  "effect/reactivity/Reactivity",
   "effect/rpc",
   "effect/socket",
 ]);
