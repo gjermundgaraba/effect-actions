@@ -30,7 +30,7 @@ import type {
   ErasedMethod,
   ErasedStreamMethod,
 } from "../contract/call.js";
-import { Anyone, principalOf } from "../contract/caller.js";
+import { Anyone } from "../contract/caller.js";
 import type { Codec, ErasedValue } from "../contract/codec.js";
 import { bindingErrors, eventErrors } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
@@ -756,7 +756,6 @@ const pollHandlerOf = (
   feed: Feed,
   steps: readonly Step[],
   error: Schema.Union<Action.Errors>,
-  authentication: Authentication | undefined,
   check: Checking
 ) => {
   const decode = decodeInput({ input: PollOf(feed.event) });
@@ -768,22 +767,18 @@ const pollHandlerOf = (
 
       yield* check(input);
 
-      const subscriber = yield* principalOf(feed.event, authentication);
-
-      const page = yield* feed
-        .poll(input, cursor, { subscriber, maxEvents })
-        .pipe(
-          Effect.catchCauseIf(Cause.hasDies, (cause) =>
-            Effect.andThen(
-              reported(cause),
-              Effect.fail(
-                new Unavailable({
-                  message: `Event "${feed.event.name}" could not be read: try again later.`,
-                })
-              )
+      const page = yield* feed.poll(input, cursor, { maxEvents }).pipe(
+        Effect.catchCauseIf(Cause.hasDies, (cause) =>
+          Effect.andThen(
+            reported(cause),
+            Effect.fail(
+              new Unavailable({
+                message: `Event "${feed.event.name}" could not be read: try again later.`,
+              })
             )
           )
-        );
+        )
+      );
 
       return yield* encode({ ...page, notified: !feed.polls });
     })
@@ -970,7 +965,7 @@ export const handlersOf = Effect.fnUntraced(function* (
         return [
           [
             pollTag(feed.event.name),
-            pollHandlerOf(feed, steps, error, authentication, checking),
+            pollHandlerOf(feed, steps, error, checking),
           ],
         ] as const;
       })

@@ -563,7 +563,7 @@ describe("HTTP events", () => {
   );
 
   it.effect(
-    "keeps each poll subscriber's subscription hook apart by principal",
+    "sets up a subscription hook once for each principal polling, as that caller, until 5 minutes after its last poll",
     () =>
       Effect.gen(function* () {
         const held: string[] = [];
@@ -573,24 +573,42 @@ describe("HTTP events", () => {
           {
             check: () => Effect.succeed({ cursor: "0", events: [] }),
             subscription: () =>
-              Effect.flatMap(CurrentActor, (actor) =>
+              Effect.flatMap(CurrentActor, ({ id }) =>
                 Effect.acquireRelease(
-                  Effect.sync(() => held.push(`set up for ${actor.id}`)),
-                  () => Effect.void
+                  Effect.sync(() => held.push(id)),
+                  () => Effect.sync(() => held.splice(held.indexOf(id), 1))
                 )
               ),
           },
           { authorize: Event.allowAll }
         );
 
-        const statuses = yield* Effect.forEach(
-          ["alice", "bob", "alice"],
-          (token) =>
-            Effect.map(
-              subscribe("user.changed", { input: {} }, { token }),
-              (response) => response.status
-            )
-        ).pipe(
+        yield* Effect.gen(function* () {
+          expect(
+            (yield* subscribe(
+              "user.changed",
+              { input: {} },
+              { token: "alice" }
+            )).status
+          ).toBe(200);
+          expect(
+            (yield* subscribe("user.changed", { input: {} }, { token: "bob" }))
+              .status
+          ).toBe(200);
+          yield* TestClock.adjust("4 minutes");
+          expect(
+            (yield* subscribe(
+              "user.changed",
+              { input: {} },
+              { token: "alice" }
+            )).status
+          ).toBe(200);
+          expect(held).toStrictEqual(["alice", "bob"]);
+          yield* TestClock.adjust("4 minutes");
+          expect(held).toStrictEqual(["alice"]);
+          yield* TestClock.adjust("1 minute");
+          expect(held).toStrictEqual([]);
+        }).pipe(
           Effect.provide(
             Testing.layer(
               ActionHttp.layer(
@@ -599,38 +617,6 @@ describe("HTTP events", () => {
               ).pipe(Layer.provide(authenticate))
             )
           )
-        );
-
-        expect(statuses).toStrictEqual([200, 200, 200]);
-        expect(held).toStrictEqual(["set up for alice", "set up for bob"]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "holds one set-up for the polls of one input, until 5 minutes after the last",
-    () =>
-      Effect.gen(function* () {
-        const held: string[] = [];
-
-        const hooked = Event.implement(Posted, {
-          check: () => Effect.succeed({ cursor: "0", events: [] }),
-          subscription: () =>
-            Effect.acquireRelease(
-              Effect.sync(() => held.push("set up")),
-              () => Effect.sync(() => held.push("torn down"))
-            ),
-        });
-
-        yield* Effect.gen(function* () {
-          yield* subscribe("message.posted", { input: {} });
-          yield* TestClock.adjust("4 minutes");
-          yield* subscribe("message.posted", { input: {} });
-          yield* TestClock.adjust("4 minutes");
-          expect(held).toStrictEqual(["set up"]);
-          yield* TestClock.adjust("1 minute");
-          expect(held).toStrictEqual(["set up", "torn down"]);
-        }).pipe(
-          Effect.provide(Testing.layer(ActionHttp.layer(Public, hooked)))
         );
       }).pipe(Effect.provide(Event.layerMemory))
   );

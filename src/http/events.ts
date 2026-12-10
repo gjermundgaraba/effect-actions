@@ -2,9 +2,7 @@ import { Effect, Function, Schema, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api";
 
-import type { Any as Authentication } from "../authentication/provider.js";
 import type * as Action from "../contract/Action.js";
-import { principalOf } from "../contract/caller.js";
 import { assertDistinctTags } from "../contract/declared.js";
 import { Refusal } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
@@ -77,10 +75,7 @@ export const webhookEndpointsOf = (
   ] as const;
 };
 
-export const answering = (
-  feed: Feed,
-  authentication: Authentication | undefined
-) => {
+export const answering = (feed: Feed) => {
   const encode = Schema.encodeEffect(Schema.toCodecJson(PushedOf(feed.event)));
 
   return ({
@@ -102,8 +97,6 @@ export const answering = (
         );
       }
 
-      const subscriber = yield* principalOf(feed.event, authentication);
-
-      return yield* feed.poll(input, cursor, { subscriber });
+      return yield* feed.poll(input, cursor, {});
     });
 };

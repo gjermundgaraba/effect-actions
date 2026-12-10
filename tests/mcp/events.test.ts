@@ -1760,52 +1760,6 @@ describe("a protected MCP event", () => {
   );
 
   it.effect(
-    "sets up one subscription hook per principal for the polls of one input",
-    () =>
-      Effect.gen(function* () {
-        const held: string[] = [];
-
-        const hooked = Event.implement(
-          Changed,
-          {
-            check: () => Effect.succeed({ cursor: "0", events: [] }),
-            subscription: () =>
-              Effect.flatMap(CurrentActor, (actor) =>
-                Effect.acquireRelease(
-                  Effect.sync(() => held.push(actor.id)),
-                  () =>
-                    Effect.sync(() => held.splice(held.indexOf(actor.id), 1))
-                )
-              ),
-          },
-          { authorize: Event.allowAll }
-        );
-
-        yield* Effect.gen(function* () {
-          for (const token of ["alice", "alice", "bob"]) {
-            expect(
-              (yield* send("events/poll", { name: "user.changed" }, token))
-                .status
-            ).toBe(200);
-          }
-
-          expect(held.toSorted()).toStrictEqual(["alice", "bob"]);
-        }).pipe(
-          Effect.provide(
-            Testing.layer(
-              ActionMcp.layerHttp(hooked, {
-                name: "events",
-                version: "0",
-                authentication: Login,
-              }).pipe(Layer.provide(authenticate))
-            )
-          ),
-          Effect.scoped
-        );
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
     "ends a stream with terminated when the source refuses the subscriber later",
     () =>
       Effect.gen(function* () {

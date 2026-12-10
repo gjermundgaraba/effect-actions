@@ -9,7 +9,8 @@ import {
 } from "effect";
 
 import { jsonRoundTrip } from "./call.js";
-import type { Admit } from "./caller.js";
+import { principalOf } from "./caller.js";
+import type { Admit, Keyed } from "./caller.js";
 import { canonical, canonicalInput } from "./canonical.js";
 import type { ErasedValue } from "./codec.js";
 import { sha256Hex } from "./digest.js";
@@ -443,7 +444,12 @@ const runOf = (
     );
   });
 
-export const guarded = (event: Event.Any, run: Run, admit: Admit): Feed => {
+export const guarded = (
+  event: Event.Any,
+  run: Run,
+  admit: Admit,
+  keyed: Keyed | undefined
+): Feed => {
   const attributes = { "event.name": event.name };
 
   return {
@@ -453,7 +459,14 @@ export const guarded = (event: Event.Any, run: Run, admit: Admit): Feed => {
     reachedEntityWebhooks: run.reachedEntityWebhooks,
     admit,
     poll: (input, cursor, options) =>
-      Effect.andThen(admit, () => run.poll(input, cursor, options)).pipe(
+      admit.pipe(
+        Effect.andThen(principalOf(event, keyed)),
+        Effect.flatMap((principal) =>
+          run.poll(input, cursor, {
+            ...options,
+            subscriber: options.subscriber ?? principal,
+          })
+        ),
         Effect.annotateLogs(attributes),
         Effect.withSpan(
           event.name,

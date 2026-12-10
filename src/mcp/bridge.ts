@@ -18,7 +18,6 @@ import type { Rpc, RpcGroup, RpcMessage } from "effect/rpc";
 import type { Any as Authentication } from "../authentication/provider.js";
 import { asCaller } from "../authentication/refusal.js";
 import { inputParseOptions } from "../contract/call.js";
-import { principalOf } from "../contract/caller.js";
 import { sentError } from "../contract/codes.js";
 import * as Event from "../contract/Event.js";
 import type { Feed } from "../contract/feed.js";
@@ -406,11 +405,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
               const polled = yield* asCaller(
                 authentication,
                 feed.event,
-                Effect.flatMap(
-                  principalOf(feed.event, authentication),
-                  (subscriber) =>
-                    feed.poll(input, cursor ?? null, { subscriber, maxEvents })
-                )
+                feed.poll(input, cursor ?? null, { maxEvents })
               );
 
               return {
