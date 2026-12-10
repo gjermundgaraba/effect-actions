@@ -4,10 +4,10 @@ import {
   Duration,
   Effect,
   Option,
-  Queue,
   Semaphore,
   Stream,
 } from "effect";
+import type { Scope } from "effect";
 
 import { uniqueKey } from "./memo.js";
 import { reported } from "./reported.js";
@@ -283,25 +283,14 @@ export interface Log<A> {
   ) => Stream.Stream<Read<Logged<A> | undefined>>;
 }
 
-export const makeLog = <A>(store: LogStore<A>): Log<A> => {
-  const followers = new Set<Queue.Queue<undefined>>();
+export interface Signal {
+  readonly wake: Effect.Effect<void>;
+  readonly wakes: Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
+}
 
+export const makeLog = <A>(store: LogStore<A>, signal: Signal): Log<A> => {
   const append = (value: A, key: string | undefined) =>
-    Effect.andThen(
-      store.append({ value, key }),
-      Effect.sync(() => {
-        for (const woken of followers) {
-          Queue.offerUnsafe(woken, undefined);
-        }
-      })
-    );
-
-  const following = Effect.acquireRelease(
-    Effect.tap(Queue.sliding<undefined>(1), (woken) =>
-      Effect.sync(() => followers.add(woken))
-    ),
-    (woken) => Effect.sync(() => followers.delete(woken))
-  );
+    Effect.andThen(store.append({ value, key }), signal.wake);
 
   return {
     append,
@@ -320,11 +309,11 @@ export const makeLog = <A>(store: LogStore<A>): Log<A> => {
     read: store.read,
     follow: (cursor, limit) =>
       Stream.unwrap(
-        Effect.map(following, (woken) =>
+        Effect.map(signal.wakes, (woken) =>
           Stream.paginate({ cursor, wait: false }, (state) =>
             Effect.map(
               Effect.andThen(
-                state.wait ? Queue.take(woken) : Effect.void,
+                state.wait ? woken : Effect.void,
                 store.read(state.cursor, limit)
               ),
               (answered) =>
