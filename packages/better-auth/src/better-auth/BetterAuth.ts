@@ -16,6 +16,7 @@ import {
   Option,
   Predicate,
   Record,
+  Redacted,
 } from "effect";
 import type { Scope } from "effect";
 import {
@@ -526,17 +527,12 @@ const forward = (headers: Headers | undefined) => {
       );
 };
 
-interface Carrier {
-  readonly header: string;
-  readonly apiKey: boolean;
-}
-
 const carrierOf = (
   scheme: HttpApiSecurity.HttpApiSecurity,
   name: string
-): Carrier => {
+): string | undefined => {
   if (scheme._tag !== "ApiKey") {
-    return { header: "authorization", apiKey: false };
+    return "authorization";
   }
 
   if (scheme.in === "query") {
@@ -545,22 +541,22 @@ const carrierOf = (
     );
   }
 
-  return scheme.in === "header"
-    ? { header: scheme.key.toLowerCase(), apiKey: true }
-    : { header: "cookie", apiKey: false };
+  return scheme.in === "header" ? undefined : "cookie";
 };
 
-const withChosenAlone = ({ header, apiKey }: Carrier, request: Request) => {
+const withChosenAlone = (
+  carrier: string | undefined,
+  credential: unknown,
+  request: Request
+) => {
   const chosen = new Request(request.url, {
     method: request.method,
-    headers: [...request.headers].filter(([name]) => name === header),
+    headers: [...request.headers].filter(([name]) => name === carrier),
     signal: request.signal,
   });
 
-  const credential = chosen.headers.get(header);
-
-  if (apiKey && credential !== null) {
-    lookedUpKeys.set(chosen, credential);
+  if (carrier === undefined && Redacted.isRedacted(credential)) {
+    lookedUpKeys.set(chosen, String(Redacted.value(credential)));
   }
 
   return chosen;
@@ -579,8 +575,8 @@ const withChosenAlone = ({ header, apiKey }: Carrier, request: Request) => {
  *
  * **Gotchas**
  *
- * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
- * - Better Auth reads an API key only through `apiKeyGetter`: give `apiKey()` `customAPIKeyGetter: BetterAuth.apiKeyGetter`, with `enableSessionForAPIKeys: true`, or every key is refused with a 401, or, with `apiKeyHeaders` set instead, every key is a session on each of Better Auth's own endpoints.
+ * - Better Auth sees the request with only the header carrying the credential the descriptor chose, the first of its schemes the request presents, a cookie scheme's being the whole `cookie` header and an API key's none, as `apiKeyGetter` reads it: a descriptor without a cookie scheme never signs a browser's cookie in, and a token whose signature fails is refused, never falling back to a cookie sent with it.
+ * - An API key reaches Better Auth only through `apiKeyGetter`: give `apiKey()` `customAPIKeyGetter: BetterAuth.apiKeyGetter`, with `enableSessionForAPIKeys: true`, or every key is refused with a 401.
  * - A descriptor with an API key scheme in the query throws when `layer` is called: Better Auth reads no credential from the query.
  * - A cookie Better Auth renews never reaches an `ActionRpc` client, as `Authentication.Verify` says.
  * - `apiKey()` rate-limits each key to 10 requests a day unless its `rateLimit` option says otherwise, so a key's 11th call that day is `Action.Unavailable`: the plugin writes the limit onto each key as it creates it, so a changed `rateLimit` reaches only keys created after, and `rateLimit: { enabled: false }` lifts it for every key.
@@ -619,7 +615,7 @@ export const layer = <
   const carriers = Record.map<
     keyof S & string,
     HttpApiSecurity.HttpApiSecurity,
-    Carrier
+    string | undefined
   >(descriptor.security, carrierOf);
 
   const sessions = Record.filter(
@@ -634,7 +630,13 @@ export const layer = <
 
       const { resolve, protectedResource } = yield* lookup(instance);
 
-      const verify = ({ scheme }: { readonly scheme: keyof S & string }) =>
+      const verify = ({
+        scheme,
+        credential,
+      }: {
+        readonly scheme: keyof S & string;
+        readonly credential: unknown;
+      }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -644,7 +646,8 @@ export const layer = <
 
           const found = yield* called(
             context,
-            async () => await resolve(withChosenAlone(carriers[scheme], web))
+            async () =>
+              await resolve(withChosenAlone(carriers[scheme], credential, web))
           ).pipe(
             Effect.mapError(({ reason }) =>
               reason._tag === "Refused"

@@ -179,7 +179,7 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 
 effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request with only the header carrying the credential the descriptor chose, a cookie scheme's being the whole `cookie` header, so Better Auth's other cookies such as `dont_remember` still reach it: a descriptor of Bearer alone never signs a browser's cookie or an API key in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
 
-Better Auth's own routes, those `Auth.routes` serves, see every header the client sends, but `apiKey()` reads a key only through `BetterAuth.apiKeyGetter`: an API key is a session to the actions' lookup alone, so a leaked key can't create another key on `/api-key/create` or change its user, there or through `api`.
+Better Auth's own routes, those `Auth.routes` serves, see every header the client sends; an API key is a session to the actions' lookup alone, as `BetterAuth.apiKeyGetter` says.
 
 A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRpc` no renewed cookie reaches the client.
 
