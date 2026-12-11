@@ -127,10 +127,13 @@ const called = <A>(
   call: () => Promise<A>
 ): Effect.Effect<A, BetterAuthError> =>
   Effect.gen(function* () {
-    if (
-      sql === undefined ||
-      Option.isNone(yield* Effect.serviceOption(sql.transactionService))
-    ) {
+    if (sql === undefined) {
+      return yield* entered(call);
+    }
+
+    const transaction = yield* Effect.serviceOption(sql.transactionService);
+
+    if (Option.isNone(transaction)) {
       return yield* entered(call);
     }
 
@@ -741,7 +744,8 @@ export const layer = <
 
       for (const [scheme, lookup] of Object.entries(lookups)) {
         if (lookup !== undefined) {
-          resolvers.set(scheme, yield* lookup(instance));
+          const resolver = yield* lookup(instance);
+          resolvers.set(scheme, resolver);
         }
       }
 

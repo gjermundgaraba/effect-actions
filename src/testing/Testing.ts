@@ -96,9 +96,10 @@ export function layer(
 
   return Layer.unwrap(
     Effect.gen(function* () {
-      const fileSystem = Option.getOrElse(
-        yield* Effect.serviceOption(FileSystem.FileSystem),
-        () => FileSystem.makeNoop({})
+      const provided = yield* Effect.serviceOption(FileSystem.FileSystem);
+
+      const fileSystem = Option.getOrElse(provided, () =>
+        FileSystem.makeNoop({})
       );
 
       const platform = yield* Layer.build(
@@ -109,7 +110,8 @@ export function layer(
         )
       );
 
-      const context = Context.merge(platform, yield* Effect.context());
+      const current = yield* Effect.context();
+      const context = Context.merge(platform, current);
 
       const app = yield* HttpRouter.toHttpEffect(routes).pipe(
         Effect.provideContext(context)

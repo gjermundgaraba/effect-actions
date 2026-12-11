@@ -230,12 +230,8 @@ export const exchange = <A, R>(
   sink?: Reporting
 ): Effect.Effect<{ readonly reply: A; readonly body: string }, unknown, R> =>
   Effect.gen(function* () {
-    const messages = yield* bodyOf(
-      method,
-      name,
-      yield* sent(endpoint, method, name, params),
-      sink
-    );
+    const response = yield* sent(endpoint, method, name, params);
+    const messages = yield* bodyOf(method, name, response, sink);
 
     const body = messages.join("\n");
 

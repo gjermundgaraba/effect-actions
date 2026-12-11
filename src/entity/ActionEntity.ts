@@ -556,7 +556,9 @@ const assertOutsideSqlTransactions = (
     ].flatMap(Option.toArray);
 
     for (const sql of clients) {
-      if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
+      const transaction = yield* Effect.serviceOption(sql.transactionService);
+
+      if (Option.isSome(transaction)) {
         return yield* Effect.die(
           new Error(
             `ActionEntity.wakeAt: the wake of ${address.entityType}/${address.entityId} was asked for inside a SQL transaction, whose rollback would drop it unseen (call wakeAt after the transaction commits)`
@@ -722,6 +724,8 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
       sharding
     );
 
+    const scope = yield* Effect.scope;
+
     const built = yield* Layer.buildWithMemoMap(
       Layer.provideMerge(
         Layer.provideMerge(builderOf(entries), services),
@@ -731,7 +735,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
         )
       ),
       Layer.makeMemoMapUnsafe(),
-      yield* Effect.scope
+      scope
     );
 
     const check: InputCheck = (contract, input) => {

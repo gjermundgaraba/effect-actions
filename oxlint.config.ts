@@ -36,6 +36,10 @@ const lint: ReturnType<typeof config> = config({
   assertFunctions: ["runScenario"],
   ignorePatterns: lintingProbes ? [] : ["tools/oxlint/tests/probe-*/**"],
   overrides: [
+    {
+      files: ["src/**/*.ts", "packages/*/src/**/*.ts"],
+      rules: { "effecttsgo/yield-in-call-argument": "error" },
+    },
     { env: { browser: true }, files: ["**/src/browser.ts"] },
     {
       files: [

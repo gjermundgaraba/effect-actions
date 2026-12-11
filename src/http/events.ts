@@ -89,12 +89,12 @@ export const answering = (feed: Feed) => {
       if (acceptsEventStream(request)) {
         const { stream: open } = yield* feed.open(input);
 
-        return Stream.fromQueue(
-          yield* queuedPush(open, cursor, encode, {
-            ending: Function.identity,
-            positions: "heartbeat",
-          })
-        );
+        const queue = yield* queuedPush(open, cursor, encode, {
+          ending: Function.identity,
+          positions: "heartbeat",
+        });
+
+        return Stream.fromQueue(queue);
       }
 
       return yield* feed.poll(input, cursor, {});
