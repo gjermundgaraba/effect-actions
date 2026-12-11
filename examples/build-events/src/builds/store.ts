@@ -70,16 +70,17 @@ export class BuildStore extends Context.Service<
 
           return build;
         }),
-      logOf: (pipelines, buildId) => {
-        const build = finished.find(({ id }) => id === buildId);
-        const log = logs.get(buildId);
+      logOf: (pipelines, buildId) =>
+        Effect.suspend(() => {
+          const build = finished.find(({ id }) => id === buildId);
+          const log = logs.get(buildId);
 
-        return build === undefined ||
-          log === undefined ||
-          !pipelines.includes(build.pipeline)
-          ? Effect.fail(new BuildNotFound({ buildId }))
-          : Effect.succeed(log);
-      },
+          return build === undefined ||
+            log === undefined ||
+            !pipelines.includes(build.pipeline)
+            ? Effect.fail(new BuildNotFound({ buildId }))
+            : Effect.succeed(log);
+        }),
       finishedSince: (pipelines, cursor, limit) =>
         Effect.sync(() => {
           const at =

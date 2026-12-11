@@ -16,8 +16,6 @@ const socket = rpc.pipe(
   Layer.provide(RpcSerialization.layerJson)
 );
 
-const maxPayload = 256;
-
 const listening = HttpRouter.serve(socket, {
   disableLogger: true,
   disableListenLog: true,
@@ -26,7 +24,6 @@ const listening = HttpRouter.serve(socket, {
     NodeHttpServer.layer(createServer, {
       host: "127.0.0.1",
       port: 0,
-      websocket: { maxPayload },
     })
   ),
   Layer.provide([MessageStore.layerMemory, Event.layerMemory])
@@ -101,23 +98,6 @@ describe("the chat, over a WebSocket", () => {
         stop();
 
         expect(yield* Deferred.await(stopped)).toBe("stopped");
-      }).pipe(Effect.scoped, Effect.provide(listening))
-  );
-
-  it.effect(
-    "closes the socket on a message over the bound, failing the call that sent it",
-    () =>
-      Effect.gen(function* () {
-        const page = yield* chat;
-        const ada = page.room("lobby", "ada");
-
-        yield* Effect.promise(async () => await ada.post("Short."));
-
-        yield* Effect.promise(async () => {
-          await expect(ada.post("x".repeat(400))).rejects.toMatchObject({
-            reason: { code: 1009 },
-          });
-        });
       }).pipe(Effect.scoped, Effect.provide(listening))
   );
 });

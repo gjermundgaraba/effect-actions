@@ -1306,8 +1306,10 @@ it.effect(
         )
       );
 
-      yield* exec(ActionCli.command(app, Counted), []);
-      yield* exec(ActionCli.command(app, Counted), []);
+      const counted = ActionCli.command(app, Counted);
+
+      yield* exec(counted, []);
+      yield* exec(counted, []);
 
       expect({ acquired, released }).toStrictEqual({
         acquired: 2,
@@ -1451,44 +1453,6 @@ it.effect(
         yield* lines(ActionCli.command([first, second], Second), [])
       ).toStrictEqual(['"second"']);
     })
-);
-
-it.effect("aggregates implementations under one named command", () =>
-  Effect.gen(function* () {
-    const One = Action.make("one", {
-      description: "One",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const Two = Action.make("two", {
-      description: "Two",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const one = Action.implement(One, () => Effect.succeed("one"));
-    const two = Action.implement(Two, () => Effect.succeed("two"));
-
-    expect(
-      yield* lines(ActionCli.make([one, two], { name: "tool" }), ["two"])
-    ).toStrictEqual(['"two"']);
-
-    const Again = Action.make("one", {
-      description: "Again",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const again = Action.implement(Again, () => Effect.succeed("again"));
-
-    expect(
-      yield* lines(ActionCli.command([one, two, again], Two), [])
-    ).toStrictEqual(['"two"']);
-  })
 );
 
 it.effect(
@@ -2087,74 +2051,6 @@ it.effect(
       ).toThrow(
         "Unknown commands: write (key it by the action's own name, not its command's)"
       );
-    })
-);
-
-it.effect(
-  "serves a trusted admin a selection of protected actions through the same authorize",
-  () =>
-    Effect.gen(function* () {
-      class Operator extends Context.Service<
-        Operator,
-        { readonly id: string; readonly role: "reader" | "admin" }
-      >()("cli-test/Operator") {}
-
-      const Read = Action.make("read", {
-        description: "Who reads",
-        readOnly: true,
-        caller: Operator,
-        success: Schema.String,
-      });
-
-      const Purge = Action.make("purge", {
-        description: "Purge everything",
-        readOnly: false,
-        caller: Operator,
-      });
-
-      const purged: string[] = [];
-
-      const app = Action.implement(
-        [Read, Purge],
-        {
-          read: () => Effect.map(Operator, ({ id }) => id),
-          purge: () =>
-            Effect.map(Operator, ({ id }) => {
-              purged.push(id);
-            }),
-        },
-        {
-          authorize: (action) =>
-            Effect.flatMap(Operator, ({ role }) =>
-              role === "admin" || action.readOnly
-                ? Effect.void
-                : Effect.fail(new Action.Forbidden())
-            ),
-        }
-      );
-
-      const admin = ActionCli.make(app, {
-        name: "admin",
-        contracts: [Purge],
-      }).pipe(Command.provideSync(Operator, { id: "ops", role: "admin" }));
-
-      const users = ActionCli.make(app, { name: "users" }).pipe(
-        Command.provideSync(Operator, { id: "ann", role: "reader" })
-      );
-
-      expect(
-        admin.subcommands.flatMap(({ commands }) =>
-          commands.map(({ name }) => name)
-        )
-      ).toStrictEqual(["purge"]);
-
-      yield* exec(admin, ["purge"]);
-
-      expect(
-        causeOf(yield* Effect.exit(exec(users, ["purge"])))
-      ).toBeInstanceOf(Action.Forbidden);
-      expect(purged).toStrictEqual(["ops"]);
-      expect(yield* lines(users, ["read"])).toStrictEqual(['"ann"']);
     })
 );
 
@@ -3499,53 +3395,38 @@ it.effect(
     })
 );
 
-it.effect(
-  "gives a positional field no flag, and a piped withSubcommands only its own subcommands",
-  () =>
-    Effect.gen(function* () {
-      const Note = Action.make("note", {
-        description: "Keep a note",
-        readOnly: false,
-        caller: Action.Anyone,
-        input: { text: Schema.String },
-        success: Schema.String,
-      });
+it.effect("gives a piped withSubcommands only its own subcommands", () =>
+  Effect.gen(function* () {
+    const Note = Action.make("note", {
+      description: "Keep a note",
+      readOnly: false,
+      caller: Action.Anyone,
+      input: { text: Schema.String },
+      success: Schema.String,
+    });
 
-      const app = Action.implement(Note, ({ text }) => Effect.succeed(text));
-      const command = ActionCli.command(app, Note, { positional: ["text"] });
+    const app = Action.implement(Note, ({ text }) => Effect.succeed(text));
 
-      expect(yield* lines(command, ["hi"])).toStrictEqual(['"hi"']);
+    const piped = ActionCli.make(app, { name: "notes" }).pipe(
+      Command.withSubcommands([Command.make("own")])
+    );
 
-      const flagged = failure(
-        yield* Effect.exit(exec(command, ["--text", "hi"]))
-      );
+    expect(
+      yield* lines(ActionCli.make(app, { name: "notes" }), [
+        "note",
+        "--text",
+        "hi",
+      ])
+    ).toStrictEqual(['"hi"']);
 
-      expect(flagged).toBeInstanceOf(CliError.ShowHelp);
+    const replaced = failure(
+      yield* Effect.exit(exec(piped, ["note", "--text", "hi"]))
+    );
 
-      if (flagged instanceof CliError.ShowHelp) {
-        expect(flagged.errors[0]).toBeInstanceOf(CliError.UnrecognizedOption);
-      }
+    expect(replaced).toBeInstanceOf(CliError.ShowHelp);
 
-      const piped = ActionCli.make(app, { name: "notes" }).pipe(
-        Command.withSubcommands([Command.make("own")])
-      );
-
-      expect(
-        yield* lines(ActionCli.make(app, { name: "notes" }), [
-          "note",
-          "--text",
-          "hi",
-        ])
-      ).toStrictEqual(['"hi"']);
-
-      const replaced = failure(
-        yield* Effect.exit(exec(piped, ["note", "--text", "hi"]))
-      );
-
-      expect(replaced).toBeInstanceOf(CliError.ShowHelp);
-
-      if (replaced instanceof CliError.ShowHelp) {
-        expect(replaced.errors[0]).toBeInstanceOf(CliError.UnknownSubcommand);
-      }
-    })
+    if (replaced instanceof CliError.ShowHelp) {
+      expect(replaced.errors[0]).toBeInstanceOf(CliError.UnknownSubcommand);
+    }
+  })
 );

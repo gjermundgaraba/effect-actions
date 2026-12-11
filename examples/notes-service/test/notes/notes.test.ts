@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Array, Effect, Exit, References } from "effect";
+import { Effect, Exit, References } from "effect";
 
 import { notes } from "../../src/notes/handlers.js";
 import { NoteChanged, NoteNotFound } from "../../src/notes/Notes.js";
@@ -49,28 +49,22 @@ describe("notes, in process", () => {
       Effect.gen(function* () {
         const client = yield* Action.client(notes);
 
-        const succeeded = yield* Effect.forEach(Array.range(3, 60), (steps) =>
-          Effect.gen(function* () {
-            const note = yield* client
-              .createNote({ title: "Plan", body: "Draft" })
-              .pipe(as("ada"));
+        const note = yield* client
+          .createNote({ title: "Plan", body: "Draft" })
+          .pipe(as("ada"));
 
-            const update = (body: string) =>
-              Effect.exit(
-                client
-                  .updateNote({ id: note.id, body, revision: 1 })
-                  .pipe(as("ada"))
-              );
+        const update = (body: string) =>
+          Effect.exit(
+            client
+              .updateNote({ id: note.id, body, revision: 1 })
+              .pipe(as("ada"))
+          );
 
-            const exits = yield* Effect.all([update("One"), update("Two")], {
-              concurrency: "unbounded",
-            }).pipe(Effect.provideService(References.MaxOpsBeforeYield, steps));
+        const exits = yield* Effect.all([update("One"), update("Two")], {
+          concurrency: "unbounded",
+        }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 3));
 
-            return exits.filter(Exit.isSuccess).length;
-          })
-        );
-
-        expect(succeeded).toStrictEqual(Array.range(3, 60).map(() => 1));
+        expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
       }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
   );
 });

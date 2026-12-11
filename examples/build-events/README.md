@@ -49,7 +49,7 @@ test/
 ├── builds/            watching build.finished in process, a progress report and a log's stream
 ├── deploys/           watching deploy.requested in process
 ├── routes.test.ts     watching both over MCP, streamed and polled, in memory
-├── http.test.ts       watching both over HTTP, as SSE and as JSON pages, in memory
+├── http.test.ts       watching builds over HTTP as SSE, in memory
 ├── rpc.test.ts        watching over Effect RPC, in memory
 ├── webhooks.test.ts   subscribing a callback, and the signed POSTs it receives, in memory
 ├── notifier.test.ts   the notifier told of failed builds by webhook, both services in memory
@@ -74,7 +74,7 @@ test/
 | Serving events over MCP, and what it needs of `Login` | `src/routes.ts` |
 | Watching over MCP, by stream and by poll | `test/routes.test.ts` |
 | Binding events to HTTP routes beside the actions | `src/Api.ts` |
-| Watching over HTTP, by SSE and by JSON pages | `test/http.test.ts` |
+| Watching builds over HTTP with SSE | `test/http.test.ts` |
 | Serving events as stream rpcs, and their serialization | `src/routes.ts` |
 | Watching over RPC | `test/rpc.test.ts` |
 | Watching from a command line, as lines of JSON | `src/commands.ts` |

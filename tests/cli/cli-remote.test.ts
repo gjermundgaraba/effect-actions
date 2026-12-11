@@ -297,17 +297,28 @@ it.effect(
         (yield* stderrOf(["bounded", "--value", "11"], throttling)).stderr
       );
 
+      let attempts = 0;
+
+      const countingOffline = async () => {
+        attempts += 1;
+
+        return await offline();
+      };
+
       const { exit: refused, stderr: refusedErr } = yield* stderrOf(
         ["twice"],
-        offline
+        countingOffline
       );
 
       expect(HttpClientError.isHttpClientError(causeOf(refused))).toBe(true);
+      expect(attempts).toBe(1);
       expect(refusedErr).toStrictEqual(
         (yield* stderrOf(["bounded", "--value", "11"], offline)).stderr
       );
       expect(refusedErr).toStrictEqual([
-        expect.stringMatching(/HttpClientError: .*: Error: fetch failed/u),
+        expect.stringMatching(
+          /HttpClientError: .*POST http:\/\/localhost\/api\/bounded.*: Error: fetch failed: Error: connect ECONNREFUSED 127\.0\.0\.1:1/u
+        ),
       ]);
     })
 );
@@ -333,62 +344,6 @@ it.effect(
 
       expect(causeOf(invalid)).toBeInstanceOf(Action.InvalidInput);
       expect(requests).toBe(0);
-    })
-);
-
-it.effect(
-  "prints a binding's error as its JSON, and a transport failure with the causes beneath it",
-  () =>
-    Effect.gen(function* () {
-      class Throttled extends Schema.TaggedError<
-        Throttled,
-        { readonly brand: unique symbol }
-      >()("Throttled", { retryAfter: Schema.Finite }, { httpApiStatus: 429 }) {}
-
-      const Throttling = ActionHttp.make([Remote], { error: [Throttled] });
-      const command = ActionCli.remoteCommand(Throttling, Remote);
-
-      const stderrOf = (answer: (request: Request) => Promise<Response>) =>
-        exec(command, ["--value", "21"]).pipe(
-          printed,
-          Effect.provide(Testing.layer(answer))
-        );
-
-      const { exit: throttled, stderr: throttledErr } = yield* stderrOf(
-        async () =>
-          Response.json(
-            Schema.encodeSync(Throttled)(new Throttled({ retryAfter: 5 })),
-            {
-              status: 429,
-            }
-          )
-      );
-
-      expect(causeOf(throttled)).toStrictEqual(
-        new Throttled({ retryAfter: 5 })
-      );
-      expect(throttledErr).toStrictEqual([
-        expect.stringContaining('{"_tag":"Throttled","retryAfter":5}'),
-      ]);
-
-      let attempts = 0;
-
-      const { exit: refused, stderr: refusedErr } = yield* stderrOf(
-        async () => {
-          attempts += 1;
-          throw new Error("fetch failed", {
-            cause: new Error("connect ECONNREFUSED 127.0.0.1:1"),
-          });
-        }
-      );
-
-      expect(HttpClientError.isHttpClientError(causeOf(refused))).toBe(true);
-      expect(attempts).toBe(1);
-      expect(refusedErr).toStrictEqual([
-        expect.stringMatching(
-          /HttpClientError: .*POST http:\/\/localhost\/api\/remote.*: Error: fetch failed: Error: connect ECONNREFUSED 127\.0\.0\.1:1/u
-        ),
-      ]);
     })
 );
 

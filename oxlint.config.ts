@@ -33,20 +33,14 @@ const lint: ReturnType<typeof config> = config({
     "it.prop",
   ],
   expectBlocks: ["it.effect.each"],
-  assertFunctions: [
-    "runScenario",
-    "untilDelivering",
-    "untilKept",
-    "untilPosted",
-  ],
+  assertFunctions: ["runScenario"],
   ignorePatterns: lintingProbes ? [] : ["tools/oxlint/tests/probe-*/**"],
   overrides: [
     { env: { browser: true }, files: ["**/src/browser.ts"] },
     {
       files: [
-        "src/authentication/Authentication.ts",
         "src/cli/{ActionCli,commands}.ts",
-        "src/contract/{Action,call,client,options,serving,watch}.ts",
+        "src/contract/{Action,call,client,options,watch}.ts",
         "src/http/{ActionHttp,client}.ts",
         "src/mcp/{ActionMcp,client}.ts",
         "src/rpc/ActionRpc.ts",
@@ -156,11 +150,7 @@ const lint: ReturnType<typeof config> = config({
       rules: { "unicorn/no-array-for-each": "off" },
     },
     {
-      files: [
-        "src/cli/ActionCli.ts",
-        "src/http/streamed.ts",
-        "src/rpc/server.ts",
-      ],
+      files: ["src/http/streamed.ts", "src/rpc/server.ts"],
       rules: { "effecttsgo/unsafe-effect-type-assertion": "off" },
     },
     {
@@ -191,10 +181,6 @@ const lint: ReturnType<typeof config> = config({
         "tests/rpc/rpc.test.ts",
       ],
       rules: { "effecttsgo/missing-effect-error": "off" },
-    },
-    {
-      files: ["tests/authentication/authentication.test.ts"],
-      rules: { "effecttsgo/missing-layer-context": "off" },
     },
     {
       files: ["**/*.test-d.ts"],
@@ -229,7 +215,6 @@ const lint: ReturnType<typeof config> = config({
       files: ["tests/contract/client.test.ts"],
       rules: {
         "effecttsgo/schema-class-missing-brand": "off",
-        "effecttsgo/schema-class-object-literal": "off",
         "typescript/no-misused-spread": "off",
       },
     },
@@ -237,8 +222,6 @@ const lint: ReturnType<typeof config> = config({
       files: ["tests/guarantees/types.test-d.ts"],
       rules: {
         "effecttsgo/effect-succeed-with-undefined": "off",
-        "effecttsgo/effect-succeed-with-void": "off",
-        "typescript/no-misused-spread": "off",
       },
     },
     {

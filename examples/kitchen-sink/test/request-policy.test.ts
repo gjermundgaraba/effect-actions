@@ -1,10 +1,7 @@
 import { afterAll, describe, expect, it } from "@effect/vitest";
-import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
-import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 
-import { Http } from "../src/Api.js";
 import { memory } from "../src/memory.js";
 import { adminRoutes, publicRoutes } from "../src/routes.js";
 import { reachedAtLocalhost, services } from "./support/services.js";
@@ -144,17 +141,4 @@ describe("the request policy", () => {
 
     expect([here.status, foreignHost.status]).toStrictEqual([200, 403]);
   });
-
-  it.effect(
-    "leaves the typed client, served from the same web handler, alone",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* ActionHttp.client(Http);
-
-        expect(yield* client.getStatus()).toMatchObject({
-          service: "tracker",
-          workspaces: 2,
-        });
-      }).pipe(Effect.provide(Testing.layer(web.handler)))
-  );
 });

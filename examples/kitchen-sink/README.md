@@ -288,7 +288,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | --- | --- |
 | `layer(routes)` | `test/identity/identity.test.ts` |
 | `layer(routes)`, twice, over shared builders | `test/routes.test.ts` (`shared`) |
-| `layer(handler)`, over `HttpRouter.toWebHandler` | `test/request-policy.test.ts` |
+| Host and Origin checks with `HttpRouter.toWebHandler` | `test/request-policy.test.ts` |
 | RPC in memory, over Effect's HTTP protocol | `test/identity/session.test.ts` |
 | A service the test and the routes both read | `test/identity/session.test.ts` (`served`) |
 | A test replacing one service | `test/identity/identity.test.ts` (`servedWith`) |

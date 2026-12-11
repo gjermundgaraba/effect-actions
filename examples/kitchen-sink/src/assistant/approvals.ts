@@ -25,12 +25,7 @@ export const openApprovals = ({ content: messages }: Prompt.Prompt) => {
     )
   );
 
-  const requests = said
-    .filter((part) => part.type === "tool-approval-request")
-    .filter(
-      ({ approvalId }, place, all) =>
-        all.findLastIndex((later) => later.approvalId === approvalId) === place
-    );
+  const requests = said.filter((part) => part.type === "tool-approval-request");
 
   return requests.flatMap(({ approvalId, toolCallId }) => {
     const call = calls.get(toolCallId);

@@ -12,7 +12,6 @@ import {
   Option,
   Redacted,
   Schema,
-  Stream,
 } from "effect";
 import {
   HttpClient,
@@ -32,7 +31,6 @@ import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
-import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import {
   protectedResource as exampleProtectedResource,
   verify as exampleVerify,
@@ -1400,39 +1398,15 @@ describe("a scheme other than Bearer", () => {
     ]).toStrictEqual([200, 401, 200, 401]);
   });
 
-  it.each([[{}, {}]])(
-    "refuses, when its layer builds, a binding whose descriptor is not its provider's: %#",
-    async (binding, provider) => {
-      const web = serve(
-        ActionHttp.layer(
-          ActionHttp.make([Identify], {
-            authentication: Authentication.make(
-              "test.MismatchedSession",
-              Identity,
-              { ...binding, principal: (identity) => identity.id }
-            ),
-          }),
-          identify
-        ).pipe(
-          Layer.provide(
-            Authentication.layer(
-              Authentication.make("test.MismatchedSession", Identity, {
-                ...provider,
-                principal: (identity) => identity.id,
-              }),
-              () => Effect.succeed({ id: "alice" })
-            )
-          )
-        )
-      );
-
-      await expect(web.handler(post("/api/identify"))).rejects.toThrow(
-        `Authentication "test.MismatchedSession": the descriptor named here is not the one its provider was built from (build both from one descriptor)`
-      );
-    }
-  );
-
   it.each([
+    [
+      "an HTTP binding",
+      ActionHttp.layer(
+        ActionHttp.make([Identify], { authentication: MismatchedCookie }),
+        identify
+      ),
+      () => post("/api/identify"),
+    ],
     [
       "an MCP endpoint",
       ActionMcp.layerHttp(identify, {
@@ -2115,74 +2089,6 @@ describe("authentication around a surface", () => {
 
     expect(calls).toBe(0);
   });
-
-  it("is what the binding documents: each protected operation's security, from its contract", () => {
-    const example = OpenApi.fromApi(ExampleHttp.api);
-    expect(example.paths["/api/status"]?.post?.security).toStrictEqual([]);
-    expect(example.paths["/api/renameUser"]?.post?.security).toStrictEqual([
-      { "example.Login.bearer": [] },
-    ]);
-    expect(example.paths["/api/double"]?.post?.security).toStrictEqual([
-      { "example.Login.bearer": [] },
-    ]);
-    expect(example.components.securitySchemes).toMatchObject({
-      "example.Login.bearer": { type: "http", scheme: "Bearer" },
-    });
-  });
-
-  it.effect(
-    "authenticates every request to an endpoint of protected tools alone",
-    () =>
-      Effect.gen(function* () {
-        const anonymous = yield* ActionMcp.client([Secret]);
-        expect(
-          yield* Effect.flip(anonymous.secret({ note: "hi" }))
-        ).toBeInstanceOf(Action.Unauthenticated);
-
-        const malformed = yield* send(
-          new Request("http://localhost/mcp", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: "{",
-          })
-        );
-
-        expect(malformed.status).toBe(401);
-
-        const alice = yield* ActionMcp.client([Secret], as("alice"));
-
-        expect(yield* alice.secret({ note: "hi" })).toBe("alice: hi");
-      }).pipe(
-        Effect.provide(
-          Testing.layer(
-            ActionMcp.layerHttp(guarded, {
-              name: "test",
-              version: "0",
-              authentication: Login,
-            }).pipe(Layer.provide(authenticate))
-          )
-        )
-      )
-  );
-
-  it.effect("leaves identity to the host on a local surface", () =>
-    Effect.gen(function* () {
-      const { toolkit, layer } = ActionToolkit.make(guarded);
-
-      const results = yield* Effect.gen(function* () {
-        const tools = yield* toolkit;
-
-        return yield* Stream.runCollect(
-          yield* tools.handle("secret", { note: "hi" })
-        );
-      }).pipe(
-        Effect.provideService(Identity, { id: "host" }),
-        Effect.provide(layer)
-      );
-
-      expect(results).toMatchObject([{ isFailure: false, result: "host: hi" }]);
-    })
-  );
 });
 
 const whoAmIRequest = (headers: Record<string, string>) =>

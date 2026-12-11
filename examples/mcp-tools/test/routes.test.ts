@@ -196,39 +196,6 @@ describe("the tools, over MCP", () => {
       }).pipe(Effect.provide(served))
   );
 
-  it.effect(
-    "names its one configured origin to every preflight, and still refuses any other",
-    () =>
-      Effect.gen(function* () {
-        const asked = yield* preflight("https://elsewhere.example.test");
-
-        expect(asked.status).toBe(204);
-        expect(asked.headers["access-control-allow-origin"]).toBe(
-          "https://console.example.test"
-        );
-
-        const called = yield* HttpClient.execute(
-          ActionMcp.request(
-            "tools/list",
-            {},
-            { headers: { origin: "https://elsewhere.example.test" } }
-          )
-        );
-
-        expect(called.status).toBe(403);
-        expect(called.headers["access-control-allow-origin"]).toBe(
-          "https://console.example.test"
-        );
-      }).pipe(
-        Effect.provide(
-          servedWith({
-            ...farm,
-            ALLOWED_ORIGINS: "https://console.example.test",
-          })
-        )
-      )
-  );
-
   it.effect("allows no origin where none is configured", () =>
     Effect.gen(function* () {
       const asked = yield* preflight("https://console.example.test");

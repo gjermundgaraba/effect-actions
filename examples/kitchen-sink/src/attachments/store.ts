@@ -53,8 +53,10 @@ export class AttachmentStore extends Context.Service<
           }
         ),
         get: (workspace, id) =>
-          Effect.fromNullishOr(stored.get(`${workspace}/${id}`)).pipe(
-            Effect.mapError(() => new AttachmentNotFound({ id }))
+          Effect.suspend(() =>
+            Effect.fromNullishOr(stored.get(`${workspace}/${id}`)).pipe(
+              Effect.mapError(() => new AttachmentNotFound({ id }))
+            )
           ),
       });
     })

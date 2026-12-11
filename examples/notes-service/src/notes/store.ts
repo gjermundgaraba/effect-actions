@@ -48,25 +48,6 @@ export class NoteStore extends Context.Service<
     const created = (owner: string, title: string, body: string) =>
       save(owner, { id: crypto.randomUUID(), title, body, revision: 1 });
 
-    const updatedAtomically = (
-      owner: string,
-      id: string,
-      body: string,
-      revision: number
-    ): Note | NoteNotFound | NoteChanged => {
-      const current = ownedBy(owner).get(id);
-
-      if (current === undefined) {
-        return new NoteNotFound({ id });
-      }
-
-      if (current.revision !== revision) {
-        return new NoteChanged({ id, revision: current.revision });
-      }
-
-      return save(owner, { ...current, body, revision: revision + 1 });
-    };
-
     const get = Effect.fn("NoteStore.get")(function* (
       owner: string,
       id: string
@@ -91,16 +72,17 @@ export class NoteStore extends Context.Service<
         ),
       update: Effect.fn("NoteStore.update")(
         function* (owner, id, body, revision) {
-          const updated = updatedAtomically(owner, id, body, revision);
+          const current = ownedBy(owner).get(id);
 
-          if (
-            updated instanceof NoteNotFound ||
-            updated instanceof NoteChanged
-          ) {
-            return yield* updated;
+          if (current === undefined) {
+            return yield* new NoteNotFound({ id });
           }
 
-          return updated;
+          if (current.revision !== revision) {
+            return yield* new NoteChanged({ id, revision: current.revision });
+          }
+
+          return save(owner, { ...current, body, revision: revision + 1 });
         }
       ),
       remove: Effect.fn("NoteStore.remove")(function* (owner, id) {

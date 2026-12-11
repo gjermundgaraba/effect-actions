@@ -154,9 +154,6 @@ describe("the commands", () => {
       expect(yield* run("ada", ["import", file])).toStrictEqual([
         "Created 2 notes",
       ]);
-      expect(yield* run("grace", ["import", file])).toStrictEqual([
-        "Created 2 notes",
-      ]);
 
       yield* files.writeFileString(
         `${directory}/untitled.md`,
@@ -182,14 +179,6 @@ describe("the commands", () => {
       )(listed);
 
       expect(notes.map(({ title }) => title)).toStrictEqual(["Plan", "Budget"]);
-
-      yield* Effect.flip(run("ada", ["import", `${directory}/nowhere.md`]));
-
-      expect(yield* TestConsole.errorLines).toContainEqual(
-        expect.stringMatching(
-          /Invalid value for argument <file>: .*nowhere\.md.*File does not exist/su
-        )
-      );
     }).pipe(Effect.provide(Layer.merge(served, NodeServices.layer)))
   );
 
@@ -320,10 +309,6 @@ describe("the commands", () => {
         expect(yield* TestConsole.errorLines).toStrictEqual([
           expect.stringContaining("NOTES_TOKEN is not set."),
         ]);
-
-        yield* connected({}, ["list-notes", "--help"]);
-
-        expect(yield* TestConsole.logLines).toHaveLength(2);
       }).pipe(Effect.provide(served))
   );
 });

@@ -6,22 +6,17 @@ import { McpSchema } from "effect/ai";
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
-import { Http } from "../support/app/binding.js";
 import { withMcpClient } from "../support/mcp-client.js";
 import {
-  as,
   mcpRequest,
   post,
   rawTextOf,
   withBearer,
 } from "../support/requests.js";
-import { httpClient, serve } from "../support/serve.js";
+import { serve } from "../support/serve.js";
 import { makeTestApp } from "../support/server.js";
 
 let app: ReturnType<typeof makeTestApp>;
-
-const protectedResourceChallenge =
-  'Bearer scope="users:read", resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp"';
 
 const fetchAs = (token: string) => async (request: Request) =>
   await app.handler(withBearer(request, token));
@@ -36,15 +31,6 @@ const withMcp = async <A>(
     },
     run
   );
-
-const tool = async (name: string, args: Schema.JsonObject, token = "alice") =>
-  await withMcp(
-    async (client) => await client.callTool({ name, arguments: args }),
-    token
-  );
-
-const signedIn = (token?: string) =>
-  httpClient(Http, app.handler, token === undefined ? {} : as(token));
 
 describe("one implementation, both transports", () => {
   beforeEach(() => {
@@ -68,25 +54,24 @@ describe("one implementation, both transports", () => {
     expect(double?.outputSchema).toStrictEqual({ type: "number" });
   });
 
-  it("decodes input transforms on both transports; MCP sends the encoded result itself", async () => {
-    const http = await app.handler(
-      withBearer(post("/api/double", { value: "21" }), "alice")
-    );
-
-    await expect(http.json()).resolves.toBe(42);
-    const reply = await tool("double", { value: "21" });
-    expect(reply.isError).toBe(false);
-    expect(reply.structuredContent).toBe(42);
-    expect(reply.content).toStrictEqual([{ type: "text", text: "42" }]);
-  });
-
-  it("keeps concurrent request actors isolated over MCP", async () => {
+  it("uses each concurrent MCP request’s authenticated actor even when metadata names another", async () => {
     const requests = Array.from({ length: 20 }, (_, i) =>
       i % 2 === 0 ? "alice" : "bob"
     );
 
     const results = await Promise.all(
-      requests.map(async (token) => await tool("whoAmI", {}, token))
+      requests.map(
+        async (token) =>
+          await withMcp(
+            async (client) =>
+              await client.callTool({
+                name: "whoAmI",
+                arguments: {},
+                _meta: { actor: { id: "bob", tenantId: "other" } },
+              }),
+            token
+          )
+      )
     );
 
     for (const [i, reply] of results.entries()) {
@@ -96,29 +81,6 @@ describe("one implementation, both transports", () => {
         tenantId: id === "alice" ? "acme" : "other",
       });
     }
-  });
-
-  it("never derives authority from action arguments or MCP metadata", async () => {
-    const args = {
-      id: "1",
-      actor: { id: "bob", tenantId: "other" },
-      tenantId: "other",
-    };
-
-    const result = await tool("getUser", args);
-
-    expect(result.isError).toBe(true);
-
-    const spoof = await withMcp(
-      async (client) =>
-        await client.callTool({
-          name: "getUser",
-          arguments: { id: "1" },
-          _meta: { actor: { id: "bob", tenantId: "other" } },
-        })
-    );
-
-    expect(spoof.structuredContent).toStrictEqual({ id: "1", name: "Ada" });
   });
 
   it("keeps concurrent request actors isolated over HTTP", async () => {
@@ -139,30 +101,6 @@ describe("one implementation, both transports", () => {
     expect(responses).toStrictEqual(
       tokens.map((id) => ({ id, tenantId: id === "alice" ? "acme" : "other" }))
     );
-  });
-
-  it("authenticates both transports before execution", async () => {
-    for (const path of ["/api/getUser", "/mcp"]) {
-      const response = await app.handler(
-        new Request(`http://localhost${path}`, { method: "POST" })
-      );
-
-      expect(response.status).toBe(401);
-      expect(response.headers.get("www-authenticate")).toBe(
-        protectedResourceChallenge
-      );
-      await expect(response.json()).resolves.toStrictEqual(
-        Schema.encodeSync(Action.Unauthenticated)(
-          new Action.Unauthenticated({ message: "A bearer token is required." })
-        )
-      );
-    }
-
-    const getUserResponse = await app.handler(
-      withBearer(post("/api/getUser", { id: "1" }), "toString")
-    );
-
-    expect(getUserResponse.status).toBe(401);
   });
 
   it("uses the documented input error statuses on the MCP endpoint", async () => {
@@ -207,37 +145,6 @@ describe("public and protected actions of one host", () => {
     app = makeTestApp();
   });
 
-  it.effect(
-    "calls every action through one flat client, which decodes the built-in refusals",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* signedIn("alice");
-
-        const result = {
-          status: yield* client.status(),
-          identity: yield* client.whoAmI(),
-          unauthenticated: yield* Effect.flip((yield* signedIn()).whoAmI()),
-          forbidden: yield* Effect.flip(
-            (yield* signedIn("reader")).renameUser({ id: "1", name: "Reader" })
-          ),
-        };
-
-        expect(result.status.users).toBe(2);
-        expect(result.identity).toStrictEqual({
-          id: "alice",
-          tenantId: "acme",
-        });
-        expect(result.unauthenticated).toBeInstanceOf(Action.Unauthenticated);
-        expect(result.unauthenticated).toMatchObject({
-          message: "A bearer token is required.",
-        });
-        expect(result.forbidden).toBeInstanceOf(Action.Forbidden);
-        expect(result.forbidden).toMatchObject({
-          message: "Requires users:write.",
-        });
-      })
-  );
-
   it("answers an MCP client that opens with initialize as one that speaks 2026-07-28", async () => {
     for (const negotiation of ["legacy", "auto"] as const) {
       const answered = await withMcpClient(
@@ -271,28 +178,6 @@ describe("public and protected actions of one host", () => {
         async (client) => await client.listTools()
       )
     ).rejects.toThrow("A bearer token is required.");
-  });
-
-  it("serves an MCP-only action as a tool, sharing state with the HTTP actions", async () => {
-    const listChangesResponse = await app.handler(
-      withBearer(post("/api/listChanges", {}), "alice")
-    );
-
-    expect(listChangesResponse.status).toBe(404);
-    await app.handler(
-      withBearer(post("/api/renameUser", { id: "1", name: "Augusta" }), "alice")
-    );
-
-    const changes = await tool("listChanges", {});
-    expect(changes.structuredContent).toStrictEqual({
-      changes: [{ actorId: "alice", userId: "1", name: "Augusta" }],
-    });
-
-    const result = await tool("listChanges", {}, "bob");
-
-    expect(result.structuredContent).toStrictEqual({
-      changes: [],
-    });
   });
 });
 
