@@ -40,13 +40,8 @@ import { inputParseOptions } from "../contract/call.js";
 import { Anyone } from "../contract/caller.js";
 import type { Called } from "../contract/caller.js";
 import type { ErasedValue } from "../contract/codec.js";
-import {
-  projectedErrors,
-  bindingErrors,
-  bindingOf,
-  eventErrors,
-} from "../contract/declared.js";
-import type { Certain, ErrorsOf } from "../contract/declared.js";
+import { bindingErrors, bindingOf, eventErrors } from "../contract/declared.js";
+import type { Certain, Declaring, ErrorsOf } from "../contract/declared.js";
 import { Dispatched } from "../contract/dispatch.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
@@ -224,8 +219,8 @@ export interface Options<E extends Action.Errors = Action.Errors> {
   readonly error?: E | E[number];
   /**
    * The descriptor of the binding's protected actions, `Authentication.make(...)`: required
-   * when it holds one, and it documents and enforces their credentials as native endpoint
-   * security middleware on each of them.
+   * when it holds one. The OpenAPI document states their credentials as native endpoint
+   * security on each of them, and `layer` enforces them with the descriptor's provider.
    *
    * **Gotchas**
    *
@@ -341,18 +336,6 @@ const absolutePath = (segments: readonly string[]): `/${string}` =>
 
 const groupName = (mount: readonly string[]): string => mount.join("/") || "/";
 
-const apiOf = (
-  group: string,
-  endpoints: readonly HttpApiEndpoint.Constraint[]
-) => {
-  const empty = HttpApiGroup.make(group, { topLevel: true });
-  const [first, ...rest] = endpoints;
-
-  return HttpApi.make("actions")
-    .annotate(HttpApi.ParseOptions, { errors: "all" })
-    .add(first === undefined ? empty : empty.add(first, ...rest));
-};
-
 const successOf = (action: Action.Any, errors: Action.Errors) =>
   Answering.$match(answeringOf(action), {
     Value: ({ success }) => success,
@@ -404,6 +387,55 @@ const withinLayerMiddleware = (
   }
 
   return within;
+};
+
+interface Building {
+  readonly sent?: typeof servedSent | undefined;
+  readonly decorate: (
+    endpoint: Route,
+    contract: Called
+  ) => HttpApiEndpoint.Constraint;
+}
+
+const apiOf = (
+  mount: readonly string[],
+  {
+    actions,
+    events,
+    ...declaring
+  }: Declaring & Pick<AnyHttp, "actions" | "events">,
+  { sent, decorate }: Building
+) => {
+  const endpoints = [
+    ...actions.map((action) =>
+      decorate(
+        endpointOf(
+          action,
+          absolutePath([...mount, action.name]),
+          bindingErrors(action, declaring)
+        ).annotate(OpenApi.Description, action.description),
+        action
+      )
+    ),
+    ...events.flatMap((event) => {
+      const path = absolutePath([...mount, "events", event.name]);
+      const errors = eventErrors(event, declaring);
+
+      return [
+        eventEndpointOf(event, path, errors, sent),
+        ...(offersWebhook(event)
+          ? webhookEndpointsOf(event, path, errors)
+          : []),
+      ].map((endpoint) => decorate(endpoint, event));
+    }),
+  ];
+
+  const empty = HttpApiGroup.make(groupName(mount), { topLevel: true });
+  const [first, ...rest] = endpoints;
+
+  return HttpApi.make("actions")
+    .annotate(HttpApi.ParseOptions, { errors: "all" })
+    .add(first === undefined ? empty : empty.add(first, ...rest));
 };
 
 /**
@@ -471,34 +503,11 @@ export function make(
       ? endpoint
       : endpoint.middleware(security);
 
-  const endpoints = [
-    ...actions.map((action) =>
-      secured(
-        endpointOf(
-          action,
-          absolutePath([...mount, action.name]),
-          bindingErrors(action, bound)
-        ).annotate(OpenApi.Description, action.description),
-        action
-      )
-    ),
-    ...events.flatMap((event) => {
-      const path = absolutePath([...mount, "events", event.name]);
-      const errors = eventErrors(event, bound);
-
-      return [
-        eventEndpointOf(event, path, errors),
-        ...(offersWebhook(event)
-          ? webhookEndpointsOf(event, path, errors)
-          : []),
-      ].map((endpoint) => secured(endpoint, event));
-    }),
-  ];
-
-  const api = apiOf(groupName(mount), endpoints).annotate(
-    HttpApi.RedactedNames,
-    credentialNames(bound.authentication)
-  );
+  const api = apiOf(
+    mount,
+    { actions, events, ...bound },
+    { decorate: secured }
+  ).annotate(HttpApi.RedactedNames, credentialNames(bound.authentication));
 
   return { actions, events, ...bound, prefix: absolutePath(mount), api };
 }
@@ -525,8 +534,8 @@ const startupBeneathRequest = () =>
     })
   ).layer;
 
-class StepUp extends HttpApiMiddleware.Service<StepUp>()(
-  "effect-actions/ActionHttp/StepUp"
+class Protected extends HttpApiMiddleware.Service<Protected>()(
+  "effect-actions/ActionHttp/Protected"
 ) {}
 
 class JsonContentType extends HttpApiMiddleware.Service<JsonContentType>()(
@@ -625,33 +634,15 @@ export function layer(
     return (
       caller === Anyone || authentication === undefined
         ? within
-        : within.middleware(StepUp).middleware(authentication["~middleware"])
+        : within.middleware(Protected)
     ).middleware(RetryAfter);
   };
 
-  const api = apiOf(name, [
-    ...actions.map((action) =>
-      routed(
-        endpointOf(
-          action,
-          absolutePath([...mount, action.name]),
-          projectedErrors(action, binding.error)
-        ),
-        action
-      )
-    ),
-    ...events.flatMap((event) => {
-      const path = absolutePath([...mount, "events", event.name]);
-      const errors = eventErrors(event, { error: binding.error });
-
-      return [
-        eventEndpointOf(event, path, errors, servedSent),
-        ...(offersWebhook(event)
-          ? webhookEndpointsOf(event, path, errors)
-          : []),
-      ].map((endpoint) => routed(endpoint, event));
-    }),
-  ]).annotate(HttpApi.PayloadParseOptions, inputParseOptions);
+  const api = apiOf(
+    mount,
+    { ...binding, actions, events },
+    { sent: servedSent, decorate: routed }
+  ).annotate(HttpApi.PayloadParseOptions, inputParseOptions);
 
   const handlers = Layer.unwrap(
     Effect.gen(function* () {
@@ -667,10 +658,7 @@ export function layer(
       const security =
         authentication === undefined || provider === undefined
           ? Layer.empty
-          : Layer.mergeAll(
-              Layer.succeed(authentication["~middleware"], provider.middleware),
-              Layer.succeed(StepUp, provider.stepUp)
-            );
+          : Layer.succeed(Protected, provider.route);
 
       const hostProvidedMiddleware = yield* Effect.forEach(
         options.middleware ?? [],

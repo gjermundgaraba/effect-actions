@@ -1,7 +1,7 @@
 import { Context, Effect, Option } from "effect";
 import { HttpClientRequest, HttpServerRequest } from "effect/http";
 import type { Headers, HttpRouter, HttpServerResponse } from "effect/http";
-import type { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
+import type { HttpApiSecurity } from "effect/http-api";
 
 import type * as Action from "../contract/Action.js";
 import type { Anyone } from "../contract/caller.js";
@@ -63,18 +63,10 @@ export interface SecurityMiddleware<I, Name extends string = string> {
   };
 }
 
-type Response = Effect.Effect<
-  HttpServerResponse.HttpServerResponse,
-  unknown,
-  unknown
->;
-
 export interface Runtime {
   readonly descriptor: unknown;
   readonly security: Schemes;
   readonly authenticate: Effect.Effect<unknown, unknown, unknown>;
-  readonly middleware: Readonly<Record<string, (route: Response) => Response>>;
-  readonly stepUp: HttpApiMiddleware.HttpApiMiddleware<never, never, never>;
   readonly http: <E, R>(
     route: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
     optional: boolean

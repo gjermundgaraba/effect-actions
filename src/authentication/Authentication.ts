@@ -55,7 +55,6 @@ import {
   challenge,
   declaredResponse,
   isRefusal,
-  isStepUp,
   plain,
   responseOf,
 } from "./refusal.js";
@@ -217,7 +216,6 @@ interface Refusing {
   readonly response: (
     error: unknown
   ) => HttpServerResponse.HttpServerResponse | undefined;
-  readonly stepUp: Answering;
   readonly answeringStepUp: Answering;
 }
 
@@ -275,12 +273,6 @@ const refusingOf = (
       isRefusal(error) || isUnavailable(error)
         ? refused(error)
         : declaredResponse(declared, error),
-    stepUp: (route) =>
-      oauth
-        ? Effect.catchIf(route, isStepUp, (error) =>
-            Effect.succeed(answer(error, metadataUrl))
-          )
-        : route,
     answeringStepUp: (route) =>
       oauth ? answerStepUp(route, metadataUrl) : route,
   };
@@ -754,27 +746,12 @@ export function layer(
         );
       };
 
-      const verifiedRoute = (
-        route: Effect.Effect<
-          HttpServerResponse.HttpServerResponse,
-          unknown,
-          unknown
-        >
-      ) =>
-        Effect.flatMap(decode, (chosen) =>
-          verified(chosen, route, authentication.identity)
-        );
-
       return {
         descriptor: authentication,
         security: Object.fromEntries(
           reading.map(([{ name }, security]) => [name, security])
         ),
         authenticate: Effect.flatMap(decode, authenticate),
-        middleware: Object.fromEntries(
-          refusing.schemes.map(({ key }) => [key, verifiedRoute])
-        ),
-        stepUp: refusing.stepUp,
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         http: ((route, optional) =>
           Effect.flatMap(decode, (chosen) =>
@@ -794,8 +771,12 @@ export function layer(
             unknown
           >
         ) =>
-          verifiedRoute(
-            Effect.catchIf(route, isRefusal, refuse)
+          Effect.flatMap(decode, (chosen) =>
+            verified(
+              chosen,
+              Effect.catchIf(route, isRefusal, refuse),
+              authentication.identity
+            )
           )) as Runtime["route"],
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         admit: ((run: Effect.Effect<unknown, unknown, unknown>) =>
