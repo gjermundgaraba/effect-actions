@@ -109,12 +109,70 @@ export const lookupTypes = () => {
     Both,
     Auth,
     ({ scheme }) => Effect.succeed({ id: scheme, email: "" }),
+    // @ts-expect-error -- A lookup names one of the descriptor's schemes.
     {
       lookup: {
         bearer: OAuth.accessToken({ resource: "https://a.example/" }),
-        // @ts-expect-error -- A lookup names one of the descriptor's schemes.
         token: OAuth.accessToken({ resource: "https://a.example/" }),
       },
     }
+  );
+};
+
+interface Custom {
+  readonly identifier: string;
+}
+
+interface Lookup {
+  readonly bearer: () => Effect.Effect<BetterAuth.Resolver<Custom>>;
+}
+
+export const optionalLookupTypes = (
+  lookup: Partial<Lookup>,
+  options: BetterAuth.LayerOptions<Lookup>,
+  maybeOptions: { readonly lookup: Lookup } | undefined
+) => {
+  const login = Authentication.make("test.Optional", CurrentUser, {
+    principal,
+  });
+
+  type Found = Custom | BetterAuth.SessionOf<typeof Auth.Service.instance>;
+
+  const identity = (found: Found) =>
+    Effect.succeed(
+      "identifier" in found ? { id: found.identifier, email: "" } : found.user
+    );
+
+  BetterAuth.layer(
+    login,
+    Auth,
+    ({ found }) => {
+      expectTypeOf(found).toEqualTypeOf<Found>();
+
+      return identity(found);
+    },
+    { lookup }
+  );
+
+  BetterAuth.layer(
+    login,
+    Auth,
+    ({ found }) => {
+      expectTypeOf(found).toEqualTypeOf<Found>();
+
+      return identity(found);
+    },
+    options
+  );
+
+  BetterAuth.layer(
+    login,
+    Auth,
+    ({ found }) => {
+      expectTypeOf(found).toEqualTypeOf<Found>();
+
+      return identity(found);
+    },
+    maybeOptions
   );
 };

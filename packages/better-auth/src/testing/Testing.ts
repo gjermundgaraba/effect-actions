@@ -22,8 +22,9 @@ export interface SignedIn {
 
 /**
  * Saves a user with `email` and any other `fields` in the service's instance's database, and opens
- * a session for them with Better Auth's `testUtils()` helpers, which the instance need not run:
- * give a client its `headers`, or its `token` as a Bearer token, in `transformClient`.
+ * a session through the service's `api`, joining the caller's transaction on `BetterAuth.database`.
+ * The instance need not install `testUtils()`. Give a client the returned `headers` or its `token`
+ * as a Bearer token in `transformClient`.
  *
  * **Gotchas**
  *
@@ -32,9 +33,9 @@ export interface SignedIn {
 export const signedIn = <Self, Id extends string, A extends Instance, E, R>(
   service: ServiceClass<Self, Id, A, E, R>,
   fields: { readonly email: string } & Parameters<TestHelpers["createUser"]>[0]
-): Effect.Effect<SignedIn, never, Self> =>
-  service.use(({ context }) =>
-    Effect.promise(async () => {
+): Effect.Effect<SignedIn, BetterAuthError, Self> =>
+  service.use(({ api }) =>
+    api(async (_, context) => {
       const { test } = testUtils().init(context).context;
 
       const user = await test.saveUser(test.createUser(fields));

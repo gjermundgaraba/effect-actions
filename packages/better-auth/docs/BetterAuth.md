@@ -51,7 +51,7 @@ The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over 
 
 Pass the instance returned by `betterAuth(...)` directly so TypeScript keeps its plugin endpoints and session fields. If you wrap it, preserve `$context` with its string `baseURL`. The same `BetterAuth.Instance` works with `OAuth.accessToken`.
 
-`BetterAuth.Service` declares the instance as a service, or an Effect building it. Its `layer` awaits Better Auth's `$context`, so a bad secret or an unreachable database fails at startup; its `routes` serve Better Auth's own endpoints, such as sign-up and sign-in, under its `basePath`. Here the instance runs on `BetterAuth.database`, the application's own `SqlClient`, as "One database" says; any other Better Auth adapter plugs in the same way.
+`Auth.layer` builds the instance and awaits its `$context`. Mount `Auth.routes` for all Better Auth endpoints, including plugin endpoints and OAuth discovery. To serve only selected endpoints, register each with `HttpRouter.add("POST", "/api/auth/sign-out", Auth.handler)` and provide `Auth.layer` around the server. Use the path Better Auth resolves from its base URL.
 
 Write Better Auth's hooks and callbacks, such as `databaseHooks`, email senders and plugin callbacks, as Effects: yield `BetterAuth.callback<R>()` in the Effect building the instance, and wrap each with the `run` it gives. A callback runs with the services the instance was built with, `R`, overlaid with the request's when Better Auth calls it during one; `BetterAuth.HookRefusal` answers the caller 403 with its code, as a `before` hook refusing a sign-up, which then saves no user.
 
@@ -158,7 +158,11 @@ Bind the actions with the served descriptor and provide the provider, as [better
 
 ## One database
 
-`BetterAuth.database` is a Better Auth adapter on the application's `SqlClient`, SQLite or Postgres, so Better Auth's tables live beside the application's, in one database. Every call the package makes runs on the caller's context: inside `sql.withTransaction`, a sign-up and the application's own writes commit or roll back together, and a `callback` Better Auth runs inside its own transaction, such as a `before` hook, writes in that transaction, while an `after` hook waits for the caller's transaction to commit, and never runs when it rolls back, as it waits for Better Auth's own. `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema. To review a schema change before it runs, such as a new plugin's or an upgrade's, read `Auth.pending`, the SQL `migrate` would run as an `Option`, and fail startup while it is `Some`, shipping the change as a migration of the application's own. Built on a `SqlClient` of its own, such as a separate file, Better Auth keeps to that database, and joins no transaction of the application's.
+`BetterAuth.database` shares the application's SQLite or Postgres `SqlClient`. Inside `sql.withTransaction`, call endpoints through `api` and return their result directly. To use the adapter, call `api((_, context) => context.internalAdapter.deleteUserSessions(id))`. The call runs in a savepoint. After hooks wait for the outer commit and are discarded on rollback.
+
+Mount `Auth.routes` and `Auth.handler` outside transactions on that client. Better Auth manages its own HTTP hook queue, so the handler rejects a nested request before any writes. A `before` hook written with `BetterAuth.callback` joins Better Auth's transaction.
+
+`Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema. To review a schema change before it runs, such as a new plugin's or an upgrade's, read `Auth.pending`, the SQL `migrate` would run as an `Option`, and fail startup while it is `Some`, shipping the change as a migration of the application's own. Built on a `SqlClient` of its own, such as a separate file, Better Auth keeps to that database, and joins no transaction of the application's.
 
 ```ts example=better-auth-notes/src/server.ts
 import { createServer } from "node:http";
@@ -188,7 +192,7 @@ HttpRouter.serve(routes).pipe(
 );
 ```
 
-The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-auth-notes/src/platform/notes.ts), runs on the same `SqlClient`, and so does `Stored.layerIdempotency`, which keeps the answers of `createNote`, an action with an `idempotencyKey`. Call Better Auth through `api`, not `instance.api`, wherever a transaction may be open: `BetterAuth.database`'s gotchas say what runs outside it.
+The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-auth-notes/src/platform/notes.ts), runs on the same `SqlClient`, and so does `Stored.layerIdempotency`, which keeps the answers of `createNote`, an action with an `idempotencyKey`. Direct calls on `instance` can stall on the connection held by an open transaction.
 
 ## Which credential wins
 
