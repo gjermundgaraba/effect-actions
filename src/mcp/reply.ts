@@ -8,8 +8,19 @@ import type {
 
 import type * as Action from "../contract/Action.js";
 import type { Reporting } from "../contract/progress.js";
+import { WireError } from "./events.js";
 import { progressOf } from "./progress.js";
 import { request } from "./request.js";
+
+export const replyOf = <A, I>(success: Schema.Codec<A, I>) =>
+  Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      Schema.Union([
+        Schema.Struct({ result: success }),
+        Schema.Struct({ error: WireError }),
+      ])
+    )
+  );
 
 export class StatusError extends Schema.TaggedError<
   StatusError,
@@ -146,7 +157,7 @@ export const framesOf = (
     );
   });
 
-export const bodyOf = (
+const bodyOf = (
   method: string,
   name: string,
   response: HttpClientResponse.HttpClientResponse,

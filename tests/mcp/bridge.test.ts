@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Predicate } from "effect";
+import { HashMap, Predicate } from "effect";
 
 import { withEvents } from "../../src/mcp/bridge.js";
 import { httpProtocol } from "../../src/mcp/protocol.js";
@@ -8,6 +8,7 @@ const serving = {
   entries: [],
   actions: [],
   events: [],
+  eventSchemas: HashMap.empty(),
   authentication: undefined,
 };
 

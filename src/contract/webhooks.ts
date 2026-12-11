@@ -11,7 +11,7 @@ import type {
   Subscribed,
 } from "./subscribe.js";
 
-export type Protected = Event.Any & {
+type Protected = Event.Any & {
   readonly caller: Exclude<Event.Any["caller"], typeof Anyone>;
 };
 
@@ -59,7 +59,7 @@ const offeredByWebhook = (feed: Feed): feed is WebhookFeed =>
 const deliversByWebhook = (feed: Feed): feed is WebhookFeed =>
   feed.webhooks === undefined && offeredByWebhook(feed);
 
-export interface Subscriber extends Pick<Subscribing, "feed" | "principal"> {
+interface Subscriber extends Pick<Subscribing, "feed" | "principal"> {
   readonly webhooks: WebhookHolder;
 }
 
@@ -79,7 +79,7 @@ export const webhookSubscriber = (
       )
     : Option.none();
 
-export const subscriberOf = (
+const subscriberOf = (
   feed: Feed,
   webhooks: Option.Option<WebhookHolder>
 ): Effect.Effect<Subscriber, Event.SubscriptionError, unknown> =>

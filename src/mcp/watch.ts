@@ -48,6 +48,7 @@ import {
   isEventStream,
   McpCallError,
   ProtocolError,
+  replyOf,
   sent,
 } from "./reply.js";
 import type { Endpoint } from "./reply.js";
@@ -55,16 +56,6 @@ import type { Endpoint } from "./reply.js";
 interface Watched<R = unknown> extends Endpoint<R> {
   readonly event: Event.Any;
 }
-
-const replyOf = <A, I>(success: Schema.Codec<A, I>) =>
-  Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Union([
-        Schema.Struct({ result: success }),
-        Schema.Struct({ error: WireError }),
-      ])
-    )
-  );
 
 const pollReplyOf = replyOf(PollEvents.successSchema);
 
@@ -74,7 +65,6 @@ const Frame = Schema.Union([
     method: Schema.String,
     params: Schema.optional(Schema.Json),
   }),
-  Schema.Struct({ result: Schema.Unknown }),
 ]);
 
 const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Frame));
@@ -205,10 +195,6 @@ export const transportOf = <R>(
       onSome: (frame) => {
         if ("error" in frame) {
           return Effect.fail(failed("events/stream", frame.error));
-        }
-
-        if (!("method" in frame)) {
-          return Effect.succeed([]);
         }
 
         const reader = readers.get(frame.method);
