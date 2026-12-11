@@ -28,7 +28,6 @@ class Lease implements Equal.Equal {
 
 export interface Leases {
   readonly hold: (key: string, input: ErasedValue) => Effect.Effect<void>;
-  readonly release: (key: string) => Effect.Effect<void>;
 }
 
 const defaultLease = Duration.minutes(5);
@@ -51,7 +50,5 @@ export const makeLeases = (
         Effect.flatMap(Effect.context(), (context) =>
           Effect.scoped(RcMap.get(map, new Lease(key, input, context)))
         ),
-      release: (key) =>
-        RcMap.invalidate(map, new Lease(key, undefined, Context.empty())),
     })
   );

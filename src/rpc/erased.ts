@@ -872,11 +872,11 @@ export const handlersOf = Effect.fnUntraced(function* (
   const { bound, feeds } = yield* servedOf(entries, authentication);
 
   const webhooks = holdsWebhooks
-    ? yield* servingWebhooks(feeds, authentication, ({ polls }) => !polls)
+    ? yield* servingWebhooks(feeds, ({ polls }) => !polls)
     : Option.none();
 
   const heldAnswers = (feed: Feed) => {
-    const answers = webhookAnswers(feed, authentication, webhooks);
+    const answers = webhookAnswers(feed, webhooks);
 
     if (!feed.polls || Option.isNone(webhooks)) {
       return answers;

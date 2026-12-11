@@ -26,7 +26,6 @@ import type {
   RequestOf,
   Serving,
 } from "./implementation.js";
-import { uniqueKey } from "./memo.js";
 import { assertOnce, heldOnce } from "./names.js";
 import type { Known, OptionalUnless } from "./options.js";
 import { progressSink } from "./progress.js";
@@ -163,36 +162,34 @@ const watcherOf =
     }
 
     return Elements.unwrap(
-      Effect.map(sentInput(event, input), ({ value }) => {
-        const subscriber = uniqueKey();
-
-        return watching(
-          {
-            name: event.name,
-            transient: Function.constFalse,
-            poll: polledOn(
-              "In process",
-              event.name
-            )((cursor) => feed.poll(value, cursor, { subscriber })),
-            stream: (cursor) =>
-              Elements.unwrap(
-                Effect.flatMap(feed.stream(value), (open) =>
+      Effect.map(
+        Effect.flatMap(sentInput(event, input), ({ value }) =>
+          feed.held(value)
+        ),
+        (held) =>
+          watching(
+            {
+              name: event.name,
+              transient: Function.constFalse,
+              poll: polledOn(
+                "In process",
+                event.name
+              )((cursor) => held.poll(cursor, {})),
+              stream: (cursor) =>
+                Elements.unwrap(
                   Effect.map(
-                    queuedPush(open, cursor, Effect.succeed, {
+                    queuedPush(held.stream, cursor, Effect.succeed, {
                       ending: Function.identity,
                       positions: "watermark",
                       capacity: 1,
                     }),
                     (queue) => Elements.fromQueue(queue)
                   )
-                )
-              ).pipe(readOn("In process", event.name)),
-          },
-          options
-        ).pipe(
-          Elements.ensuring(feed.release?.(value, subscriber) ?? Effect.void)
-        );
-      })
+                ).pipe(readOn("In process", event.name)),
+            },
+            options
+          )
+      )
     );
   };
 
