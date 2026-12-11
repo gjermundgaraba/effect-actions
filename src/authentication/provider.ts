@@ -80,8 +80,6 @@ export interface Runtime {
   >;
 }
 
-export type VerifierFailure = Action.Errors[number]["Type"];
-
 /**
  * What `Authentication.make` declares: its name, the identity it authenticates, its schemes,
  * and what its verifier may fail with besides a refusal. The `~` keys are the library's own
@@ -113,7 +111,7 @@ export interface Descriptor<
  */
 export type Any = Descriptor<unknown, unknown, Schemes, string, Action.Errors>;
 
-export type Identity<A extends Pick<Action.Any, "caller">> = [A] extends [never]
+type Identity<A extends Pick<Action.Any, "caller">> = [A] extends [never]
   ? never
   : A["caller"] extends Context.Key<infer I, unknown>
     ? I

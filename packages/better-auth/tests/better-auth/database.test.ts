@@ -178,7 +178,9 @@ describe("Service.migrate", () => {
             schema: {
               session: {
                 fields: {},
-                indexes: [{ fields: ["userId", "expiresAt"] }],
+                indexes: [
+                  { name: "session_expiry", fields: ["userId", "expiresAt"] },
+                ],
               },
             },
           },
@@ -188,28 +190,18 @@ describe("Service.migrate", () => {
     )
   ) {}
 
-  it.effect("names an index a table lacks as pending", () =>
+  it.effect("reports a new plugin index on an existing table as pending", () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+      yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
 
-      yield* Indexed.migrate;
-
-      const [index] = yield* sql<{
-        readonly name: string;
-      }>`SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%"expiresAt"%'`;
-
-      yield* sql`DROP INDEX ${sql(index?.name ?? "")}`;
-
-      expect(Option.getOrThrow(yield* Indexed.pending)).toContain(
-        `create index "${index?.name}"`
+      const pending = yield* Indexed.pending.pipe(
+        Effect.provide(Indexed.layer)
       );
-    }).pipe(
-      Effect.provide(
-        Indexed.layer.pipe(
-          Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
-        )
-      )
-    )
+
+      expect(Option.getOrThrow(pending)).toContain(
+        'create index "session_expiry"'
+      );
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
   );
 
   it.effect(

@@ -13,7 +13,6 @@ import { HttpServerResponse } from "effect/http";
 import type * as Action from "../contract/Action.js";
 import { Anyone } from "../contract/caller.js";
 import type { Called } from "../contract/caller.js";
-import { errorSchemas } from "../contract/declared.js";
 import {
   Forbidden,
   isUnavailable,
@@ -34,15 +33,6 @@ export const responseOf = (schema: Declared, error: Declared["Type"]) =>
       ...(isUnavailable(error) ? { headers: { "retry-after": "1" } } : {}),
     }
   );
-
-export const declaredResponse = (
-  errors: readonly Declared[],
-  error: Declared["Type"]
-): HttpServerResponse.HttpServerResponse | undefined => {
-  const schema = errorSchemas(errors).find((each) => Schema.is(each)(error));
-
-  return schema === undefined ? undefined : responseOf(schema, error);
-};
 
 const rfc6750ErrorDescriptionCharacters =
   /^[\u0020\u0021\u0023-\u005B\u005D-\u007E]+$/u;
