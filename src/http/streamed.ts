@@ -8,7 +8,6 @@ import {
   Stream,
 } from "effect";
 import { HttpServerRequest } from "effect/http";
-import type { HttpClientResponse } from "effect/http";
 import { HttpApiSchema } from "effect/http-api";
 
 import type * as Action from "../contract/Action.js";
@@ -22,14 +21,10 @@ import type { CallOptions, Reporting } from "../contract/progress.js";
 import { concealed } from "../contract/reported.js";
 import type { StreamOf } from "../contract/stream.js";
 
-const Sent = Schema.Struct({
-  event: Schema.Literals(["progress", "element", "final"]),
-  data: Schema.Unknown,
-});
-
-type Sent = typeof Sent.Type;
-
-const isSent = Schema.is(Sent);
+interface Sent {
+  readonly event: "progress" | "element" | "final";
+  readonly data: unknown;
+}
 
 const eventOf = <const N extends Sent["event"], D extends Codec>(
   event: N,
@@ -231,35 +226,23 @@ const answeredWithout = new Error(
   "A route of an action declaring progress or answering a stream answered without its event stream"
 );
 
-type WithResponse = readonly [
-  ErasedValue,
-  HttpClientResponse.HttpClientResponse,
-];
-
-const sentFrom = ([answer, response]: WithResponse): Stream.Stream<
-  Progressed,
-  unknown
-> =>
-  response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() ===
-    "text/event-stream" && Stream.isStream(answer)
-    ? Stream.mapEffect(
+const sentFrom = (answer: ErasedValue): Stream.Stream<Progressed, unknown> =>
+  Stream.isStream(answer)
+    ? Stream.map(
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        answer as Stream.Stream<unknown, unknown>,
-        (event) =>
-          isSent(event)
-            ? Effect.succeed(progressedOf(event))
-            : Effect.die(answeredWithout)
+        answer as Stream.Stream<Sent, unknown>,
+        progressedOf
       )
     : Stream.die(answeredWithout);
 
 export const readWithProgress = (
-  answer: WithResponse,
+  answer: ErasedValue,
   onProgress: CallOptions<unknown>["onProgress"]
 ): Effect.Effect<ErasedValue, unknown> =>
   answerFrom(sentFrom(answer), onProgress);
 
 export const readElements = (
-  answer: WithResponse,
+  answer: ErasedValue,
   onProgress: CallOptions<unknown>["onProgress"]
 ): Stream.Stream<ErasedValue, unknown> =>
   elementsFrom(sentFrom(answer), onProgress);

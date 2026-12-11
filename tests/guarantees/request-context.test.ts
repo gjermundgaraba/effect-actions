@@ -7,6 +7,7 @@ import {
   ErrorReporter,
   Layer,
   Option,
+  Redacted,
   References,
   Schema,
   Stream,
@@ -15,8 +16,10 @@ import {
 import { McpServer } from "effect/ai";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerRequest } from "effect/http";
+import { HttpApiSecurity } from "effect/http-api";
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
 
+import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
@@ -658,7 +661,7 @@ describe("what the routes were built with", () => {
   );
 
   it.effect(
-    "gives a reporter a declared failure and an undecodable input as Info over HTTP, and no failure of a class marked ignored",
+    "gives a reporter a declared failure and an undecodable input as Info over HTTP, never a refusal, a refused credential or a failure of a class marked ignored",
     () => {
       class Hidden extends Schema.TaggedError<
         Hidden,
@@ -681,13 +684,38 @@ describe("what the routes were built with", () => {
         input: { n: Schema.Finite },
       });
 
-      const actions = [Find, Hide, Take] as const;
-
-      const implemented = Action.implement(actions, {
-        find: () => Effect.fail(new Gone()),
-        hide: () => Effect.fail(new Hidden()),
-        take: () => Effect.void,
+      const Guard = Action.make("guard", {
+        description: "Refuse its caller.",
+        readOnly: true,
+        caller: CurrentActor,
       });
+
+      const Refuse = Action.make("refuse", {
+        description: "Refuse anyone.",
+        readOnly: true,
+        caller: Action.Anyone,
+      });
+
+      const Key = Authentication.make("reporting.Key", CurrentActor, {
+        principal: (actor) => actor.id,
+        security: {
+          key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+        },
+      });
+
+      const actions = [Find, Hide, Take, Refuse, Guard] as const;
+
+      const implemented = Action.implement(
+        actions,
+        {
+          find: () => Effect.fail(new Gone()),
+          hide: () => Effect.fail(new Hidden()),
+          take: () => Effect.void,
+          refuse: () => Effect.fail(new Action.Forbidden()),
+          guard: () => Effect.fail(new Action.Forbidden()),
+        },
+        { authorize: Action.allowAll }
+      );
 
       const given: string[] = [];
 
@@ -697,15 +725,22 @@ describe("what the routes were built with", () => {
 
       return Effect.gen(function* () {
         const statuses = yield* Effect.forEach(
-          ["find", "hide", "take"],
-          (name) =>
-            Effect.map(
-              send(post(`/api/${name}`)),
-              (response) => response.status
-            )
+          [
+            post("/api/find"),
+            post("/api/hide"),
+            post("/api/take"),
+            post("/api/refuse"),
+            ...["unknown", "alice"].map((key) => {
+              const request = post("/api/guard");
+              request.headers.set("x-api-key", key);
+
+              return request;
+            }),
+          ],
+          (request) => Effect.map(send(request), (response) => response.status)
         );
 
-        expect(statuses).toStrictEqual([422, 422, 400]);
+        expect(statuses).toStrictEqual([422, 422, 400, 403, 401, 403]);
         expect(given).toStrictEqual([
           expect.stringMatching(/^Info: [^]*Gone/u),
           expect.stringMatching(/^Info: [^]*InvalidInput/u),
@@ -713,7 +748,17 @@ describe("what the routes were built with", () => {
       }).pipe(
         Effect.provide(
           Testing.layer(
-            ActionHttp.layer(ActionHttp.make(actions), implemented).pipe(
+            ActionHttp.layer(
+              ActionHttp.make(actions, { authentication: Key }),
+              implemented
+            ).pipe(
+              Layer.provide(
+                Authentication.layer(Key, ({ credential }) =>
+                  Redacted.value(credential) === "alice"
+                    ? Effect.succeed(actors.alice)
+                    : Effect.fail(new Action.Unauthenticated())
+                )
+              ),
               Layer.provide(ErrorReporter.layer([reporter]))
             )
           )

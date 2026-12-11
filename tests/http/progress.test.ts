@@ -8,8 +8,6 @@ import {
   Fiber,
   Layer,
   Schema,
-  SchemaTransformation,
-  Stream,
 } from "effect";
 import { OpenApi } from "effect/http-api";
 import { TestClock } from "effect/testing";
@@ -157,40 +155,6 @@ describe("HTTP progress", () => {
           { imported: 2 },
         ]);
       }).pipe(Effect.provide(served()))
-  );
-
-  it.effect("does not consume a JSON success decoded to a stream as SSE", () =>
-    Effect.gen(function* () {
-      const progresses = Action.make("progresses", {
-        description:
-          "Reports progress and returns a value decoded to a stream.",
-        readOnly: true,
-        progress: Schema.Finite,
-        success: Schema.Finite.pipe(
-          Schema.decodeTo(
-            Schema.declare(Stream.isStream),
-            SchemaTransformation.transform({
-              decode: (data): Stream.Stream<unknown, unknown, unknown> =>
-                Stream.make({ event: "final", data }),
-              encode: () => 0,
-            })
-          )
-        ),
-        caller: Action.Anyone,
-      });
-
-      const client = ActionHttp.fetchClient(ActionHttp.make([progresses]), {
-        baseUrl: "http://localhost",
-        fetch: async () => Response.json(7),
-      });
-
-      const result = yield* Effect.exit(client.progresses());
-
-      assert(Exit.isFailure(result));
-      expect(String(Cause.squash(result.cause))).toContain(
-        "without its event stream"
-      );
-    })
   );
 
   it.effect(
