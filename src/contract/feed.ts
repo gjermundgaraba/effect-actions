@@ -40,7 +40,7 @@ export interface Feed {
   readonly event: Event.Any;
   readonly keyed: Keyed | undefined;
   readonly polls: boolean;
-  readonly reachedEntityWebhooks?: WebhookHolder | undefined;
+  readonly webhooks?: WebhookHolder | undefined;
   readonly admit: Effect.Effect<void, unknown, unknown>;
   readonly poll: Poll;
   readonly open: (
@@ -69,7 +69,7 @@ interface Hook {
   ) => Effect.Effect<void, never, unknown>;
 }
 
-export interface Run extends Pick<Feed, "polls" | "reachedEntityWebhooks"> {
+export interface Run extends Pick<Feed, "polls" | "webhooks"> {
   readonly poll: Poll;
   readonly stream: (
     input: ErasedValue,
@@ -476,7 +476,7 @@ export const guarded = (
     event,
     keyed,
     polls: run.polls,
-    reachedEntityWebhooks: run.reachedEntityWebhooks,
+    webhooks: run.webhooks,
     admit,
     poll: (input, cursor, options) =>
       polled(

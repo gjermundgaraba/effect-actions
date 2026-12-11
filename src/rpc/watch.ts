@@ -71,14 +71,9 @@ export const isUnknownTag = (tag: string) => {
 export const streamingOf = (
   event: Event.Any,
   stream: StreamMethod,
-  silenceEnds: boolean,
-  streamOnly: boolean
+  silenceEnds: boolean
 ): Transport<unknown, never>["stream"] => {
-  const unserved = Stream.fail(
-    streamOnly
-      ? Event.SubscriptionError.of(event.name, new Event.NotServed())
-      : deliveryUnsupported(event.name, "push")
-  );
+  const unserved = Stream.fail(deliveryUnsupported(event.name, "push"));
 
   const unknownTag = isUnknownTag(event.name);
 

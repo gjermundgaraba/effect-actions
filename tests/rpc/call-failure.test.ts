@@ -6,8 +6,8 @@ import {
   methodsOf,
   polledTransport,
   streamedTransport,
-} from "../../src/rpc/erased.js";
-import type { ErasedCall } from "../../src/rpc/erased.js";
+} from "../../src/rpc/client.js";
+import type { ErasedCall } from "../../src/rpc/wire.js";
 import { Login } from "../support/app/binding.js";
 import { GetUser, Status, WhoAmI } from "../support/app/contracts.js";
 

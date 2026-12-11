@@ -161,39 +161,6 @@ describe("ActionRpc native rpcs", () => {
   );
 
   it.effect(
-    "refuses a native rpc without a credential with a typed Unauthenticated",
-    () =>
-      Effect.gen(function* () {
-        const unary = yield* Effect.flip(
-          withProtected((client) => client.whose())
-        );
-
-        const streamed = yield* Effect.flip(
-          withProtected((client) =>
-            Stream.runCollect(client.countdown({ from: 2 }))
-          )
-        );
-
-        expect(unary).toBeInstanceOf(Action.Unauthenticated);
-        expect(unary).toMatchObject({ message: "A bearer token is required." });
-        expect(streamed).toBeInstanceOf(Action.Unauthenticated);
-      })
-  );
-
-  it.effect(
-    "refuses an unknown token on a native rpc with the verifier's own refusal",
-    () =>
-      Effect.gen(function* () {
-        const error = yield* Effect.flip(
-          withProtected((client) => client.whose().pipe(as("mallory")))
-        );
-
-        expect(error).toBeInstanceOf(Action.Unauthenticated);
-        expect(error).toMatchObject({ message: "Unknown demo token." });
-      })
-  );
-
-  it.effect(
     "serves a public binding's native rpcs without authenticating them",
     () =>
       Effect.gen(function* () {

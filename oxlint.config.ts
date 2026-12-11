@@ -15,7 +15,9 @@ const anyRelativeImport = ["./**", "../**"];
 const sharedPrivateFiles = [
   "authentication/provider.js",
   "authentication/refusal.js",
-  "rpc/erased.js",
+  "rpc/client.js",
+  "rpc/server.js",
+  "rpc/wire.js",
   "stdio/console.js",
 ];
 
@@ -111,10 +113,10 @@ const lint: ReturnType<typeof config> = config({
         "src/authentication/Authentication.ts",
         "src/cli/{ActionCli,commands}.ts",
         "src/contract/{Action,authorizer,call,caller,client,dispatch,feed,idempotency,implementation,lease,memo,push,serving,webhooks}.ts",
-        "src/entity/ActionEntity.ts",
+        "src/entity/{ActionEntity,webhooks}.ts",
         "src/http/{ActionHttp,client,events,streamed,watch}.ts",
         "src/mcp/{ActionMcp,bridge,client,reply,watch}.ts",
-        "src/rpc/{ActionRpc,erased,watch}.ts",
+        "src/rpc/{ActionRpc,client,server,watch,wire}.ts",
         "src/testing/Testing.ts",
         "src/toolkit/ActionToolkit.ts",
         "src/webhook/subscriptions.ts",
@@ -157,7 +159,7 @@ const lint: ReturnType<typeof config> = config({
       files: [
         "src/cli/ActionCli.ts",
         "src/http/streamed.ts",
-        "src/rpc/erased.ts",
+        "src/rpc/server.ts",
       ],
       rules: { "effecttsgo/unsafe-effect-type-assertion": "off" },
     },

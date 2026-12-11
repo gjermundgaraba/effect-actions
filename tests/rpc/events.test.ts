@@ -31,8 +31,8 @@ import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
-import { erasedOf } from "../../src/rpc/erased.js";
 import { isRpcTransient } from "../../src/rpc/watch.js";
+import { erasedOf } from "../../src/rpc/wire.js";
 import * as Testing from "../../src/testing/Testing.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
@@ -273,7 +273,7 @@ describe("RPC events", () => {
   );
 
   it.effect(
-    "serves the event types its `contracts` lists alone, a watch of another failing with NotServed, with no mode or with mode stream",
+    "serves the event types its `contracts` lists alone, a watch of another failing with NotServed, and a forced stream of it with Unsupported push",
     () =>
       Effect.gen(function* () {
         const log = makeMessages();
@@ -314,7 +314,11 @@ describe("RPC events", () => {
         expect(streamed).toMatchObject({
           _tag: "SubscriptionError",
           event: "counter.counted",
-          reason: { _tag: "NotServed" },
+          reason: {
+            _tag: "Unsupported",
+            feature: "deliveryMode",
+            value: "push",
+          },
         });
       }).pipe(Effect.provide(Event.layerMemory))
   );
@@ -329,9 +333,7 @@ describe("ActionRpc.layer's poll rpc", () => {
 
         const notifiedOf = <E, R>(rpcs: Layer.Layer<never, E, R>) =>
           Effect.gen(function* () {
-            const client = yield* RpcClient.make(
-              erasedOf([], [Counted], "ActionRpc.layer")
-            );
+            const client = yield* RpcClient.make(erasedOf([], [Counted]));
 
             const answer = client[ActionRpc.pollTag(Counted.name)]?.({
               input: {},
