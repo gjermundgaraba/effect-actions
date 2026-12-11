@@ -1,7 +1,9 @@
 import { expectTypeOf } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
+import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
 import * as Authentication from "@gjermundgaraba/effect-actions/Authentication";
 import { betterAuth } from "better-auth";
+import type { JWTPayload } from "better-auth";
 import { organization } from "better-auth/plugins";
 import type { Layer } from "effect";
 import { Effect } from "effect";
@@ -24,7 +26,7 @@ export const layerTypes = () => {
       principal,
     }),
     Auth,
-    ({ session, user }) => {
+    ({ found: { session, user } }) => {
       expectTypeOf(session.activeOrganizationId).toEqualTypeOf<
         string | null | undefined
       >();
@@ -43,7 +45,7 @@ export const publishedTypes = () => {
   const published = BetterAuth.layer(
     Bearer,
     Auth,
-    ({ user }) => Effect.succeed({ id: user.id, email: user.email }),
+    ({ found: { user } }) => Effect.succeed({ id: user.id, email: user.email }),
     {
       protectedResource: {
         resource: "https://a.example/mcp",
@@ -55,4 +57,64 @@ export const publishedTypes = () => {
   expectTypeOf<HttpRouter.HttpRouter>().toExtend<
     Layer.Services<typeof published>
   >();
+};
+
+export const lookupTypes = () => {
+  const Both = Authentication.make("test.Both", CurrentUser, {
+    security: {
+      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
+      bearer: HttpApiSecurity.bearer,
+      key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+    },
+    principal,
+  });
+
+  BetterAuth.layer(
+    Both,
+    Auth,
+    (resolved) => {
+      if (resolved.scheme === "bearer") {
+        expectTypeOf(resolved.found).toEqualTypeOf<JWTPayload>();
+
+        return Effect.succeed({ id: resolved.found.sub ?? "", email: "" });
+      }
+
+      if (resolved.scheme === "key") {
+        expectTypeOf(resolved.found).toEqualTypeOf<{ id: string }>();
+
+        return Effect.succeed({ id: resolved.found.id, email: "" });
+      }
+
+      expectTypeOf(resolved.found.session.activeOrganizationId).toEqualTypeOf<
+        string | null | undefined
+      >();
+
+      return Effect.succeed({
+        id: resolved.found.user.id,
+        email: resolved.found.user.email,
+      });
+    },
+    {
+      lookup: {
+        bearer: OAuth.accessToken({ resource: "https://a.example/" }),
+        key: () =>
+          Effect.succeed({
+            resolve: async () => ({ response: { id: "service" } }),
+          }),
+      },
+    }
+  );
+
+  BetterAuth.layer(
+    Both,
+    Auth,
+    ({ scheme }) => Effect.succeed({ id: scheme, email: "" }),
+    {
+      lookup: {
+        bearer: OAuth.accessToken({ resource: "https://a.example/" }),
+        // @ts-expect-error -- A lookup names one of the descriptor's schemes.
+        token: OAuth.accessToken({ resource: "https://a.example/" }),
+      },
+    }
+  );
 };

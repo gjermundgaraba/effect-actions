@@ -1,10 +1,10 @@
 # BetterAuth
 
-How a Better Auth instance signs in the callers of protected actions. The package takes the instance, never its options, so any setup plugs in unchanged, its plugins included; the application writes one rule, how a session becomes its identity. Each declaration's JSDoc carries its rules and gotchas; this page shows the one way to wire it.
+How a Better Auth instance signs in the callers of protected actions. The package takes the instance, never its options, so any setup plugs in unchanged, its plugins included; the application writes one rule, how what a credential resolves to becomes its identity. Each declaration's JSDoc carries its rules and gotchas; this page shows the one way to wire it.
 
 ## Declare the credentials
 
-A descriptor's `security` names the credentials the instance accepts as a record of Effect's native schemes: the session cookie, a Bearer token for Better Auth's `bearer()` plugin and an API key in the header its API key plugin reads. Declare only what the instance accepts, as each scheme is a scheme in OpenAPI and a challenge on a 401; `BetterAuth.layer` reads the schemes by kind, so their names are yours. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
+A descriptor's `security` names the credentials the instance accepts as a record of Effect's native schemes: the session cookie, a Bearer token and an API key in the header its API key plugin reads. A scheme resolves through `getSession`, as Better Auth's plugins decide, unless the provider gives it a lookup of its own, such as an OAuth access token's. Declare only what the instance accepts, as each scheme is a scheme in OpenAPI and a challenge on a 401; `BetterAuth.layer` reads the schemes by kind, so their names are yours. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
 
 ```ts example=better-auth-notes/src/identity/Identity.ts
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -37,15 +37,6 @@ export const Login = Authentication.make(
   }
 );
 
-export const McpLogin = Authentication.make(
-  "better-auth-notes.McpLogin",
-  CurrentUser,
-  {
-    security: { bearer: HttpApiSecurity.bearer },
-    principal: (user) => user.id,
-  }
-);
-
 export const WhoAmI = Action.make("whoAmI", {
   description: "Show who the session belongs to.",
   success: { id: Schema.String, email: Schema.String },
@@ -68,21 +59,20 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { betterAuth } from "better-auth";
 import type { BetterAuthOptions } from "better-auth";
-import { bearer, jwt } from "better-auth/plugins";
+import { jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
 import { NoteStore } from "../notes/store.js";
 
 export const demoUrl = "http://localhost:3000";
 
-export const mcpResource = `${demoUrl}/mcp`;
+export const serverResource = `${demoUrl}/`;
 
 export const demoOptions = {
   baseURL: demoUrl,
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
   emailAndPassword: { enabled: true },
   plugins: [
-    bearer(),
     apiKey({
       customAPIKeyGetter: BetterAuth.apiKeyGetter,
       enableSessionForAPIKeys: true,
@@ -93,8 +83,8 @@ export const demoOptions = {
       loginPage: "/sign-in",
       consentPage: "/consent",
       scopes: ["notes"],
-      resources: [mcpResource],
-      clientRegistrationDefaultResources: [mcpResource],
+      resources: [serverResource],
+      clientRegistrationDefaultResources: [serverResource],
       customAccessTokenClaims: ({ user }) => ({ email: user?.email }),
     }),
   ],
@@ -125,21 +115,44 @@ export class Auth extends BetterAuth.Service<Auth>()(
 ) {}
 ```
 
-`BetterAuth.layer` is the descriptor's provider: it hands each request to `getSession`, forwards the cookies Better Auth renews to the response, and gives the session to your identity rule, typed from the instance with every plugin's fields.
+`BetterAuth.layer` is the descriptor's provider: it hands each request to the lookup of the scheme it chose, `getSession` unless `lookup` names one, forwards the cookies Better Auth renews to the response, and gives your one identity rule `{ scheme, found }`: the scheme's name and what its lookup found, the session typed from the instance with every plugin's fields, or an access token's claims. Matching on `scheme` maps both to the same user. Here the Bearer scheme takes OAuth access tokens, which the instance issues with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does: `OAuth.accessToken({ resource })`, the `bearer` entry, verifies a token was issued for the server, and the provider publishes that `resource` with the instance's issuer for a client's discovery, whose metadata `Auth.routes` serves.
 
 ```ts example=better-auth-notes/src/platform/login.ts
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import { Effect } from "effect";
+import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
+import * as Action from "@gjermundgaraba/effect-actions/Action";
+import { Effect, Schema } from "effect";
 
 import { Login } from "../identity/Identity.js";
-import { Auth } from "./better-auth.js";
+import { Auth, serverResource } from "./better-auth.js";
 
-export const authenticate = BetterAuth.layer(Login, Auth, ({ user }) =>
-  Effect.succeed({ id: user.id, email: user.email })
+const Claims = Schema.Struct({ sub: Schema.String, email: Schema.String });
+
+export const authenticate = BetterAuth.layer(
+  Login,
+  Auth,
+  (resolved) =>
+    resolved.scheme === "bearer"
+      ? Schema.decodeUnknownEffect(Claims)(resolved.found).pipe(
+          Effect.map(({ sub, email }) => ({ id: sub, email })),
+          Effect.mapError(() => new Action.Unauthenticated())
+        )
+      : Effect.succeed({
+          id: resolved.found.user.id,
+          email: resolved.found.user.email,
+        }),
+  {
+    lookup: {
+      bearer: OAuth.accessToken({
+        resource: serverResource,
+        scopesSupported: ["notes"],
+      }),
+    },
+  }
 );
 ```
 
-Bind the actions with the served descriptor and provide the provider, as [better-auth-notes/src/routes.ts](../examples/better-auth-notes/src/routes.ts) does for `ActionHttp`, `ActionMcp` and the instance's routes.
+Bind the actions with the served descriptor and provide the provider, as [better-auth-notes/src/routes.ts](../examples/better-auth-notes/src/routes.ts) does for `ActionHttp`, `ActionMcp` and the instance's routes: one descriptor and one provider serve the browser's cookie and an OAuth client's access token on every surface, `protect` included. One provider publishes one `resource`, so the example names the server's origin, with the trailing slash a client sends; `Authentication.ProtectedResource`'s `resource` says which clients that leaves out.
 
 ## One database
 
@@ -177,7 +190,7 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 
 ## Which credential wins
 
-effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request with only the header carrying the credential the descriptor chose, a cookie scheme's being the whole `cookie` header, so Better Auth's other cookies such as `dont_remember` still reach it: a descriptor of Bearer alone never signs a browser's cookie or an API key in, and a token whose signature fails is refused, never falling back to the cookie sent with it. To resolve something else, give `BetterAuth.layer` a `lookup`, which replaces `getSession`.
+effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request with only the header carrying the credential the descriptor chose, a cookie scheme's being the whole `cookie` header, so Better Auth's other cookies such as `dont_remember` still reach it: a descriptor of Bearer alone never signs a browser's cookie or an API key in, and a token whose signature fails is refused, never falling back to the cookie sent with it. A `lookup` entry replaces `getSession` for the scheme it names, the others keeping it.
 
 Better Auth's own routes, those `Auth.routes` serves, see every header the client sends; an API key is a session to the actions' lookup alone, as `BetterAuth.apiKeyGetter` says.
 
@@ -187,43 +200,13 @@ A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRp
 
 A browser signs in with Better Auth's own client, `createAuthClient` from `better-auth/client`, whose `signIn.email` and `signUp.email` resolve `{ data, error }` and set the session cookie; nothing of this package runs there. Wrap a call in `Effect.tryPromise` and turn its `error`, `{ code, message, status }`, into a tagged error of the application's that keeps its `code`, rather than reading Better Auth's responses by hand.
 
-## Sign in from an MCP client
+## Sign in with OAuth
 
-An MCP client signs its user in through OAuth: the instance issues access tokens with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does, and the MCP endpoint takes a Bearer token alone, `McpLogin`. Its provider's `lookup` is `OAuth.accessToken`, given the protected resource to publish less its authorization server: it verifies the token was issued for that `resource`, so `identity` takes the token's claims, and the layer publishes the resource with the instance's issuer for the client's discovery; `Auth.routes` serves the issuer's metadata where a client looks for it.
-
-```ts example=better-auth-notes/src/platform/mcp-login.ts
-import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as OAuth from "@gjermundgaraba/effect-actions-better-auth/OAuth";
-import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Effect, Schema } from "effect";
-
-import { McpLogin } from "../identity/Identity.js";
-import { Auth, mcpResource } from "./better-auth.js";
-
-const Claims = Schema.Struct({ sub: Schema.String, email: Schema.String });
-
-export const authenticateMcp = BetterAuth.layer(
-  McpLogin,
-  Auth,
-  (claims) =>
-    Schema.decodeUnknownEffect(Claims)(claims).pipe(
-      Effect.map(({ sub, email }) => ({ id: sub, email })),
-      Effect.mapError(() => new Action.Unauthenticated())
-    ),
-  {
-    lookup: OAuth.accessToken({
-      resource: mcpResource,
-      scopesSupported: ["notes"],
-    }),
-  }
-);
-```
-
-The instance's `loginPage` and `consentPage` are pages the application serves; Better Auth sends the user there while a client signs in.
+An OAuth client, such as an MCP client or a phone app, signs its user in through the instance's authorization server and sends the access token as Bearer, which the provider above verifies. The instance's `loginPage` and `consentPage` are pages the application serves; Better Auth sends the user there while a client signs in.
 
 ## Test as a signed-in user
 
-`Testing.signedIn` saves a user and opens a session on any instance, with Better Auth's `testUtils()` helpers and no plugin in its options: give a client its `headers`, the cookie, or its `token` as a Bearer token. Better Auth reads the wall clock, not `TestClock`.
+`Testing.signedIn` saves a user and opens a session on any instance, with Better Auth's `testUtils()` helpers and no plugin in its options: give a client its `headers`, the cookie, or its `token` as a Bearer token where the Bearer scheme keeps `getSession`. Better Auth reads the wall clock, not `TestClock`.
 
 ```ts example=better-auth-notes/test/routes.test.ts
 import { SqliteClient } from "@effect/sql-sqlite-node";
@@ -259,19 +242,13 @@ describe("the notes, signed in with Better Auth", () => {
     }).pipe(Effect.provide(served))
   );
 
-  it.effect("serves one user's notes to their cookie and to their token", () =>
+  it.effect("serves one user's notes to their session cookie", () =>
     Effect.gen(function* () {
       const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
       const byCookie = yield* ActionHttp.client(Http, {
         transformClient: HttpClient.mapRequest(
           HttpClientRequest.setHeaders(ada.headers)
-        ),
-      });
-
-      const byToken = yield* ActionHttp.client(Http, {
-        transformClient: HttpClient.mapRequest(
-          HttpClientRequest.bearerToken(ada.token)
         ),
       });
 
@@ -285,9 +262,9 @@ describe("the notes, signed in with Better Auth", () => {
       ).toStrictEqual(plan);
 
       expect(
-        (yield* byToken.listNotes()).map(({ title }) => title)
+        (yield* byCookie.listNotes()).map(({ title }) => title)
       ).toStrictEqual(["Welcome", "Plan"]);
-      expect(yield* byToken.whoAmI()).toStrictEqual({
+      expect(yield* byCookie.whoAmI()).toStrictEqual({
         id: ada.user.id,
         email: "ada@example.com",
       });
@@ -296,4 +273,4 @@ describe("the notes, signed in with Better Auth", () => {
 });
 ```
 
-`Testing.accessToken(Auth, ada, { resource })` gives a signed-in user an access token for an MCP client, as [better-auth-notes/test/mcp.test.ts](../examples/better-auth-notes/test/mcp.test.ts) does.
+`Testing.accessToken(Auth, ada, { resource })` gives a signed-in user an access token for an OAuth client, as [better-auth-notes/test/mcp.test.ts](../examples/better-auth-notes/test/mcp.test.ts) does.

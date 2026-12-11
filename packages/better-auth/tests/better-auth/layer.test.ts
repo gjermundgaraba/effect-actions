@@ -187,7 +187,7 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
       }),
     ]).pipe(
       Layer.provide(
-        BetterAuth.layer(Tokens, Auth, ({ user }) =>
+        BetterAuth.layer(Tokens, Auth, ({ found: { user } }) =>
           Effect.succeed({ id: user.id, email: user.email })
         )
       )
@@ -235,7 +235,7 @@ describe("BetterAuth.layer over a descriptor reading an API key from the query",
     });
 
     expect(() =>
-      BetterAuth.layer(Queried, pluggedApp.Auth, ({ user }) =>
+      BetterAuth.layer(Queried, pluggedApp.Auth, ({ found: { user } }) =>
         Effect.succeed({ id: user.id, email: user.email })
       )
     ).toThrow('declare the API key scheme "key" in a header');

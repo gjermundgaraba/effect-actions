@@ -9,7 +9,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { WhoAmI } from "../src/identity/Identity.js";
 import { Notes } from "../src/notes/Notes.js";
-import { Auth, mcpResource } from "../src/platform/better-auth.js";
+import { Auth, serverResource } from "../src/platform/better-auth.js";
 import { layerNoteStore } from "../src/platform/notes.js";
 import { routes } from "../src/routes.js";
 
@@ -31,7 +31,7 @@ describe("the notes over MCP, signed in through OAuth", () => {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
         const token = yield* Testing.accessToken(Auth, ada, {
-          resource: mcpResource,
+          resource: serverResource,
         });
 
         const mcp = yield* ActionMcp.client([...Notes, WhoAmI], {
@@ -55,9 +55,9 @@ describe("the notes over MCP, signed in through OAuth", () => {
     () =>
       Effect.gen(function* () {
         expect(
-          yield* json("/.well-known/oauth-protected-resource/mcp")
+          yield* json("/.well-known/oauth-protected-resource")
         ).toMatchObject({
-          resource: mcpResource,
+          resource: "http://localhost:3000/",
           authorization_servers: ["http://localhost:3000/api/auth"],
         });
         expect(
