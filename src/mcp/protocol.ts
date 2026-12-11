@@ -84,7 +84,6 @@ const encodesOnlyToString = (success: Codec): boolean =>
   toolJsonSchema(Schema.toCodecJson(success), false)?.["type"] === "string";
 
 export interface Layout {
-  readonly _tag: "Text" | "Structured" | "Media" | "Either";
   readonly fields: readonly Field[];
   readonly structured: Codec | undefined;
   readonly text: Codec | undefined;
@@ -95,7 +94,6 @@ export const layoutOf = (success: Codec): Layout => {
 
   if (lift?._tag === "Media") {
     return {
-      _tag: "Media",
       fields: lift.fields,
       structured: lift.rest,
       text: undefined,
@@ -104,7 +102,6 @@ export const layoutOf = (success: Codec): Layout => {
 
   if (lift?._tag === "Either" && encodesOnlyToString(lift.otherwise)) {
     return {
-      _tag: "Either",
       fields: lift.fields,
       structured: undefined,
       text: lift.otherwise,
@@ -112,8 +109,8 @@ export const layoutOf = (success: Codec): Layout => {
   }
 
   return encodesOnlyToString(success)
-    ? { _tag: "Text", fields: [], structured: undefined, text: success }
-    : { _tag: "Structured", fields: [], structured: success, text: undefined };
+    ? { fields: [], structured: undefined, text: success }
+    : { fields: [], structured: success, text: undefined };
 };
 
 const partsAndEncodedSideOf = (
@@ -156,7 +153,7 @@ export const isMisplaced = (
   action: Action.Any,
   { structured, text }: Layout
 ): boolean =>
-  [action.input, ...action.error, structured ?? text].some(
+  [action.input, ...action.error, structured, text].some(
     (schema) => schema !== undefined && holdsMediaAnywhere(schema.ast)
   );
 

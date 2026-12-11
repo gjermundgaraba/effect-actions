@@ -195,9 +195,8 @@ const callTool = (endpoint: Endpoint, action: Action.Any) => {
       }
 
       const answersText =
-        layout._tag === "Text" ||
-        (layout._tag === "Either" &&
-          result.content.every((block) => block.type === "text"));
+        layout.text !== undefined &&
+        result.content.every((block) => block.type === "text");
 
       if (answersText) {
         return firstText === undefined || result.structuredContent !== undefined
