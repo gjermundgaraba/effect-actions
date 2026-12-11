@@ -228,178 +228,141 @@ const checkFeeds = (
   return Effect.void;
 };
 
-interface Registry {
-  readonly held: Map<string, Held>;
-  readonly served: Map<string, ServedFeed>;
-  readonly verified: Map<string, number>;
-  readonly kept: (subscription: Held) => Effect.Effect<void>;
-  readonly dropped: (id: string) => Effect.Effect<void>;
-  readonly ended: (subscription: Held) => Effect.Effect<void>;
-  readonly finished: (subscription: Held) => Effect.Effect<void>;
-  readonly live: (id: string, now: number) => Held | undefined;
-  readonly locked: (
-    id: string
-  ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  readonly remembered: (subscription: Held, now: number) => Effect.Effect<void>;
-  readonly swapHeldWorker: (
+type Registry = Effect.Success<ReturnType<typeof makeRegistry>>;
+
+const makeRegistry = Effect.fnUntraced(function* (
+  storage: Storage | undefined
+) {
+  const workers = yield* FiberMap.make<string>();
+  const held = new Map<string, Held>();
+  const served = new Map<string, ServedFeed>();
+  const verified = new Map<string, number>();
+
+  const locks = yield* RcMap.make({
+    lookup: (_id: string) => Semaphore.make(1),
+  });
+
+  const holds = (subscription: Held) =>
+    held.get(subscription.id) === subscription;
+
+  const kept = (subscription: Held) =>
+    Effect.sync(() => {
+      if (
+        storage !== undefined &&
+        subscription.kept !== undefined &&
+        holds(subscription)
+      ) {
+        storage.mark(subscription.id, {
+          ...subscription.kept,
+          url: subscription.url,
+          event: subscription.feed.event.name,
+          secret: subscription.secret,
+          expiresAt: subscription.expiresAt,
+          watermark: subscription.watermark,
+          health: subscription.health,
+        });
+      }
+    });
+
+  const dropped = (id: string) =>
+    Effect.sync(() => storage?.mark(id, undefined));
+
+  const ended = (subscription: Held) =>
+    Effect.sync(() => {
+      if (holds(subscription)) {
+        held.delete(subscription.id);
+      }
+    });
+
+  const finished = (subscription: Held) =>
+    Effect.suspend(() =>
+      holds(subscription)
+        ? Effect.andThen(ended(subscription), dropped(subscription.id))
+        : Effect.void
+    );
+
+  const live = (id: string, now: number) => {
+    const subscription = held.get(id);
+
+    return subscription !== undefined && now < subscription.expiresAt
+      ? subscription
+      : undefined;
+  };
+
+  const locked =
+    (id: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.scoped(
+        Effect.flatMap(RcMap.get(locks, id), (lock) =>
+          lock.withPermits(1)(effect)
+        )
+      );
+
+  const remembered = (subscription: Held, now: number) =>
+    Effect.sync(() => {
+      for (const [each, expiry] of verified) {
+        if (expiry <= now) {
+          verified.delete(each);
+        }
+      }
+
+      const key = verifiedKey(subscription);
+
+      verified.set(
+        key,
+        Math.max(subscription.expiresAt, verified.get(key) ?? 0)
+      );
+    });
+
+  const swapHeldWorker = (
     id: string,
     next: Held | undefined,
     worker: Effect.Effect<void, unknown>
-  ) => Effect.Effect<void>;
-}
+  ) =>
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        const previous = yield* FiberMap.get(workers, id);
 
-const dropFrom = (storage: Storage | undefined) => (id: string) =>
-  Effect.sync(() => storage?.mark(id, undefined));
-
-const makeRegistry = (
-  storage: Storage | undefined
-): Effect.Effect<Registry, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const workers = yield* FiberMap.make<string>();
-    const held = new Map<string, Held>();
-    const served = new Map<string, ServedFeed>();
-    const verified = new Map<string, number>();
-
-    const locks = yield* RcMap.make({
-      lookup: (_id: string) => Semaphore.make(1),
-    });
-
-    const holds = (subscription: Held) =>
-      held.get(subscription.id) === subscription;
-
-    const kept = (subscription: Held) =>
-      Effect.sync(() => {
-        if (
-          storage !== undefined &&
-          subscription.kept !== undefined &&
-          holds(subscription)
-        ) {
-          storage.mark(subscription.id, {
-            ...subscription.kept,
-            url: subscription.url,
-            event: subscription.feed.event.name,
-            secret: subscription.secret,
-            expiresAt: subscription.expiresAt,
-            watermark: subscription.watermark,
-            health: subscription.health,
-          });
+        if (next === undefined) {
+          held.delete(id);
+        } else {
+          held.set(id, next);
         }
-      });
 
-    const dropped = dropFrom(storage);
-
-    const ended = (subscription: Held) =>
-      Effect.sync(() => {
-        if (holds(subscription)) {
-          held.delete(subscription.id);
-        }
-      });
-
-    const finished = (subscription: Held) =>
-      Effect.suspend(() =>
-        holds(subscription)
-          ? Effect.andThen(ended(subscription), dropped(subscription.id))
-          : Effect.void
-      );
-
-    const live = (id: string, now: number) => {
-      const subscription = held.get(id);
-
-      return subscription !== undefined && now < subscription.expiresAt
-        ? subscription
-        : undefined;
-    };
-
-    const locked =
-      (id: string) =>
-      <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        Effect.scoped(
-          Effect.flatMap(RcMap.get(locks, id), (lock) =>
-            lock.withPermits(1)(effect)
-          )
+        yield* FiberMap.run(
+          workers,
+          id,
+          Option.match(previous, {
+            onNone: () => worker,
+            onSome: (fiber) => Effect.andThen(Fiber.await(fiber), worker),
+          })
         );
+      })
+    );
 
-    const remembered = (subscription: Held, now: number) =>
-      Effect.sync(() => {
-        for (const [each, expiry] of verified) {
-          if (expiry <= now) {
-            verified.delete(each);
-          }
-        }
+  return {
+    held,
+    served,
+    verified,
+    kept,
+    dropped,
+    ended,
+    finished,
+    live,
+    locked,
+    remembered,
+    swapHeldWorker,
+  };
+});
 
-        const key = verifiedKey(subscription);
-
-        verified.set(
-          key,
-          Math.max(subscription.expiresAt, verified.get(key) ?? 0)
-        );
-      });
-
-    const swapHeldWorker = (
-      id: string,
-      next: Held | undefined,
-      worker: Effect.Effect<void, unknown>
-    ) =>
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          const previous = yield* FiberMap.get(workers, id);
-
-          if (next === undefined) {
-            held.delete(id);
-          } else {
-            held.set(id, next);
-          }
-
-          yield* FiberMap.run(
-            workers,
-            id,
-            Option.match(previous, {
-              onNone: () => worker,
-              onSome: (fiber) => Effect.andThen(Fiber.await(fiber), worker),
-            })
-          );
-        })
-      );
-
-    return {
-      held,
-      served,
-      verified,
-      kept,
-      dropped,
-      ended,
-      finished,
-      live,
-      locked,
-      remembered,
-      swapHeldWorker,
-    };
-  });
-
-interface Delivery {
-  readonly transition: (health: Health, event: HealthEvent) => Health;
-  readonly verify: (
-    subscription: Held,
-    now: number
-  ) => Effect.Effect<void, Event.SubscriptionError>;
-  readonly terminated: (
-    subscription: Held,
-    cause: Cause.Cause<unknown>
-  ) => Effect.Effect<void>;
-  readonly workerOf: (
-    subscription: Held,
-    input: Event.Any["input"]["Type"],
-    cursor: string | null,
-    confirmation?: Deferred.Deferred<Confirmed, unknown>
-  ) => Effect.Effect<void>;
-}
+type Delivery = ReturnType<typeof makeDelivery>;
 
 const makeDelivery = (
   policy: Policy,
   built: Context.Context<HttpClient.HttpClient>,
   rawClient: HttpClient.HttpClient,
   registry: Registry
-): Delivery => {
+) => {
   const client = HttpClient.mapRequestEffect(rawClient, (request) => {
     const url = new URL(request.url);
 
