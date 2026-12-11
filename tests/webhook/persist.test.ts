@@ -1,8 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
-  Clock,
-  Duration,
   Effect,
   ErrorReporter,
   Exit,
@@ -20,6 +18,8 @@ import { TestClock } from "effect/testing";
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
+import { slept } from "../../src/contract/wake.js";
+import { webhookHost } from "../../src/entity/webhooks.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
@@ -44,11 +44,6 @@ import {
 
 const records = "effect-actions/webhook/";
 
-const slept = (at: number) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.sleep(Duration.millis(at - now))
-  );
-
 const keptIds = (
   store: KeyValueStore.KeyValueStore,
   prefix: string = records
@@ -59,11 +54,16 @@ const failing: typeof acknowledging = (body) =>
     ? new Response(null, { status: 500 })
     : acknowledging(body);
 
-const lobby = EntityAddress.make({
-  shardId: ShardId.make("default", 1),
-  entityType: EntityType.make("Room"),
-  entityId: EntityId.make("lobby"),
-});
+const inLobby = webhookHost(
+  EntityAddress.make({
+    shardId: ShardId.make("default", 1),
+    entityType: EntityType.make("Room"),
+    entityId: EntityId.make("lobby"),
+  }),
+  slept
+);
+
+const inLobbyStore = "effect-actions/entity-webhook/Room/lobby/";
 
 describe("webhook subscriptions kept by persist", () => {
   it.effect(
@@ -72,7 +72,7 @@ describe("webhook subscriptions kept by persist", () => {
       Effect.gen(function* () {
         const store = yield* KeyValueStore.KeyValueStore;
         const root = makeWorld({ kept: store });
-        const entity = makeWorld({ kept: store, entity: lobby });
+        const entity = makeWorld({ kept: store, host: inLobby });
 
         const rootGrant = yield* subscribed(secretOf(1)).pipe(
           Effect.provide(root.server)
@@ -83,7 +83,7 @@ describe("webhook subscriptions kept by persist", () => {
         );
 
         const rootAgain = makeWorld({ kept: store });
-        const entityAgain = makeWorld({ kept: store, entity: lobby });
+        const entityAgain = makeWorld({ kept: store, host: inLobby });
 
         rootAgain.world.changes.push({ id: "c1", by: "bob" });
         entityAgain.world.changes.push({ id: "c1", by: "bob" });
@@ -109,10 +109,7 @@ describe("webhook subscriptions kept by persist", () => {
 
         expect({
           root: yield* keptIds(store),
-          entity: yield* keptIds(
-            store,
-            "effect-actions/entity-webhook/Room/lobby/"
-          ),
+          entity: yield* keptIds(store, inLobbyStore),
           rootSigned: yield* signed(secretOf(1), rootAgain.world.received[0]),
           entitySigned: yield* signed(
             secretOf(2),
@@ -295,19 +292,19 @@ describe("webhook subscriptions kept by persist", () => {
 
         const { world, server } = makeWorld({
           kept: store,
-          wake: { wakeAt: () => Effect.void, until: (at) => slept(at) },
+          host: inLobby,
         });
 
         const [kept, keptPastExpiry] = yield* Effect.gen(function* () {
           yield* subscribed(secretOf(1), 60_000);
           yield* passed(1);
 
-          const whileGranted = yield* keptIds(store);
+          const whileGranted = yield* keptIds(store, inLobbyStore);
 
           yield* TestClock.adjust("2 minutes");
           yield* passed(1);
 
-          const pastExpiry = yield* keptIds(store);
+          const pastExpiry = yield* keptIds(store, inLobbyStore);
 
           world.changes.push({ id: "c1", by: "bob" });
 
@@ -319,7 +316,7 @@ describe("webhook subscriptions kept by persist", () => {
         expect(kept).toHaveLength(1);
         expect(keptPastExpiry).toStrictEqual(kept);
         expect(events(world.received)).toStrictEqual([]);
-        expect(yield* keptIds(store)).toStrictEqual([]);
+        expect(yield* keptIds(store, inLobbyStore)).toStrictEqual([]);
       }).pipe(Effect.provide(KeyValueStore.layerMemory))
   );
 

@@ -10,6 +10,7 @@ import type {
   AnyWebhookSubscription,
   Subscribed,
 } from "./subscribe.js";
+import { slept } from "./wake.js";
 
 export type Protected = Event.Any & {
   readonly caller: Exclude<Event.Any["caller"], typeof Anyone>;
@@ -44,6 +45,18 @@ export class Webhooks extends Context.Service<
     ) => Effect.Effect<void, unknown, unknown>;
   }
 >()("effect-actions/Webhooks") {}
+
+export const WebhookHost = Context.Reference<{
+  readonly storePath: readonly string[];
+  readonly waitUntil: (at: number) => Effect.Effect<void>;
+  readonly expiry: (at: number) => Effect.Effect<void>;
+}>("effect-actions/WebhookHost", {
+  defaultValue: () => ({
+    storePath: ["webhook"],
+    waitUntil: slept,
+    expiry: slept,
+  }),
+});
 
 export type WebhookHolder = Pick<
   Webhooks["Service"],

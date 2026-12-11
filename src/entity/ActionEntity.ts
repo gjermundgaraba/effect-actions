@@ -52,7 +52,7 @@ import type { Answer } from "../contract/stream.js";
 import { Wake } from "../contract/wake.js";
 import { polling } from "../contract/watch.js";
 import type { WatchArgs } from "../contract/watch.js";
-import { offersWebhook } from "../contract/webhooks.js";
+import { offersWebhook, WebhookHost } from "../contract/webhooks.js";
 import type { WebhookHolder } from "../contract/webhooks.js";
 import * as ActionRpc from "../rpc/ActionRpc.js";
 import {
@@ -73,7 +73,7 @@ import {
 } from "../rpc/wire.js";
 import { forwarded } from "./forwarded.js";
 import { makeWake, wakeTag, WakeRpc } from "./wakes.js";
-import { heldWebhooks } from "./webhooks.js";
+import { heldWebhooks, webhookHost } from "./webhooks.js";
 
 export { forwardedHeaders } from "./forwarded.js";
 
@@ -622,7 +622,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
       }
     });
 
-    const { wake, woke } = yield* makeWake((payload) =>
+    const { wake, until, woke } = yield* makeWake((payload) =>
       Effect.andThen(
         outsideTransactions,
         Effect.flatMap(entity.client, (clientFor) => {
@@ -649,7 +649,10 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
     const built = yield* Layer.buildWithMemoMap(
       Layer.provideMerge(
         Layer.provideMerge(builderOf(entries), services),
-        Layer.succeed(Wake, wake)
+        Layer.merge(
+          Layer.succeed(Wake, wake),
+          Layer.succeed(WebhookHost, webhookHost(address, until))
+        )
       ),
       Layer.makeMemoMapUnsafe(),
       yield* Effect.scope

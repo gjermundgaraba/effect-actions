@@ -17,6 +17,8 @@ import { makeWriteBehindStorage, Stored } from "../../src/webhook/stored.js";
 import { recorder } from "../support/reporter.js";
 import { secretOf, settled } from "../support/webhook.js";
 
+const root = "effect-actions/webhook/";
+
 const record: Stored = {
   url: new URL("https://hooks.example.com/alice"),
   event: "user.changed",
@@ -35,7 +37,7 @@ it.effect(
       const store = yield* KeyValueStore.KeyValueStore;
       const scope = yield* Scope.make();
 
-      const storage = yield* makeWriteBehindStorage(store).pipe(
+      const storage = yield* makeWriteBehindStorage(store, root).pipe(
         Scope.provide(scope)
       );
 
@@ -43,7 +45,7 @@ it.effect(
 
       yield* Scope.close(scope, Exit.void);
 
-      const reopened = yield* makeWriteBehindStorage(store);
+      const reopened = yield* makeWriteBehindStorage(store, root);
 
       expect(reopened.ids).toStrictEqual(["sub_alice"]);
       expect(yield* reopened.get("sub_alice")).toStrictEqual(
@@ -52,7 +54,7 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
 );
 
-const key = "effect-actions/webhook/sub_alice";
+const key = `${root}sub_alice`;
 
 interface Outage {
   down: boolean;
@@ -104,7 +106,7 @@ it.effect(
       const { state, store } = failingWhileDown(memory);
       const scope = yield* Scope.make();
 
-      const storage = yield* makeWriteBehindStorage(store).pipe(
+      const storage = yield* makeWriteBehindStorage(store, root).pipe(
         Scope.provide(scope)
       );
 
@@ -130,7 +132,7 @@ it.effect(
 
       yield* Scope.close(scope, Exit.void);
 
-      const reopened = yield* makeWriteBehindStorage(memory);
+      const reopened = yield* makeWriteBehindStorage(memory, root);
 
       expect([once, again]).toStrictEqual([2, 4]);
       expect(reopened.ids).toStrictEqual([]);
@@ -146,7 +148,7 @@ it.effect("lists the records under its prefix alone", () =>
     yield* store.set("notes/sub_carol", "{}");
     yield* KeyValueStore.toSchemaStore(store, Stored).set(key, record);
 
-    const storage = yield* makeWriteBehindStorage(store).pipe(
+    const storage = yield* makeWriteBehindStorage(store, root).pipe(
       Scope.provide(scope)
     );
 
@@ -156,7 +158,7 @@ it.effect("lists the records under its prefix alone", () =>
 
     yield* Scope.close(scope, Exit.void);
 
-    const reopened = yield* makeWriteBehindStorage(store);
+    const reopened = yield* makeWriteBehindStorage(store, root);
 
     expect(listedAtBuild).toStrictEqual(["sub_alice"]);
     expect(yield* storage.get("sub_alice")).toStrictEqual(Option.some(record));
@@ -170,7 +172,7 @@ it.effect("keeps a mark made as an earlier one of its id is written", () =>
     const { state, store } = failingWhileDown(memory);
     const scope = yield* Scope.make();
 
-    const storage = yield* makeWriteBehindStorage(store).pipe(
+    const storage = yield* makeWriteBehindStorage(store, root).pipe(
       Scope.provide(scope)
     );
 
@@ -187,7 +189,7 @@ it.effect("keeps a mark made as an earlier one of its id is written", () =>
     yield* Deferred.succeed(held, undefined);
     yield* Scope.close(scope, Exit.void);
 
-    const reopened = yield* makeWriteBehindStorage(memory);
+    const reopened = yield* makeWriteBehindStorage(memory, root);
 
     expect(reopened.ids).toStrictEqual([]);
     expect(yield* memory.has(key)).toBe(false);
@@ -213,7 +215,7 @@ it.effect(
         keys: memory.keys,
       });
 
-      const storage = yield* makeWriteBehindStorage(hanging).pipe(
+      const storage = yield* makeWriteBehindStorage(hanging, root).pipe(
         Scope.provide(scope)
       );
 

@@ -1,7 +1,5 @@
 import {
-  Clock,
   DateTime,
-  Duration,
   Effect,
   Schema,
   Semaphore,
@@ -13,7 +11,7 @@ import { Rpc } from "effect/rpc";
 
 import type * as Action from "../contract/Action.js";
 import { reported } from "../contract/reported.js";
-import { Wake } from "../contract/wake.js";
+import { slept, Wake } from "../contract/wake.js";
 
 export const wakeTag = "effect-actions/wake";
 
@@ -34,7 +32,6 @@ export const makeWake = (
   send: (wake: WakeAt) => Effect.Effect<void, Action.Unavailable>
 ) =>
   Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
     const pendingLock = yield* Semaphore.make(1);
     const pending = new Set<number>();
     const latest = yield* SubscriptionRef.make(-Infinity);
@@ -50,11 +47,6 @@ export const makeWake = (
                 )
               )
         )
-      );
-
-    const slept = (at: number) =>
-      clock.sleep(
-        Duration.millis(Math.max(at - clock.currentTimeMillisUnsafe(), 0))
       );
 
     const due = (at: number) =>
@@ -87,10 +79,8 @@ export const makeWake = (
       );
 
     return {
-      wake: Wake.of({
-        wakeAt: (at) => stored(at, (sent) => sent <= at),
-        until,
-      }),
+      wake: Wake.of({ wakeAt: (at) => stored(at, (sent) => sent <= at) }),
+      until,
       woke,
     };
   });
