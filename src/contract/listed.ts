@@ -22,13 +22,3 @@ export const listed = (contracts: ReadonlyArray<Action.Any | Event.Any>) => {
 
   return split(contracts);
 };
-
-export const selection = (
-  contracts: ReadonlyArray<Action.Any | Event.Any> | undefined
-): {
-  readonly actions: readonly Action.Any[] | undefined;
-  readonly events: readonly Event.Any[] | undefined;
-} =>
-  contracts === undefined
-    ? { actions: undefined, events: undefined }
-    : split(contracts);

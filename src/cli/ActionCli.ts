@@ -19,7 +19,6 @@ import type {
   RequestOf,
   Serving,
 } from "../contract/implementation.js";
-import { selection } from "../contract/listed.js";
 import { assertDistinct, assertKnown } from "../contract/names.js";
 import type { Known } from "../contract/options.js";
 import { assertHeld, notHeld, selectFrom } from "../contract/serving.js";
@@ -43,11 +42,9 @@ import {
   failingAsDerived,
   watchCommand,
 } from "./commands.js";
-import type { UserError, Options as CommandOptions } from "./commands.js";
+import type { Options as CommandOptions, UserError } from "./commands.js";
 
-export type { Options as CommandOptions } from "./commands.js";
-
-export type { UserError } from "./commands.js";
+export type { Options as CommandOptions, UserError } from "./commands.js";
 
 interface AnyBinding extends Declaring {
   readonly actions: readonly Action.Any[];
@@ -363,7 +360,7 @@ const checkedCommandsOf = (
  * - A field named like a global flag (`help`, `version`, `log-level`) is no clash: its flag shadows the global one on this command.
  * - `--help` adds to a flag's description what the field's kind implies: `Repeat for each value.` on a repeated flag, `--no-<flag> sends false.` on an optional switch, `Left out, it sends false.` on a required one, and `A JSON array.` or `A JSON object.` on a value that is one, an array of objects naming its fields: `A JSON array of {id, approved?}.`
  */
-export const command = <
+export function command<
   const Apps extends ServedActions,
   A extends Extract<ContractOf<Member<Apps>>, Action.Any>,
   const O = {},
@@ -379,18 +376,21 @@ export const command = <
   {},
   Failing<Effect.Error<Local<Owning<Member<Apps>, A>, A>>>,
   Effect.Services<Local<Owning<Member<Apps>, A>, A>>
-> => {
+>;
+export function command(
+  implementations: ServedActions,
+  action: Action.Any,
+  options?: CommandOptions<Action.Any>
+): Command.Command<string, never, {}, unknown, unknown> {
   const served: Served = implementations;
-  const contract: Action.Any = action;
 
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return overClient(
     action,
-    Action.client(served, { contracts: [contract] }),
+    Action.client(served, { contracts: [action] }),
     options,
     projectedErrors(action)
-  ) as never;
-};
+  );
+}
 
 /**
  * Project one action of an HTTP binding into a native Effect CLI command, derived as `command`
@@ -561,7 +561,7 @@ type CallServices<M, A extends Action.Any> =
  * - An event input field named `cursor` throws when `make` or `remote` is called, `--cursor` claiming its flag: rename the field.
  * - A watch's refusal, when it starts or later, or `Event.SubscriptionError`, ends the command as its `UserError`, exit 1, after the lines it printed.
  */
-export const make = <
+export function make<
   const Apps extends Served,
   const O extends Selection<ContractOf<Member<Apps>>> = {},
   const Own extends Subcommands = [],
@@ -590,16 +590,24 @@ export const make = <
       | LocalWatch<Member<Apps>, Extract<SelectedOf<O, Apps>, Event.Any>>
     >
   | Command.Services<OwnCommand<Own>>
-> => {
-  const all: Served = implementations;
-  const served = selectFrom(all, options.contracts);
+>;
+export function make(
+  implementations: Served,
+  options: Options
+): Command.Command<string, {}, {}, unknown, unknown> {
+  const served = selectFrom(implementations, options.contracts);
 
-  const commands = checkedCommandsOf(
-    options.commands,
-    selectFrom(implementations, undefined).actions
-  );
+  const commands =
+    options.commands === undefined
+      ? {}
+      : checkedCommandsOf(
+          options.commands,
+          options.contracts === undefined
+            ? served.actions
+            : selectFrom(implementations, undefined).actions
+        );
 
-  const group = aggregateCommand(
+  return aggregateCommand(
     options.name,
     served.actions,
     commands,
@@ -607,22 +615,19 @@ export const make = <
     (action, syntax) =>
       overClient(
         action,
-        Action.client(all, { contracts: [action] }),
+        Action.client(implementations, { contracts: [action] }),
         syntax,
         projectedErrors(action)
       ),
     served.events.map((event) =>
       watched(
         event,
-        Action.client(all, { contracts: [event] }),
+        Action.client(implementations, { contracts: [event] }),
         eventErrors(event, { error: [] })
       )
     )
   );
-
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return group as never;
-};
+}
 
 /**
  * Project the actions of an HTTP binding, every one or those `contracts` selects, as subcommands of
@@ -670,34 +675,32 @@ export function remote(
   binding: AnyHttp,
   options: Options & Connecting<unknown, unknown, unknown, unknown>
 ): Command.Command<string, {}, {}, unknown, unknown> {
-  const listed = selection(options.contracts);
+  const { contracts } = options;
   const client = connected(binding, options.connection);
 
-  if (listed.actions !== undefined) {
-    assertHeld(notHeld.byBinding, listed.actions, binding.actions);
-  }
-
-  if (listed.events !== undefined) {
-    assertHeld(notHeld.byBinding, listed.events, binding.events);
+  if (contracts !== undefined) {
+    assertHeld(notHeld.byBinding, contracts, [
+      ...binding.actions,
+      ...binding.events,
+    ]);
   }
 
   const commands = checkedCommandsOf(options.commands, binding.actions);
 
-  const group = aggregateCommand(
+  return aggregateCommand(
     options.name,
-    binding.actions.filter(
-      (action) => listed.actions?.includes(action) ?? true
-    ),
+    contracts === undefined
+      ? binding.actions
+      : binding.actions.filter((action) => contracts.includes(action)),
     commands,
     options.subcommands ?? [],
     (action, syntax) =>
       overClient(action, client, syntax, bindingErrors(action, binding)),
-    binding.events
-      .filter((event) => listed.events?.includes(event) ?? true)
-      .map((event) => watched(event, client, eventErrors(event, binding)))
+    (contracts === undefined
+      ? binding.events
+      : binding.events.filter((event) => contracts.includes(event))
+    ).map((event) => watched(event, client, eventErrors(event, binding)))
   );
-
-  return group;
 }
 
 /**
