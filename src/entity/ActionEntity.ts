@@ -34,6 +34,7 @@ import type { Handling, WrittenHandler } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import type { Run } from "../contract/feed.js";
+import { Host } from "../contract/host.js";
 import {
   actionEntry,
   eventEntry,
@@ -52,7 +53,7 @@ import type { Answer } from "../contract/stream.js";
 import { Wake } from "../contract/wake.js";
 import { polling } from "../contract/watch.js";
 import type { WatchArgs } from "../contract/watch.js";
-import { offersWebhook, WebhookHost } from "../contract/webhooks.js";
+import { offersWebhook } from "../contract/webhooks.js";
 import type { WebhookHolder } from "../contract/webhooks.js";
 import * as ActionRpc from "../rpc/ActionRpc.js";
 import {
@@ -72,8 +73,9 @@ import {
   webhookRpcsOf,
 } from "../rpc/wire.js";
 import { forwarded } from "./forwarded.js";
+import { entityHost } from "./host.js";
 import { makeWake, wakeTag, WakeRpc } from "./wakes.js";
-import { heldWebhooks, webhookHost } from "./webhooks.js";
+import { heldWebhooks } from "./webhooks.js";
 
 export { forwardedHeaders } from "./forwarded.js";
 
@@ -651,7 +653,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
         Layer.provideMerge(builderOf(entries), services),
         Layer.merge(
           Layer.succeed(Wake, wake),
-          Layer.succeed(WebhookHost, webhookHost(address, until))
+          Layer.succeed(Host, entityHost(address, until))
         )
       ),
       Layer.makeMemoMapUnsafe(),

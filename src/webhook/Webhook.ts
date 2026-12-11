@@ -5,8 +5,9 @@ import { Dns } from "effect/net";
 import { KeyValueStore } from "effect/persistence";
 
 import type * as Event from "../contract/Event.js";
+import { Host } from "../contract/host.js";
 import { Receiving } from "../contract/receiving.js";
-import { WebhookHost, Webhooks } from "../contract/webhooks.js";
+import { Webhooks } from "../contract/webhooks.js";
 import { makeReceiver } from "./receiver.js";
 import { makeWriteBehindStorage } from "./stored.js";
 import { makeWebhooks } from "./subscriptions.js";
@@ -166,7 +167,7 @@ export function layer(
       const dns =
         options.resolveCallbacks === false ? undefined : yield* Dns.Dns;
 
-      const { storePath, waitUntil, expiry } = yield* WebhookHost;
+      const { storePath, waitUntil, expiry } = (yield* Host).webhooks;
 
       const storage =
         options.persist === true

@@ -1,12 +1,4 @@
-import {
-  DateTime,
-  Duration,
-  Effect,
-  Exit,
-  Option,
-  Predicate,
-  Stream,
-} from "effect";
+import { DateTime, Duration, Effect, Exit, Predicate, Stream } from "effect";
 
 import { jsonRoundTrip } from "./call.js";
 import { principalOf } from "./caller.js";
@@ -15,6 +7,7 @@ import { canonical, canonicalInput } from "./canonical.js";
 import type { ErasedValue } from "./codec.js";
 import { sha256Hex } from "./digest.js";
 import type * as Event from "./Event.js";
+import { Host } from "./host.js";
 import { attach, Events, reaches } from "./hub.js";
 import type { Checking, Logging, Wakes } from "./hub.js";
 import { makeLeases } from "./lease.js";
@@ -25,7 +18,6 @@ import { AnyOccurrence, Gap } from "./occurrence.js";
 import { fedOf, pagedFrom, pollFloor } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
 import { reported } from "./reported.js";
-import { Wake } from "./wake.js";
 import type { WebhookHolder } from "./webhooks.js";
 
 type ErasedOccurrence = Event.Occurrence<Event.Any>;
@@ -415,14 +407,11 @@ const runOf = (
     } else if (isCurrent(source)) {
       run = currentRun(event, source, yield* attachments.check(event));
     } else {
-      if (
-        source.log.emit !== undefined &&
-        Option.isSome(yield* Effect.serviceOption(Wake))
-      ) {
+      const { emitRefused } = yield* Host;
+
+      if (source.log.emit !== undefined && emitRefused !== undefined) {
         return yield* Effect.die(
-          new Error(
-            `Event "${event.name}": a cluster entity runs no log source's emit stream, as Effect's entity reaper stops the entity while it runs and what it sends meanwhile is lost (append with Events.publish from a handler, or serve the event from a surface outside the entity)`
-          )
+          new Error(`Event "${event.name}": ${emitRefused}`)
         );
       }
 
