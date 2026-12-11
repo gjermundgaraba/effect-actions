@@ -30,7 +30,6 @@ import { pushed, refusalIn } from "../contract/push.js";
 import type { Pushed } from "../contract/push.js";
 import { reported } from "../contract/reported.js";
 import type { Subscribed } from "../contract/subscribe.js";
-import type { Wake } from "../contract/wake.js";
 import type {
   Subscribing,
   Subscription,
@@ -39,14 +38,7 @@ import type {
 } from "../contract/webhooks.js";
 import { checkedHost } from "./address.js";
 import { attempt, challenged } from "./attempt.js";
-import {
-  delivering,
-  failingForMs,
-  healthOf,
-  healthTransition,
-  iso,
-  statusOf,
-} from "./health.js";
+import { delivering, healthTransition, iso, statusOf } from "./health.js";
 import type { Health, HealthEvent } from "./health.js";
 import { randomToken, subscriptionId } from "./signing.js";
 import type { Storage, Stored } from "./stored.js";
@@ -57,7 +49,8 @@ export interface Policy {
   readonly retryFor: Duration.Duration;
   readonly storage: Storage | undefined;
   readonly dns: Dns.Dns["Service"] | undefined;
-  readonly wake: Option.Option<Wake["Service"]>;
+  readonly waitUntil: (at: number) => Effect.Effect<void>;
+  readonly expiry: (at: number) => Effect.Effect<void>;
 }
 
 const minTtl = Duration.minutes(1);
@@ -85,7 +78,6 @@ interface Held {
   expiresAt: number;
   health: Health;
   watermark: string | null;
-  retryingAt: number | undefined;
 }
 
 type Granted = Pick<Held, "secret" | "context" | "kept" | "expiresAt">;
@@ -122,11 +114,6 @@ const snapshotOf = Context.omit(
   HttpServerRequest.ParsedSearchParams,
   HttpRouter.RouteContext
 );
-
-const slept = (at: number) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.sleep(Duration.millis(Math.max(at - now, 0)))
-  );
 
 const unencoded = Effect.die(
   new Error(
@@ -199,8 +186,7 @@ export const makeWebhooks = (
             secret: subscription.secret,
             expiresAt: subscription.expiresAt,
             watermark: subscription.watermark,
-            status: statusOf(subscription.health),
-            retryingAt: subscription.retryingAt,
+            health: subscription.health,
           });
         }
       });
@@ -228,21 +214,6 @@ export const makeWebhooks = (
 
         return kept(subscription);
       });
-
-    const waitedUntil = (at: number) =>
-      Option.match(policy.wake, {
-        onNone: () => slept(at),
-        onSome: ({ until }) => until(at),
-      });
-
-    const retryAt = (subscription: Held, failedAt: number) =>
-      failedAt +
-      Duration.toMillis(
-        Duration.clamp(
-          Duration.millis(failingForMs(subscription.health, failedAt)),
-          { minimum: Duration.seconds(1), maximum: Duration.minutes(5) }
-        )
-      );
 
     const locked =
       (id: string) =>
@@ -288,18 +259,20 @@ export const makeWebhooks = (
         now < subscription.expiresAt ? Effect.void : Effect.interrupt
       );
 
-    const retried = (subscription: Held) =>
+    const retried = ({ health }: Held) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.andThen(
-          subscription.retryingAt === undefined ||
-            subscription.retryingAt <= now
-            ? Effect.void
-            : waitedUntil(subscription.retryingAt),
-          Effect.sync(() => {
-            subscription.retryingAt = undefined;
-          })
-        )
+        health._tag === "Failing" && now < health.retryAt
+          ? policy.waitUntil(health.retryAt)
+          : Effect.void
       );
+
+    const live = (id: string, now: number) => {
+      const subscription = held.get(id);
+
+      return subscription !== undefined && now < subscription.expiresAt
+        ? subscription
+        : undefined;
+    };
 
     const attempted = (
       subscription: Held,
@@ -321,14 +294,9 @@ export const makeWebhooks = (
               at,
             });
 
-            if (subscription.health._tag !== "Failing") {
-              return false;
-            }
-
-            subscription.retryingAt = retryAt(subscription, at);
-            yield* kept(subscription);
-
-            return yield* attempted(subscription, webhookId, body);
+            return subscription.health._tag === "Failing"
+              ? yield* attempted(subscription, webhookId, body)
+              : false;
           })
         )
       );
@@ -420,9 +388,6 @@ export const makeWebhooks = (
         });
     };
 
-    const expiryTimer = ({ expiresAt }: Held): Effect.Effect<void> =>
-      Option.isSome(policy.wake) ? Effect.never : slept(expiresAt);
-
     const terminated = (subscription: Held, cause: Cause.Cause<unknown>) => {
       const refusal = refusalIn(cause);
 
@@ -487,7 +452,7 @@ export const makeWebhooks = (
             resumesUnconfirmed: Deferred.isDoneUnsafe(confirmation),
           }
         ),
-        expiryTimer(subscription)
+        policy.expiry(subscription.expiresAt)
       ).pipe(
         Effect.exit,
         Effect.tap(() => finished(subscription)),
@@ -626,13 +591,10 @@ export const makeWebhooks = (
         };
       });
 
-    const heldOf = (
-      fields: Omit<Held, "verifiedAs" | "previous" | "retryingAt">
-    ): Held => ({
+    const heldOf = (fields: Omit<Held, "verifiedAs" | "previous">): Held => ({
       ...fields,
       verifiedAs: `${fields.principal}\u0000${fields.url.href}`,
       previous: undefined,
-      retryingAt: undefined,
     });
 
     const keptOf = ({ feed, input }: Subscribing) =>
@@ -691,69 +653,35 @@ export const makeWebhooks = (
           record.identity
         );
 
-        const restoredHealth = yield* Option.match(healthOf(record.status), {
-          onNone: () =>
-            Effect.die(
-              new Error(
-                `The kept webhook subscription ${id} has a delivery status no subscription reaches, ${JSON.stringify(record.status)} (unsubscribe it to remove the record, then subscribe again)`
-              )
-            ),
-          onSome: Effect.succeed,
-        });
-
-        const principal = feed.keyed.principal(identity);
-
-        const current = yield* idOf({
+        const subscription = heldOf({
+          id,
+          url,
           feed,
-          principal,
-          input,
-          delivery: { url },
+          principal: feed.keyed.principal(identity),
+          kept: { input: record.input, identity: record.identity },
+          secret,
+          context: Context.add(
+            Context.merge(built, snapshotOf(yield* Effect.context<unknown>())),
+            feed.event.caller,
+            identity
+          ),
+          expiresAt,
+          health: record.health,
+          watermark: record.watermark,
         });
-
-        if (current !== id) {
-          yield* dropped(id);
-        }
-
-        if (held.has(current)) {
-          return;
-        }
-
-        const subscription: Held = {
-          ...heldOf({
-            id: current,
-            url,
-            feed,
-            principal,
-            kept: { input: record.input, identity: record.identity },
-            secret,
-            context: Context.add(
-              Context.merge(
-                built,
-                snapshotOf(yield* Effect.context<unknown>())
-              ),
-              feed.event.caller,
-              identity
-            ),
-            expiresAt,
-            health: restoredHealth,
-            watermark: record.watermark,
-          }),
-          retryingAt: record.retryingAt,
-        };
 
         const confirmation = yield* confirmedAt(record.watermark);
 
         yield* swapHeldWorker(
-          current,
+          id,
           subscription,
-          restoredHealth._tag === "Suspended"
-            ? Effect.andThen(expiryTimer(subscription), finished(subscription))
+          record.health._tag === "Suspended"
+            ? Effect.andThen(
+                policy.expiry(subscription.expiresAt),
+                finished(subscription)
+              )
             : workerOf(subscription, input, record.watermark, confirmation)
         );
-
-        if (current !== id) {
-          yield* kept(subscription);
-        }
       }).pipe(Effect.catchCause(reported));
 
     const serve = (feeds: readonly WebhookFeed[]) =>
@@ -803,7 +731,7 @@ export const makeWebhooks = (
           return;
         }
 
-        for (const id of storage.ids()) {
+        for (const id of storage.ids) {
           yield* locked(id)(
             Effect.suspend(() =>
               held.has(id) ? Effect.void : restoredFrom(storage, feeds, id)
@@ -814,13 +742,9 @@ export const makeWebhooks = (
 
     const terminatedOnRefusal = (id: string, cause: Cause.Cause<unknown>) =>
       Effect.gen(function* () {
-        const existing = held.get(id);
+        const existing = live(id, yield* Clock.currentTimeMillis);
 
-        if (
-          existing !== undefined &&
-          refusalIn(cause) !== undefined &&
-          (yield* Clock.currentTimeMillis) < existing.expiresAt
-        ) {
+        if (existing !== undefined && refusalIn(cause) !== undefined) {
           yield* swapHeldWorker(id, undefined, terminated(existing, cause));
           yield* dropped(id);
         }
@@ -861,9 +785,9 @@ export const makeWebhooks = (
               expiresAt: now + Duration.toMillis(grantOf(ttlMs, policy)),
             };
 
-            const existing = held.get(id);
+            const existing = live(id, now);
 
-            if (existing !== undefined && now < existing.expiresAt) {
+            if (existing !== undefined) {
               return yield* refreshed(existing, granted, input, now);
             }
 
@@ -908,16 +832,14 @@ export const makeWebhooks = (
       Effect.flatMap(idOf(subscription), (id) =>
         locked(id)(
           Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-
-            if (now < (held.get(id)?.expiresAt ?? 0)) {
+            if (live(id, yield* Clock.currentTimeMillis) !== undefined) {
               return yield* Effect.andThen(
                 swapHeldWorker(id, undefined, Effect.void),
                 dropped(id)
               );
             }
 
-            if (storage?.ids().includes(id) === true) {
+            if (storage !== undefined && (yield* storage.has(id))) {
               return yield* dropped(id);
             }
 

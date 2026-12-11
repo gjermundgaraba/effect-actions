@@ -1,11 +1,11 @@
-import { Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { Entity } from "effect/cluster";
 import { HttpRouter } from "effect/http";
 import type { HttpClient } from "effect/http";
 import { Dns } from "effect/net";
 import { KeyValueStore } from "effect/persistence";
 
-import * as Event from "../contract/Event.js";
+import type * as Event from "../contract/Event.js";
 import { Receiving } from "../contract/receiving.js";
 import { Wake } from "../contract/wake.js";
 import { Webhooks } from "../contract/webhooks.js";
@@ -56,7 +56,8 @@ export interface Options {
    * - A subscriber refused as its subscription is restored is POSTed `terminated`; an authorizer or a source failing its first read with no refusal is retried, as later.
    * - A subscription suspended stays suspended when restored, until its subscriber's refresh delivers again.
    * - Secrets and identities are kept as JSON, as given, so give the layer a store only the server reads.
-   * - A kept subscription whose input or identity no longer decodes, as after a schema change, is reported at each build and never restored, until its subscriber unsubscribes it.
+   * - A kept subscription whose record no longer decodes, as after a change to its input's or identity's schema or to the record an effect-actions release keeps, is reported at each build and never restored, until its subscriber subscribes again or unsubscribes.
+   * - A kept subscription is restored under the id it was kept under: where the application changes how it derives a subscriber's principal, the old subscription delivers beside the one a refresh makes until its grant lapses.
    * - The build lists every key of the store, a `SELECT id` over a SQL store's whole table or a read of the file store's directory, and restores those under `effect-actions/webhook/`, or in an entity's `services` under `effect-actions/entity-webhook/<type>/<id>/`, the entity's address percent-encoded, so the root layer and each entity id restore their own from one store; each entity id's activation lists the whole store again: where the application keeps many keys, or many entities keep subscriptions, in that store, give the layer one of its own.
    * - A store whose keys cannot be listed as the layer builds fails the build, as the file store's does on a file name that is not percent-encoding, such as `100%.txt`; a write that fails later is reported and tried again with the next.
    * - Writes still pending 5 seconds into the layer's close are reported as `UnfinishedWrites` and dropped: the next build restores each subscription as last written, missing one subscribed since and keeping one removed since.
@@ -98,6 +99,11 @@ const maxTtlOf = (input: Duration.Input): Duration.Duration => {
 
   return maxTtl;
 };
+
+const slept = (at: number) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Effect.sleep(Duration.millis(Math.max(at - now, 0)))
+  );
 
 /**
  * Webhook delivery for the MCP endpoints and HTTP routes it is provided to, as SEP-3415 defines
@@ -187,22 +193,26 @@ export function layer(
             )
           : undefined;
 
+      const wake = yield* Effect.serviceOption(Wake);
+
       return yield* makeWebhooks({
         maxTtl,
         allowedCallbacks,
         retryFor: Duration.fromInputUnsafe(options.retryFor ?? "1 hour"),
         storage,
         dns,
-        wake: yield* Effect.serviceOption(Wake),
+        waitUntil: Option.match(wake, {
+          onNone: () => slept,
+          onSome: ({ until }) => until,
+        }),
+        expiry: Option.isSome(wake) ? () => Effect.never : slept,
       });
     })
   );
 }
 
 /** Where a watch by webhook asks the server to POST, and the lifetime each grant asks for. */
-export type DeliveryOptions = ConstructorParameters<
-  typeof Event.WebhookDelivery
->[0];
+export type DeliveryOptions = Omit<Event.WebhookDelivery, "_tag">;
 
 /**
  * A watch's `mode` delivering by webhook: `client.watch(event, input, { mode:
@@ -221,8 +231,10 @@ export type DeliveryOptions = ConstructorParameters<
  * - A restarted process subscribes afresh from the cursor `resume` kept, so the server sends again what the last process accepted and never handed on; the old subscription lapses at its grant, each delivery to it answered 410.
  * - An unsubscribe that fails, or is not answered within 5 seconds, is not reported: the subscription lapses at its grant, as a restarted process's does.
  */
-export const delivery = (options: DeliveryOptions): Event.WebhookDelivery =>
-  new Event.WebhookDelivery(options);
+export const delivery = (options: DeliveryOptions): Event.WebhookDelivery => ({
+  _tag: "WebhookDelivery",
+  ...options,
+});
 
 /** Where `layerReceiver` serves its route. */
 export interface ReceiverOptions {

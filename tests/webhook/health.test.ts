@@ -1,12 +1,10 @@
-import { describe, expect, it } from "@effect/vitest";
-import { Option, Schema } from "effect";
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
 
 import { CallbackCategory } from "../../src/contract/Event.js";
 import type { DeliveryStatus } from "../../src/contract/subscribe.js";
 import {
   delivering,
-  failingForMs,
-  healthOf,
   healthTransition,
   statusOf,
 } from "../../src/webhook/health.js";
@@ -37,95 +35,6 @@ const failed = (
 const delivered = (at: number): HealthEvent => ({ _tag: "Delivered", at });
 
 const refreshed: HealthEvent = { _tag: "Refreshed" };
-
-const restored = (status: DeliveryStatus) =>
-  Option.getOrThrow(healthOf(status));
-
-describe("a subscription's delivery health", () => {
-  it("starts its retry budget at a first failure, keeps that start through repeat failures, and clears it at a delivery", () => {
-    const failing = after(delivering, failed(1000));
-    const repeated = after(failing, failed(3000, "timeout"));
-
-    expect(statusOf(failing)).toStrictEqual({
-      active: true,
-      lastDeliveryAt: null,
-      lastError: "http_5xx",
-      failedSince: iso(1000),
-    });
-    expect(statusOf(repeated)).toStrictEqual({
-      active: true,
-      lastDeliveryAt: null,
-      lastError: "timeout",
-      failedSince: iso(1000),
-    });
-    expect(failingForMs(repeated, 4000)).toBe(3000);
-    expect(after(failing, failed(2000))).toBe(failing);
-    expect(statusOf(after(repeated, delivered(5000)))).toStrictEqual({
-      active: true,
-      lastDeliveryAt: iso(5000),
-      lastError: null,
-    });
-  });
-
-  it("suspends at the failure that reaches retryFor, which only a refresh resumes, with a fresh budget", () => {
-    const failing = after(delivering, failed(0), failed(9999));
-    const suspended = after(failing, failed(retryForMs));
-    const resumed = after(suspended, refreshed);
-
-    expect(statusOf(failing).active).toBe(true);
-    expect(after(failing, refreshed)).toBe(failing);
-    expect(statusOf(suspended)).toStrictEqual({
-      active: false,
-      lastDeliveryAt: null,
-      lastError: "http_5xx",
-      failedSince: iso(0),
-    });
-    expect(failingForMs(suspended, 2 * retryForMs)).toBe(0);
-    expect(statusOf(resumed)).toStrictEqual({
-      active: true,
-      lastDeliveryAt: null,
-      lastError: "http_5xx",
-    });
-    expect(statusOf(after(resumed, failed(20_000))).failedSince).toBe(
-      iso(20_000)
-    );
-  });
-
-  it("refuses a delivery or a failure while suspended, answering the same snapshot", () => {
-    const suspended = after(delivering, failed(0), failed(retryForMs));
-
-    expect(after(suspended, delivered(retryForMs + 1))).toBe(suspended);
-    expect(after(suspended, failed(retryForMs + 1, "timeout"))).toBe(suspended);
-    expect(after(suspended, failed(retryForMs + 1, "http_4xx", true))).toBe(
-      suspended
-    );
-  });
-
-  it("restores no status a subscription never reaches", () => {
-    for (const status of [
-      { active: false, lastDeliveryAt: null, lastError: "http_5xx" },
-      {
-        active: true,
-        lastDeliveryAt: null,
-        lastError: null,
-        failedSince: iso(0),
-      },
-      {
-        active: false,
-        lastDeliveryAt: null,
-        lastError: null,
-        failedSince: iso(0),
-      },
-      {
-        active: true,
-        lastDeliveryAt: "yesterday",
-        lastError: null,
-      },
-    ] satisfies readonly DeliveryStatus[]) {
-      expect(healthOf(status)).toStrictEqual(Option.none());
-    }
-  });
-});
 
 const Wait = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: retryForMs / 2 })
@@ -172,6 +81,7 @@ interface Modeled {
   readonly lastDeliveryAt: number | null;
   readonly lastError: CallbackCategory | null;
   readonly failedSince: number | undefined;
+  readonly retryAt: number | undefined;
 }
 
 const modeled = (model: Modeled, event: HealthEvent): Modeled => {
@@ -191,20 +101,29 @@ const modeled = (model: Modeled, event: HealthEvent): Modeled => {
       lastDeliveryAt: event.at,
       lastError: null,
       failedSince: undefined,
+      retryAt: undefined,
     };
   }
 
   if (event.final) {
-    return { ...model, lastError: event.category, failedSince: undefined };
+    return {
+      ...model,
+      lastError: event.category,
+      failedSince: undefined,
+      retryAt: undefined,
+    };
   }
 
   const failedSince = model.failedSince ?? event.at;
+  const active = event.at - failedSince < retryForMs;
+  const backoff = Math.min(Math.max(event.at - failedSince, 1000), 300_000);
 
   return {
     ...model,
-    active: event.at - failedSince < retryForMs,
+    active,
     lastError: event.category,
     failedSince,
+    retryAt: active ? event.at + backoff : undefined,
   };
 };
 
@@ -221,7 +140,7 @@ const expectedOf = ({
 });
 
 it.prop(
-  "answers the status an independent model of active, lastError and failedSince reaches through any sequence of deliveries, outages, final failures and refreshes, and goes on alike from that status restored at any step",
+  "answers the status and retry time an independent model of active, lastError, failedSince and the backoff reaches through any sequence of deliveries, outages, final failures and refreshes",
   { steps: Steps },
   ({ steps }) => {
     let health = delivering;
@@ -231,16 +150,17 @@ it.prop(
       lastDeliveryAt: null,
       lastError: null,
       failedSince: undefined,
+      retryAt: undefined,
     };
 
     for (const event of eventsOf(steps)) {
-      const fromRestored = after(restored(statusOf(health)), event);
-
       health = after(health, event);
       model = modeled(model, event);
 
       expect(statusOf(health)).toStrictEqual(expectedOf(model));
-      expect(statusOf(fromRestored)).toStrictEqual(statusOf(health));
+      expect(health._tag === "Failing" ? health.retryAt : undefined).toBe(
+        model.retryAt
+      );
     }
   }
 );

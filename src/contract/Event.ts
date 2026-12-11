@@ -1,12 +1,4 @@
-import {
-  Array as Arr,
-  Data,
-  Effect,
-  Match,
-  Option,
-  Predicate,
-  Schema,
-} from "effect";
+import { Array as Arr, Effect, Match, Option, Predicate, Schema } from "effect";
 import type { DateTime, Duration, Schedule, Scope, Stream } from "effect";
 
 import type * as Action from "./Action.js";
@@ -586,7 +578,8 @@ export const memoryCursors = (): MemoryCursors => {
  * to the route `Webhook.layerReceiver` serves in the watching process, reached under `baseUrl`,
  * for as long as the watch is read, each grant asking for `ttl`.
  */
-export class WebhookDelivery extends Data.TaggedClass("WebhookDelivery")<{
+export interface WebhookDelivery {
+  readonly _tag: "WebhookDelivery";
   /**
    * The https URL the server reaches the watching process at: its `layerReceiver` route's path
    * is appended to it, `https://notifier.example.com` with `/hooks/builds` delivering to
@@ -595,7 +588,7 @@ export class WebhookDelivery extends Data.TaggedClass("WebhookDelivery")<{
   readonly baseUrl: string;
   /** The lifetime each subscribe asks for; omitted, the server's longest. */
   readonly ttl?: Duration.Input | undefined;
-}> {}
+}
 
 /**
  * How a client watches an event type; `E` is what its `resume` store fails with.

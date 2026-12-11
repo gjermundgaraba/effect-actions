@@ -755,60 +755,6 @@ describe("webhook subscriptions kept by persist", () => {
         expect(events(after.world.received)).toMatchObject([{ eventId: "c1" }]);
       }).pipe(Effect.provide(KeyValueStore.layerMemory))
   );
-
-  it.effect("carries a subscription's delivery status through a restore", () =>
-    Effect.gen(function* () {
-      const store = yield* KeyValueStore.KeyValueStore;
-      const before = makeWorld({ kept: store });
-      const after = makeWorld({ kept: store });
-
-      const status = yield* Effect.gen(function* () {
-        yield* subscribed(secretOf(1));
-
-        before.world.changes.push({ id: "c1", by: "bob" });
-
-        yield* until(() => events(before.world.received).length === 1);
-
-        return (yield* subscribed(secretOf(1))).deliveryStatus;
-      }).pipe(Effect.provide(before.server));
-
-      const restored = yield* subscribed(secretOf(1)).pipe(
-        Effect.provide(after.server)
-      );
-
-      expect(status?.lastDeliveryAt).not.toBeNull();
-      expect(restored.deliveryStatus).toStrictEqual(status);
-    }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect("moves a kept subscription to the id its subscriber now has", () =>
-    Effect.gen(function* () {
-      const store = yield* KeyValueStore.KeyValueStore;
-      const before = makeWorld({ kept: store });
-      const after = makeWorld({ kept: store });
-
-      const grant = yield* subscribed(secretOf(1)).pipe(
-        Effect.provide(before.server)
-      );
-
-      yield* store.set(
-        `${records}stale`,
-        (yield* store.get(`${records}${grant.id}`)) ?? ""
-      );
-      yield* store.remove(`${records}${grant.id}`);
-
-      after.world.changes.push({ id: "c1", by: "bob" });
-
-      yield* until(() => events(after.world.received).length === 1).pipe(
-        Effect.provide(after.server)
-      );
-
-      expect(
-        after.world.received.map((delivery) => delivery.subscription)
-      ).toStrictEqual([grant.id]);
-      expect(yield* keptIds(store)).toStrictEqual([grant.id]);
-    }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
 });
 
 const Changed = Event.make("user.changed", {
