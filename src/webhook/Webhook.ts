@@ -1,5 +1,4 @@
-import { Clock, Duration, Effect, Layer, Option } from "effect";
-import { Entity } from "effect/cluster";
+import { Duration, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import type { HttpClient } from "effect/http";
 import { Dns } from "effect/net";
@@ -7,14 +6,9 @@ import { KeyValueStore } from "effect/persistence";
 
 import type * as Event from "../contract/Event.js";
 import { Receiving } from "../contract/receiving.js";
-import { Wake } from "../contract/wake.js";
-import { Webhooks } from "../contract/webhooks.js";
+import { WebhookHost, Webhooks } from "../contract/webhooks.js";
 import { makeReceiver } from "./receiver.js";
-import {
-  entityStorePrefix,
-  makeWriteBehindStorage,
-  storePrefix,
-} from "./stored.js";
+import { makeWriteBehindStorage } from "./stored.js";
 import { makeWebhooks } from "./subscriptions.js";
 
 /** How `layer` grants, verifies and retries webhook subscriptions. */
@@ -100,11 +94,6 @@ const maxTtlOf = (input: Duration.Input): Duration.Duration => {
   return maxTtl;
 };
 
-const slept = (at: number) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.sleep(Duration.millis(Math.max(at - now, 0)))
-  );
-
 /**
  * Webhook delivery for the MCP endpoints and HTTP routes it is provided to, as SEP-3415 defines
  * it: a subscriber names a callback URL and a secret, and each occurrence of a protected event
@@ -177,23 +166,17 @@ export function layer(
       const dns =
         options.resolveCallbacks === false ? undefined : yield* Dns.Dns;
 
-      const prefix = Option.match(
-        yield* Effect.serviceOption(Entity.CurrentAddress),
-        {
-          onNone: () => storePrefix,
-          onSome: ({ entityType, entityId }) =>
-            entityStorePrefix(entityType, entityId),
-        }
-      );
+      const { storePath, waitUntil, expiry } = yield* WebhookHost;
 
       const storage =
         options.persist === true
           ? yield* Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-              makeWriteBehindStorage(store, prefix)
+              makeWriteBehindStorage(
+                store,
+                `effect-actions/${storePath.map(encodeURIComponent).join("/")}/`
+              )
             )
           : undefined;
-
-      const wake = yield* Effect.serviceOption(Wake);
 
       return yield* makeWebhooks({
         maxTtl,
@@ -201,11 +184,8 @@ export function layer(
         retryFor: Duration.fromInputUnsafe(options.retryFor ?? "1 hour"),
         storage,
         dns,
-        waitUntil: Option.match(wake, {
-          onNone: () => slept,
-          onSome: ({ until }) => until,
-        }),
-        expiry: Option.isSome(wake) ? () => Effect.never : slept,
+        waitUntil,
+        expiry,
       });
     })
   );

@@ -742,7 +742,7 @@ describe("An entity's wake in an activation", () => {
       Effect.gen(function* () {
         const sent: number[] = [];
 
-        const { wake, woke } = yield* makeWake(({ at }) =>
+        const { wake, until, woke } = yield* makeWake(({ at }) =>
           Effect.sync(() => {
             sent.push(at);
           })
@@ -750,7 +750,7 @@ describe("An entity's wake in an activation", () => {
 
         yield* wake.wakeAt(3000);
 
-        const waiting = yield* Effect.forkChild(wake.until(5000));
+        const waiting = yield* Effect.forkChild(until(5000));
 
         yield* Effect.yieldNow;
 
