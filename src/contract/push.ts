@@ -13,7 +13,7 @@ import { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
 import { defaultNextPoll } from "./feed.js";
 import { Checked, Gap, OccurrenceOf } from "./occurrence.js";
-import type { Fed, Page } from "./pages.js";
+import type { Fed } from "./pages.js";
 import { reported } from "./reported.js";
 
 export const Failed = Schema.TaggedStruct("Failed", {});
@@ -74,33 +74,7 @@ export const refusalIn = (cause: Cause.Cause<unknown>): Refusal | undefined =>
           : []
       )[0];
 
-export const polledOn =
-  (surface: string, name: string) =>
-  <E, R>(poll: (cursor: string | null) => Effect.Effect<Page, E, R>) =>
-  (cursor: string | null): Effect.Effect<Page, E, R> =>
-    Effect.catchCauseIf(
-      poll(cursor),
-      (cause) =>
-        !Cause.hasInterruptsOnly(cause) && refusalIn(cause) === undefined,
-      (cause) =>
-        Effect.as(
-          Effect.andThen(
-            reported(cause),
-            Effect.logWarning(
-              `${surface} event "${name}" failed to read, and resumes`
-            )
-          ),
-          {
-            events: [],
-            cursor,
-            truncated: false,
-            hasMore: false,
-            nextPoll: defaultNextPoll,
-          }
-        )
-    );
-
-export interface PushOptions {
+interface PushOptions {
   readonly resumesUnconfirmed?: boolean | undefined;
   readonly positions: "watermark" | "heartbeat";
 }
@@ -188,7 +162,7 @@ export const pushed = <E, DE, R>(
       : Effect.raceFirst(Effect.forever(once), heartbeat);
   });
 
-export interface QueueOptions<E> extends Pick<PushOptions, "positions"> {
+interface QueueOptions<E> extends Pick<PushOptions, "positions"> {
   readonly ending: <R>(
     run: Effect.Effect<void, unknown, R>
   ) => Effect.Effect<void, E, R>;

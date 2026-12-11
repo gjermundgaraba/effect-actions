@@ -23,7 +23,7 @@ export const failingWhenUnanswered = <A, E, R>(
 ): Effect.Effect<A, E | Cause.TimeoutError, R> =>
   Effect.timeout(request, silentFor);
 
-export const failingWhenSilent = <A, E, R>(
+const failingWhenSilent = <A, E, R>(
   stream: Stream.Stream<A, E, R>
 ): Stream.Stream<A, E | Cause.TimeoutError, R> =>
   stream.pipe(

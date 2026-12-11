@@ -6,7 +6,7 @@ import { SubscriptionOf } from "./push.js";
 
 export const deliveryUnsupported = (
   event: string,
-  mode: "poll" | "push" | "webhook"
+  mode: "push" | "webhook"
 ): Event.SubscriptionError =>
   Event.SubscriptionError.of(
     event,
@@ -20,26 +20,28 @@ export const WebhookCallback = Schema.Struct({
 
 export const WebhookTarget = WebhookCallback.mapFields(Struct.pick(["url"]));
 
-export const webhookFields = {
+export const ttlMs = Schema.optional(Schema.NullOr(Schema.Finite)).annotate({
+  description:
+    "The lifetime it suggests, in milliseconds; the answer's refreshBefore is the grant.",
+});
+
+const webhookFields = {
   delivery: WebhookCallback,
-  ttlMs: Schema.optional(Schema.NullOr(Schema.Finite)).annotate({
-    description:
-      "The lifetime it suggests, in milliseconds; the answer's refreshBefore is the grant.",
-  }),
+  ttlMs,
 };
 
-export const WebhookSubscriptionOf = <E extends Event.Any>(event: E) =>
+export const WebhookSubscriptionOf = (event: Event.Any) =>
   SubscriptionOf(event).pipe(Schema.fieldsAssign(webhookFields));
 
 export type AnyWebhookSubscription = ReturnType<
-  typeof WebhookSubscriptionOf<Event.Any>
+  typeof WebhookSubscriptionOf
 >["Type"];
 
-export const WebhookCancellationOf = <E extends Event.Any>(event: E) =>
+export const WebhookCancellationOf = (event: Event.Any) =>
   Schema.Struct({ input: event.input, delivery: WebhookTarget });
 
 export type AnyWebhookCancellation = ReturnType<
-  typeof WebhookCancellationOf<Event.Any>
+  typeof WebhookCancellationOf
 >["Type"];
 
 export const DeliveryStatus = Schema.Struct({

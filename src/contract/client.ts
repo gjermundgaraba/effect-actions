@@ -1,11 +1,12 @@
 import {
+  Cause,
   Effect,
   Function,
   Predicate,
   Schema,
   Stream as Elements,
 } from "effect";
-import type { Cause, Scope } from "effect";
+import type { Scope } from "effect";
 
 import type * as Action from "./Action.js";
 import { checked, checkedStream, jsonRoundTrip, sentInput } from "./call.js";
@@ -17,6 +18,7 @@ import type { ErasedHandler } from "./dispatch.js";
 import type { BuiltIn } from "./errors.js";
 import type * as Event from "./Event.js";
 import { NotServed, SubscriptionError } from "./Event.js";
+import { defaultNextPoll } from "./feed.js";
 import type { Feed } from "./feed.js";
 import type {
   BuildError,
@@ -28,8 +30,10 @@ import type {
 } from "./implementation.js";
 import { assertOnce, heldOnce } from "./names.js";
 import type { Known, OptionalUnless } from "./options.js";
+import type { Page } from "./pages.js";
 import { progressSink } from "./progress.js";
-import { polledOn, queuedPush, readOn } from "./push.js";
+import { queuedPush, readOn, refusalIn } from "./push.js";
+import { reported } from "./reported.js";
 import { builtWith, selectFrom, servedOf } from "./serving.js";
 import type { Member, Offered, SelectedOf, Served } from "./serving.js";
 import type { Answer } from "./stream.js";
@@ -151,6 +155,32 @@ type ErasedWatch = (
   input?: ErasedValue,
   options?: Event.WatchOptions<unknown>
 ) => Elements.Stream<Event.Received<Event.Any>, unknown, unknown>;
+
+const polledOn =
+  (surface: string, name: string) =>
+  <E, R>(poll: (cursor: string | null) => Effect.Effect<Page, E, R>) =>
+  (cursor: string | null): Effect.Effect<Page, E, R> =>
+    Effect.catchCauseIf(
+      poll(cursor),
+      (cause) =>
+        !Cause.hasInterruptsOnly(cause) && refusalIn(cause) === undefined,
+      (cause) =>
+        Effect.as(
+          Effect.andThen(
+            reported(cause),
+            Effect.logWarning(
+              `${surface} event "${name}" failed to read, and resumes`
+            )
+          ),
+          {
+            events: [],
+            cursor,
+            truncated: false,
+            hasMore: false,
+            nextPoll: defaultNextPoll,
+          }
+        )
+    );
 
 const watcherOf =
   (feeds: readonly Feed[]): ErasedWatch =>

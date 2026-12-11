@@ -5,8 +5,8 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { eventCodes } from "../contract/codes.js";
 import {
   Subscribed,
+  ttlMs,
   WebhookCallback,
-  webhookFields,
   WebhookTarget,
 } from "../contract/subscribe.js";
 
@@ -109,7 +109,7 @@ export class SubscribeEvents extends Rpc.make("events/subscribe", {
     delivery: WebhookCallback.mapFields(
       Struct.assign({ mode: Schema.Literal("webhook") })
     ),
-    ttlMs: webhookFields.ttlMs,
+    ttlMs,
   },
   success: Schema.Struct({
     resultType: Schema.Literal("complete"),

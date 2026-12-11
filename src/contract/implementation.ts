@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Predicate } from "effect";
 import type { Context } from "effect";
 
 import type * as Action from "./Action.js";
@@ -9,10 +9,12 @@ import { Unauthenticated } from "./errors.js";
 import type { Refusal } from "./errors.js";
 import type * as Event from "./Event.js";
 import type { Run } from "./feed.js";
-import { projected } from "./memo.js";
+import { memoized, projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
 
 export type Contract = Action.Any | Event.Any;
+
+export type Deferred<T> = [T][T extends unknown ? 0 : never];
 
 /**
  * Authorization for protected contracts: it refuses, and fails with nothing else. It runs only for
@@ -26,6 +28,50 @@ export type ErasedAuthorize = (
   contract: Contract
 ) => Effect.Effect<void, unknown, unknown>;
 
+export type ErasedAuthorizer =
+  | ErasedAuthorize
+  | Effect.Effect<ErasedAuthorize, unknown, unknown>;
+
+const checkedAuthorizer = (rule: ErasedAuthorize): ErasedAuthorize => {
+  if (!Predicate.isFunction(rule)) {
+    throw new TypeError(
+      `Missing authorize: not a function (pass your rule, Action.allowAll, or an Effect returning one)`
+    );
+  }
+
+  return rule;
+};
+
+export const authorizerOf = (
+  singular: "action" | "event",
+  listed: readonly Contract[],
+  authorize: ErasedAuthorizer | undefined
+): Authorizer | undefined => {
+  const holdsProtected = listed.some(({ caller }) => caller !== Anyone);
+
+  if (holdsProtected && authorize === undefined) {
+    throw new Error(
+      `Protected ${singular}s require authorize, or Action.allowAll`
+    );
+  }
+
+  if (!holdsProtected && authorize !== undefined) {
+    throw new Error(
+      `A public-only target takes no authorize (remove it, or list a protected ${singular})`
+    );
+  }
+
+  if (authorize === undefined) {
+    return undefined;
+  }
+
+  return memoized(
+    Effect.isEffect(authorize)
+      ? Effect.map(authorize, checkedAuthorizer)
+      : Effect.succeed(checkedAuthorizer(authorize))
+  );
+};
+
 interface Admitted<B> {
   readonly built: B;
   readonly admit: Admit;
@@ -33,7 +79,7 @@ interface Admitted<B> {
 
 type Prepared<B> = Memoized<Admitted<B>, unknown, unknown>;
 
-export interface ActionEntry {
+interface ActionEntry {
   readonly _tag: "Action";
   readonly contract: Action.Any;
   readonly prepared: Prepared<Handling>;
@@ -52,11 +98,11 @@ type Authorizer = Memoized<ErasedAuthorize, unknown, unknown>;
 const preparedOf = <B>(
   contract: Contract,
   built: Memoized<B, unknown, unknown>,
-  authorizer: Authorizer
+  authorizer: Authorizer | undefined
 ): Prepared<B> => {
   const { caller } = contract;
 
-  if (caller === Anyone) {
+  if (caller === Anyone || authorizer === undefined) {
     return projected(built, (value) =>
       Effect.succeed<Admitted<B>>({ built: value, admit: Effect.void })
     );
@@ -82,7 +128,7 @@ const preparedOf = <B>(
 export const actionEntry = (
   action: Action.Any,
   handling: Memoized<Handling, unknown, unknown>,
-  authorizer: Authorizer
+  authorizer: Authorizer | undefined
 ): ActionEntry => ({
   _tag: "Action",
   contract: action,
@@ -92,7 +138,7 @@ export const actionEntry = (
 export const eventEntry = (
   event: Event.Any,
   run: Memoized<Run, unknown, unknown>,
-  authorizer: Authorizer
+  authorizer: Authorizer | undefined
 ): EventEntry => ({
   _tag: "Event",
   contract: event,

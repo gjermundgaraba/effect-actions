@@ -1,7 +1,5 @@
 import { Clock, Duration, Effect, Semaphore } from "effect";
 
-import { uniqueKey } from "./memo.js";
-
 export interface Entry<A> {
   readonly seq: number;
   readonly cursor: string;
@@ -37,17 +35,12 @@ export interface Position {
   readonly last: number;
 }
 
-export interface Stored<A> {
+interface Stored<A> {
   readonly at: number;
   readonly logged: Logged<A>;
 }
 
-/**
- * One entry as a log's storage lists it: as it was kept, or with `logged` `undefined` where the
- * storage could not read it back, such as data an earlier deployment wrote in another shape,
- * which a subscriber receives as a gap at its cursor.
- */
-export interface Listed<A> {
+interface Listed<A> {
   readonly at: number;
   readonly logged: Logged<A> | undefined;
 }
@@ -176,7 +169,7 @@ export const makeLogStore = <A>(
       return Effect.succeed(found);
     }
 
-    const minted = { epoch: uniqueKey(), last: 0 };
+    const minted = { epoch: globalThis.crypto.randomUUID(), last: 0 };
 
     return Effect.as(storage.put(minted), minted);
   });

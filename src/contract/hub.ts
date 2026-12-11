@@ -1,11 +1,10 @@
 import { Cause, Context, Effect, Layer, Queue, Stream } from "effect";
-import type { Scope } from "effect";
+import type { Array as Arr, Scope } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
 import { makeLogStore, memoryStorage } from "./log.js";
 import type { Bounds, LogStorage, LogStore } from "./log.js";
-import { uniqueKey } from "./memo.js";
 import { reported } from "./reported.js";
 
 /** What `notify` and `publish` take: the key whose subscribers they reach. */
@@ -36,7 +35,9 @@ export interface Logging {
 export interface RevisionStorage {
   readonly epoch: string;
   readonly get: (name: string) => Effect.Effect<number>;
-  readonly bump: (names: readonly string[]) => Effect.Effect<void>;
+  readonly bump: (
+    names: Arr.NonEmptyReadonlyArray<string>
+  ) => Effect.Effect<void>;
 }
 
 export const memoryRevisions = (): RevisionStorage => {
@@ -62,10 +63,11 @@ const noKey = (event: Event.Any) => `${event.name}\u0000`;
 
 const ofKey = (event: Event.Any, key: string) => `${event.name}\u0000=${key}`;
 
-const namesOf = (event: Event.Any, key: string | undefined) => [
-  everyKey(event),
-  key === undefined ? noKey(event) : ofKey(event, key),
-];
+const namesOf = (event: Event.Any, key: string | undefined) =>
+  [
+    everyKey(event),
+    key === undefined ? noKey(event) : ofKey(event, key),
+  ] as const;
 
 /**
  * Where an event's occurrences are announced as they happen: `notify` wakes the subscribers of a
@@ -122,9 +124,6 @@ interface Kept {
   feeding: boolean;
 }
 
-export const reaches = (target: string | undefined, key: string | undefined) =>
-  target === undefined || key === undefined || target === key;
-
 const holding = <A>(
   set: Set<A>,
   value: A
@@ -138,7 +137,7 @@ const holding = <A>(
     () => Effect.sync(() => set.delete(value))
   );
 
-export interface MakeEventsOptions {
+interface MakeEventsOptions {
   readonly log: (event: Event.Any) => LogStorage<ErasedEmitted>;
   readonly revisions?: RevisionStorage | undefined;
   readonly changed?: (() => void) | undefined;
@@ -155,7 +154,7 @@ export const makeEvents = (
     const revisions = options.revisions ?? memoryRevisions();
     const scope = yield* Effect.scope;
     const reactivity = yield* Reactivity.Reactivity;
-    const build = uniqueKey();
+    const build = globalThis.crypto.randomUUID();
 
     if (options.changed !== undefined) {
       const { changed } = options;

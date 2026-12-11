@@ -10,7 +10,7 @@ export const eventCodes = {
   callbackEndpoint: -32_027,
 } as const;
 
-export interface SentError {
+interface SentError {
   readonly code: number;
   readonly message: string;
   readonly data?: Schema.Json | undefined;
@@ -20,13 +20,23 @@ type Reason = Event.SubscriptionError["reason"];
 
 interface Sent<A extends Reason> {
   readonly code: number;
-  readonly data: Schema.Codec<A, unknown>;
+  readonly encode: (value: unknown) => Schema.Json;
+  readonly decode: (input: unknown) => Option.Option<A>;
 }
 
+const wireReason = <A extends Reason>(
+  code: number,
+  schema: Schema.Codec<A, unknown>
+): Sent<A> => ({
+  code,
+  encode: Schema.encodeUnknownSync(Schema.toCodecJson(schema)),
+  decode: Schema.decodeUnknownOption(schema),
+});
+
 const sent = {
-  NotSubscribed: {
-    code: eventCodes.notFound,
-    data: Schema.Struct({ kind: Schema.Literal("subscription") }).pipe(
+  NotSubscribed: wireReason(
+    eventCodes.notFound,
+    Schema.Struct({ kind: Schema.Literal("subscription") }).pipe(
       Schema.decodeTo(
         Schema.instanceOf(Event.NotSubscribed),
         SchemaTransformation.transform({
@@ -34,11 +44,11 @@ const sent = {
           encode: () => ({ kind: "subscription" as const }),
         })
       )
-    ),
-  },
-  NotServed: {
-    code: eventCodes.notFound,
-    data: Schema.Struct({ kind: Schema.Literal("event") }).pipe(
+    )
+  ),
+  NotServed: wireReason(
+    eventCodes.notFound,
+    Schema.Struct({ kind: Schema.Literal("event") }).pipe(
       Schema.decodeTo(
         Schema.instanceOf(Event.NotServed),
         SchemaTransformation.transform({
@@ -46,11 +56,11 @@ const sent = {
           encode: () => ({ kind: "event" as const }),
         })
       )
-    ),
-  },
-  Unsupported: {
-    code: eventCodes.unsupported,
-    data: Schema.Struct(Struct.omit(Event.Unsupported.fields, ["_tag"])).pipe(
+    )
+  ),
+  Unsupported: wireReason(
+    eventCodes.unsupported,
+    Schema.Struct(Struct.omit(Event.Unsupported.fields, ["_tag"])).pipe(
       Schema.decodeTo(
         Schema.instanceOf(Event.Unsupported),
         SchemaTransformation.transform({
@@ -58,11 +68,11 @@ const sent = {
           encode: ({ feature, value }) => ({ feature, value }),
         })
       )
-    ),
-  },
-  CallbackFailed: {
-    code: eventCodes.callbackEndpoint,
-    data: Schema.Struct({ reason: Event.CallbackCategory }).pipe(
+    )
+  ),
+  CallbackFailed: wireReason(
+    eventCodes.callbackEndpoint,
+    Schema.Struct({ reason: Event.CallbackCategory }).pipe(
       Schema.decodeTo(
         Schema.instanceOf(Event.CallbackFailed),
         SchemaTransformation.transform({
@@ -71,8 +81,8 @@ const sent = {
           encode: ({ category }) => ({ reason: category }),
         })
       )
-    ),
-  },
+    )
+  ),
 } satisfies {
   readonly [T in Reason["_tag"]]: Sent<Extract<Reason, { readonly _tag: T }>>;
 };
@@ -92,12 +102,12 @@ export const sentError = (
     };
   }
 
-  const { code, data } = sent[error.reason._tag];
+  const entry = sent[error.reason._tag];
 
   return {
-    code,
+    code: entry.code,
     message: error.message,
-    data: Schema.encodeUnknownSync(Schema.toCodecJson(data))(error.reason),
+    data: entry.encode(error.reason),
   };
 };
 
@@ -122,11 +132,9 @@ export const reasonOf = (
     return refusalOf(error);
   }
 
-  for (const { code, data } of Object.values(sent)) {
-    const reason =
-      code === error.code
-        ? Schema.decodeUnknownOption(data)(error.data)
-        : Option.none();
+  for (const { code, decode } of Object.values(sent)) {
+    const reason: Option.Option<Reason> =
+      code === error.code ? decode(error.data) : Option.none();
 
     if (Option.isSome(reason)) {
       return Event.SubscriptionError.of(name, reason.value);

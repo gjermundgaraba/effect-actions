@@ -2,16 +2,19 @@ import { Array as Arr, Effect, Match, Option, Predicate, Schema } from "effect";
 import type { DateTime, Duration, Schedule, Scope, Stream } from "effect";
 
 import type * as Action from "./Action.js";
-import { authorizerOf } from "./authorizer.js";
-import type { Deferred, ErasedAuthorizer } from "./authorizer.js";
 import { assertCaller } from "./caller.js";
 import { codecOf } from "./codec.js";
-import type { Codec, CodecOf, Fields, NoInput, ErasedValue } from "./codec.js";
+import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
 import type { Refusal, Unavailable } from "./errors.js";
 import { sourcesOf } from "./feed.js";
+import type { BuiltSources } from "./feed.js";
 import type { Events, KeyOptions } from "./hub.js";
-import { eventEntry, Implementation } from "./implementation.js";
-import type { Protected } from "./implementation.js";
+import { authorizerOf, eventEntry, Implementation } from "./implementation.js";
+import type {
+  Deferred,
+  ErasedAuthorizer,
+  Protected,
+} from "./implementation.js";
 import { assertEventName, assertOnce } from "./names.js";
 import type { Gap, OccurrenceSchema } from "./occurrence.js";
 
@@ -752,7 +755,7 @@ export function implement<
 ): Implemented<T, RequestServices, R, EX, RX, never, never, never>;
 export function implement(
   events: Target,
-  sources: ErasedValue,
+  sources: BuiltSources | Effect.Effect<BuiltSources, unknown, unknown>,
   options?: { readonly authorize?: ErasedAuthorizer }
 ): Implementation<Any, unknown, unknown, unknown, unknown, unknown, unknown> {
   const listed = Arr.ensure(events);

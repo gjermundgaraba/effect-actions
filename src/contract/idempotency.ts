@@ -83,14 +83,9 @@ export const layerIdempotency: Layer.Layer<Idempotency> = Layer.sync(
 
 export const keepingAnswers = (
   action: Action.Any,
+  field: string,
   store: Idempotency["Service"]
 ): Keeping => {
-  const field = action.idempotencyKey;
-
-  if (field === undefined) {
-    return (handle) => handle;
-  }
-
   const Outcome = Schema.fromJsonString(
     Schema.toCodecJson(
       Schema.Exit(

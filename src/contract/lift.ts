@@ -15,7 +15,7 @@ export interface Field {
   readonly many: boolean;
 }
 
-export type Lift =
+type Lift =
   | {
       readonly _tag: "Media";
       readonly fields: readonly Field[];
@@ -148,6 +148,14 @@ export interface Lifted {
   readonly value: typeof Media.Type;
 }
 
+const mediaOf = (value: ErasedValue, many: boolean) => {
+  if (many) {
+    return isMediaArray(value) ? value : [];
+  }
+
+  return isMedia(value) ? [value] : [];
+};
+
 export const liftedFrom = (
   fields: readonly Field[],
   success: ErasedValue
@@ -158,13 +166,9 @@ export const liftedFrom = (
         ? success[name]
         : undefined;
 
-    const value = name === undefined ? success : field;
-    const listed = isMediaArray(value) ? value : [];
-    const single = isMedia(value) ? [value] : [];
-
-    return (many ? listed : single).map((media) => ({
+    return mediaOf(name === undefined ? success : field, many).map((item) => ({
       kind,
       field: name,
-      value: media,
+      value: item,
     }));
   });

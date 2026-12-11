@@ -134,7 +134,11 @@ describe("Action.client given actions", () => {
             built.push("clock");
 
             return {
-              "message.posted": { check: makeMessages().check },
+              get "message.posted"() {
+                built.push("posted");
+
+                return { check: makeMessages().check };
+              },
               "clock.ticked": { check: tick },
             };
           })
@@ -1249,4 +1253,37 @@ describe("a protected event type", () => {
         ).toMatchObject({ data: { actorId: "alice" } });
       }).pipe(Effect.provide(Event.layerMemory))
   );
+});
+
+describe("Event.implement source validation", () => {
+  const Ping = Event.make("ping", {
+    caller: Action.Anyone,
+    description: "A ping",
+    payload: Schema.String,
+  });
+
+  it("refuses a source with multiple modes or no mode", async () => {
+    const both = Event.implement(
+      Ping,
+      // @ts-expect-error -- Deliberately pass both check and log.
+      { check: () => Effect.succeed({ cursor: null, events: [] }), log: {} }
+    );
+
+    const neither = Event.implement(
+      Ping,
+      // @ts-expect-error -- Deliberately pass an empty source.
+      {}
+    );
+
+    for (const bad of [both, neither]) {
+      const exit = await Effect.runPromiseExit(
+        Effect.scoped(Action.client(bad)).pipe(
+          Effect.provide(Event.layerMemory)
+        )
+      );
+
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(String(exit)).toContain("exactly one of check, current or log");
+    }
+  });
 });
