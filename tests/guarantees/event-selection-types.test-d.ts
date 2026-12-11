@@ -65,7 +65,7 @@ const clock = Event.implement(Ticked, Effect.as(Feed, { check }));
 const changes = Event.implement(
   Changed,
   { check },
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 export const inProcess = () => {
@@ -126,7 +126,7 @@ export const overHttp = () => {
   > = Ticked;
 
   const wider = Event.implement(widened, Effect.as(Feed, { check }), {
-    authorize: Event.allowAll,
+    authorize: Action.allowAll,
   });
 
   const widerRoutes = ActionHttp.layer(Http, wider, { contracts: [Ticked] });
@@ -206,11 +206,11 @@ export const oneImplementation = () => {
   };
 
   const written = Event.implement([Ticked, Changed], sources, {
-    authorize: Event.allowAll,
+    authorize: Action.allowAll,
   });
 
   const built = Event.implement([Ticked, Changed], Effect.as(Boot, sources), {
-    authorize: Event.allowAll,
+    authorize: Action.allowAll,
   });
 
   const Http = ActionHttp.make([Ticked]);
@@ -262,7 +262,7 @@ export const publicBesideProtected = () => {
         check: () => Effect.succeed({ cursor: "0", events: [] }),
       },
     },
-    { authorize: Event.allowAll }
+    { authorize: Action.allowAll }
   );
 
   const http = ActionHttp.layer(

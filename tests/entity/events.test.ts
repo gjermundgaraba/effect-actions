@@ -16,6 +16,7 @@ import type { HttpClientResponse } from "effect/http";
 import { RpcClient } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
+import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import { PushedOf } from "../../src/contract/push.js";
 import * as ActionEntity from "../../src/entity/ActionEntity.js";
@@ -151,7 +152,7 @@ const makeTicker = ({
             })
         ),
     },
-    { authorize: Event.allowAll }
+    { authorize: Action.allowAll }
   );
 
   const receiver = async (request: Request) => {

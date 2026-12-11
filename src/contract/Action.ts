@@ -25,6 +25,7 @@ import { actionEntry, Implementation } from "./implementation.js";
 import type {
   Authorize,
   BuildError,
+  Contract,
   BuildServices,
   Protected,
 } from "./implementation.js";
@@ -524,8 +525,8 @@ type Implemented<
 
 type Built = ErasedHandlers<unknown> | WrittenHandler<unknown>;
 
-/** Every authenticated caller may call a protected action. */
-export const allowAll: Authorize<Any> = () => Effect.void;
+/** Every authenticated caller may call a protected action or subscribe to a protected event type. */
+export const allowAll: Authorize<Contract> = () => Effect.void;
 
 /**
  * Bind handlers to contracts, behind authorization: one action and its handler, or a list of
@@ -600,7 +601,7 @@ export function implement<
 export function implement(
   actions: Target,
   handlers: Built | Effect.Effect<Built, unknown, unknown>,
-  options?: { readonly authorize?: ErasedAuthorizer<Any> }
+  options?: { readonly authorize?: ErasedAuthorizer }
 ): Implementation<Any, {}, unknown, unknown, unknown, unknown, unknown> {
   const listed = Arr.ensure(actions);
   const names = listed.map((action) => action.name);
@@ -608,7 +609,7 @@ export function implement(
   assertOnce("action", listed);
 
   const authorizer = authorizerOf(
-    { singular: "action", module: "Action" },
+    "action",
     listed.some((action) => action.caller !== Anyone),
     options?.authorize
   );

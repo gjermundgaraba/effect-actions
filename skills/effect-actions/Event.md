@@ -111,6 +111,7 @@ The name's form is in the message `Invalid event name` throws. A contract says n
 When the upstream can be asked what happened since a position, such as a table with a sequence column, a change feed or a history API, give `check`: one function, from the subscription's input and a cursor to the occurrences since it and the cursor after them. It answers every subscriber, one that polls and one that holds a stream open alike, running as that subscriber.
 
 ```ts example=build-events/src/builds/events.ts
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { Effect } from "effect";
 
@@ -153,7 +154,7 @@ export const buildEvents = Event.implement(
         }),
     };
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 ```
 
@@ -170,6 +171,7 @@ Where the store appends entries under increasing integer ids that last as long a
 When an occurrence is the whole value, such as a status or a list small enough to send whole, give `current`: the value as it is, for the subscription's input. A subscriber is sent it first, then again after each `notify` that reaches its key, never each change it missed one by one: the library keeps the revision that is its cursor, so the store keeps none.
 
 ```ts example=build-events/src/builds/status.ts
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { Effect } from "effect";
 
@@ -192,7 +194,7 @@ export const statusEvents = Event.implement(
       key: ({ pipeline }) => pipeline,
     };
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 ```
 
@@ -203,6 +205,7 @@ export const statusEvents = Event.implement(
 When no store keeps the occurrences, such as a request made and answered at once or an upstream that only pushes, give `log`: the library keeps each occurrence published to it for subscribers resuming from a cursor, and gives each subscriber what its `match` accepts, shaped by its `transform`.
 
 ```ts example=build-events/src/deploys/events.ts
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { Effect } from "effect";
 
@@ -225,7 +228,7 @@ export const deployEvents = Event.implement(
         ),
     };
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 ```
 

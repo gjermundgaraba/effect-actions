@@ -18,6 +18,7 @@ import { KeyValueStore } from "effect/persistence";
 import { TestClock } from "effect/testing";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
+import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
@@ -823,7 +824,7 @@ const Unkept = Authentication.make("webhook-persist.Unkept", CurrentActor, {
 const implementation = Event.implement(
   Changed,
   { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 const Member = Schema.Struct({

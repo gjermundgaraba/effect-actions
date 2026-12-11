@@ -4,6 +4,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { Dns } from "effect/net";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
+import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
@@ -28,7 +29,7 @@ const Http = ActionHttp.make([Changed], { authentication: Login });
 const changed = Event.implement(
   Changed,
   { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 const Json = Schema.fromJsonString(Schema.Json);

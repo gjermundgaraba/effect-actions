@@ -294,7 +294,7 @@ const seeing = [
   Event.implement(
     Seen,
     { log: {}, key: ({ room }) => room },
-    { authorize: Event.allowAll }
+    { authorize: Action.allowAll }
   ),
 ];
 

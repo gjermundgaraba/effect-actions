@@ -5,25 +5,28 @@ import { memoized } from "./memo.js";
 
 export type Deferred<T> = [T][T extends unknown ? 0 : never];
 
-export type ErasedAuthorizer<C> =
-  | ErasedAuthorize<C>
-  | Effect.Effect<ErasedAuthorize<C>, unknown, unknown>;
+export type ErasedAuthorizer =
+  | ErasedAuthorize
+  | Effect.Effect<ErasedAuthorize, unknown, unknown>;
 
-export interface Holding {
-  readonly singular: "action" | "event";
-  readonly module: "Action" | "Event";
-}
+const checked = (rule: ErasedAuthorize): ErasedAuthorize => {
+  if (!Predicate.isFunction(rule)) {
+    throw new Error(
+      `Missing authorize: not a function (pass your rule, Action.allowAll, or an Effect returning one)`
+    );
+  }
 
-export const authorizerOf = <C>(
-  holding: Holding,
+  return rule;
+};
+
+export const authorizerOf = (
+  singular: "action" | "event",
   holdsProtected: boolean,
-  authorize: ErasedAuthorizer<C> | undefined
+  authorize: ErasedAuthorizer | undefined
 ) => {
-  const { singular, module } = holding;
-
   if (holdsProtected && authorize === undefined) {
     throw new Error(
-      `Protected ${singular}s require authorize, or ${module}.allowAll`
+      `Protected ${singular}s require authorize, or Action.allowAll`
     );
   }
 
@@ -33,17 +36,7 @@ export const authorizerOf = <C>(
     );
   }
 
-  const checked = (rule: ErasedAuthorize<C>): ErasedAuthorize<C> => {
-    if (!Predicate.isFunction(rule)) {
-      throw new Error(
-        `Missing authorize: not a function (pass your rule, ${module}.allowAll, or an Effect returning one)`
-      );
-    }
-
-    return rule;
-  };
-
-  const given: ErasedAuthorizer<C> = authorize ?? (() => Effect.void);
+  const given: ErasedAuthorizer = authorize ?? (() => Effect.void);
 
   return memoized(
     Effect.isEffect(given)

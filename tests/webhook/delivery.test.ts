@@ -19,6 +19,7 @@ import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
+import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
@@ -1111,7 +1112,7 @@ describe("Webhook.layer", () => {
     Event.implement(
       event,
       { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-      { authorize: Event.allowAll }
+      { authorize: Action.allowAll }
     );
 
   const hookedRoutes = Effect.gen(function* () {
@@ -1136,7 +1137,7 @@ describe("Webhook.layer", () => {
             )
           ),
       },
-      { authorize: Event.allowAll }
+      { authorize: Action.allowAll }
     );
 
     const routes = ActionHttp.layer(

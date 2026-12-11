@@ -58,7 +58,7 @@ const changes = Event.implement(
       },
     };
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 const ticks = Event.implement(Ticked, {

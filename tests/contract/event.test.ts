@@ -71,7 +71,7 @@ describe("Event.implement", () => {
     );
     expect(() =>
       // @ts-expect-error -- The failure under test: authorize for a public event type.
-      Event.implement(Posted, { check }, { authorize: Event.allowAll })
+      Event.implement(Posted, { check }, { authorize: Action.allowAll })
     ).toThrow("list a protected event");
   });
 });

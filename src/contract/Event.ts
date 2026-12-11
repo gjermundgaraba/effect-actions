@@ -19,7 +19,7 @@ import type { Refusal, Unavailable } from "./errors.js";
 import { sourcesOf } from "./feed.js";
 import type { Events, KeyOptions } from "./hub.js";
 import { eventEntry, Implementation } from "./implementation.js";
-import type { Authorize, Protected } from "./implementation.js";
+import type { Protected } from "./implementation.js";
 import { assertEventName, assertOnce } from "./names.js";
 import type { Gap, OccurrenceSchema } from "./occurrence.js";
 
@@ -617,9 +617,6 @@ export interface WatchOptions<E = never> {
   readonly reconnect?: Schedule.Schedule<unknown> | undefined;
 }
 
-/** Every authenticated subscriber may subscribe to a protected event type. */
-export const allowAll: Authorize<Any> = () => Effect.void;
-
 type Target = Any | readonly Any[];
 
 type EventsOf<T extends Target> = T extends readonly Any[]
@@ -630,7 +627,7 @@ type TakesNoAuthorize<T extends Target> = [Protected<EventsOf<T>>] extends [
   never,
 ]
   ? unknown
-  : "A protected event takes { authorize }: your rule, or Event.allowAll";
+  : "A protected event takes { authorize }: your rule, or Action.allowAll";
 
 type NamesOf<T extends Target> = EventsOf<T>["name"];
 
@@ -742,14 +739,14 @@ export function implement<
 export function implement(
   events: Target,
   sources: ErasedValue,
-  options?: { readonly authorize?: ErasedAuthorizer<Any> }
+  options?: { readonly authorize?: ErasedAuthorizer }
 ): Implementation<Any, unknown, unknown, unknown, unknown, unknown, unknown> {
   const listed = Arr.ensure(events);
 
   assertOnce("event", listed);
 
   const authorizer = authorizerOf(
-    { singular: "event", module: "Event" },
+    "event",
     listed.some((event) => event.caller !== Anyone),
     options?.authorize
   );
