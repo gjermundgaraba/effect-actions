@@ -13,7 +13,7 @@ const isCallOptions = (options: ErasedValue): options is CallOptions<unknown> =>
   Predicate.hasProperty(options, "onProgress") &&
   Predicate.isFunction(options.onProgress);
 
-const onProgressOf = (
+export const onProgressOf = (
   args: readonly ErasedValue[]
 ): CallOptions<unknown>["onProgress"] => {
   const [, options] = args;

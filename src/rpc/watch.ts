@@ -1,4 +1,4 @@
-import { Cause, Effect, Match, Predicate, Schema, Stream } from "effect";
+import { Cause, Effect, Match, Predicate, Stream } from "effect";
 import { HttpClientError } from "effect/http";
 import { RpcClientError } from "effect/rpc";
 
@@ -9,19 +9,22 @@ import { deliveryUnsupported } from "../contract/subscribe.js";
 import { isTransient, receivedFrom } from "../contract/transient.js";
 import type { Transport } from "../contract/watch.js";
 
-export type StreamMethod = (
-  cursor: string | null
-) => Stream.Stream<Pushed, unknown>;
+type StreamMethod = (cursor: string | null) => Stream.Stream<Pushed, unknown>;
 
-const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
+const isRpcClientError = (
+  error: unknown
+): error is RpcClientError.RpcClientError =>
+  error instanceof RpcClientError.RpcClientError;
 
-const isAnsweredReason = Schema.is(
-  Schema.Union([
-    Schema.instanceOf(HttpClientError.TransportError),
-    Schema.instanceOf(HttpClientError.StatusCodeError),
-    Schema.instanceOf(HttpClientError.DecodeError),
-  ])
-);
+const isAnsweredReason = (
+  cause: unknown
+): cause is
+  | HttpClientError.TransportError
+  | HttpClientError.StatusCodeError
+  | HttpClientError.DecodeError =>
+  cause instanceof HttpClientError.TransportError ||
+  cause instanceof HttpClientError.StatusCodeError ||
+  cause instanceof HttpClientError.DecodeError;
 
 const cutResponses = [
   "HTTP response ended before RPC request completed",

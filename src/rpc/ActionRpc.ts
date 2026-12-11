@@ -1,12 +1,4 @@
-import {
-  Duration,
-  Effect,
-  Function,
-  Layer,
-  Predicate,
-  Schedule,
-  Schema,
-} from "effect";
+import { Duration, Effect, Layer, Predicate, Schedule, Schema } from "effect";
 import type { Context, Scope, Stream, Types } from "effect";
 import type { HttpRouter, HttpServerRequest } from "effect/http";
 import {
@@ -621,26 +613,30 @@ export function client(
         ({ supportsAck }) => !supportsAck
       ),
     ]),
-    ([call, silenceEnds]) => ({
-      ...methodsOf(
-        binding,
-        streamedTransport(
-          silenceEnds,
-          polledTransport(isRpcTransient, pollResentAfter)
+    ([call, silenceEnds]) => {
+      const fixed = Effect.succeed(erasedCallOf(call));
+
+      return {
+        ...methodsOf(
+          binding,
+          streamedTransport(
+            silenceEnds,
+            polledTransport(isRpcTransient, pollResentAfter)
+          ),
+          watchMode
+        )(() => fixed),
+        ...Object.fromEntries(
+          [...nativeOf(binding.rpcs).requests.keys()].map(
+            (tag) =>
+              [
+                tag,
+                (payload: unknown, callOptions?: Parameters<typeof call>[2]) =>
+                  call(tag, payload, callOptions),
+              ] as const
+          )
         ),
-        watchMode
-      )(Function.constant(Effect.succeed(erasedCallOf(call)))),
-      ...Object.fromEntries(
-        [...nativeOf(binding.rpcs).requests.keys()].map(
-          (tag) =>
-            [
-              tag,
-              (payload: unknown, callOptions?: Parameters<typeof call>[2]) =>
-                call(tag, payload, callOptions),
-            ] as const
-        )
-      ),
-    })
+      };
+    }
   );
 }
 
@@ -739,23 +735,23 @@ export function socketClient(
 ): Effect.Effect<object, never, Scope.Scope> {
   const {
     hooks,
-    url: _url,
-    webSocket: _webSocket,
-    socket: _socket,
+    url,
+    webSocket,
+    socket,
     serialization = RpcSerialization.json,
     ...clientOptions
   } = options;
 
   const connection =
-    options.socket === undefined
-      ? Socket.layerWebSocket(options.url).pipe(
+    socket === undefined
+      ? Socket.layerWebSocket(url).pipe(
           Layer.provide(
-            options.webSocket === undefined
+            webSocket === undefined
               ? Socket.layerWebSocketConstructorGlobal
-              : Layer.succeed(Socket.WebSocketConstructor)(options.webSocket)
+              : Layer.succeed(Socket.WebSocketConstructor)(webSocket)
           )
         )
-      : Layer.succeed(Socket.Socket)(options.socket);
+      : Layer.succeed(Socket.Socket)(socket);
 
   return Effect.flatMap(
     Layer.build(
