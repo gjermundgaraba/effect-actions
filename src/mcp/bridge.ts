@@ -29,11 +29,10 @@ import { servedOf } from "../contract/serving.js";
 import type { Picked } from "../contract/serving.js";
 import { deliveryUnsupported } from "../contract/subscribe.js";
 import {
-  subscriberOf,
+  webhookAnswers,
   Webhooks,
   webhookSubscriber,
 } from "../contract/webhooks.js";
-import type { Subscriber } from "../contract/webhooks.js";
 import {
   Active,
   codes,
@@ -105,14 +104,18 @@ const groupOf = (
   return group;
 };
 
+export type EventSchemas = Pick<
+  EventDescriptor,
+  "inputSchema" | "payloadSchema"
+>;
+
 export interface Serving extends Picked {
   readonly authentication: Authentication | undefined;
+  readonly eventSchemas?: ReadonlyMap<string, EventSchemas> | undefined;
 }
 
-export const eventSchemasOf = (
-  event: Event.Any
-): Pick<EventDescriptor, "inputSchema" | "payloadSchema"> => {
-  const inputSchema = toolJsonSchema(Schema.toCodecJson(event.input), true);
+export const eventSchemasOf = (event: Event.Any): EventSchemas => {
+  const inputSchema = toolJsonSchema(event.input, true);
 
   if (!isObjectSchema(inputSchema)) {
     throw new Error(
@@ -120,10 +123,7 @@ export const eventSchemasOf = (
     );
   }
 
-  const payloadSchema = toolJsonSchema(
-    Schema.toCodecJson(event.payload),
-    false
-  );
+  const payloadSchema = toolJsonSchema(event.payload, false);
 
   if (!isObjectSchema(payloadSchema)) {
     throw new Error(
@@ -207,7 +207,8 @@ interface Served {
 
 const listedOf = (
   feed: Feed,
-  delivery: EventDescriptor["delivery"]
+  delivery: EventDescriptor["delivery"],
+  schemas: EventSchemas
 ): Served => {
   const { event } = feed;
 
@@ -232,7 +233,7 @@ const listedOf = (
       name: event.name,
       description: event.description,
       delivery,
-      ...eventSchemasOf(event),
+      ...schemas,
     },
   };
 };
@@ -352,7 +353,15 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
       ];
 
       const served = new Map(
-        feeds.map((feed) => [feed.event.name, listedOf(feed, deliveryOf(feed))])
+        feeds.map((feed) => [
+          feed.event.name,
+          listedOf(
+            feed,
+            deliveryOf(feed),
+            serving.eventSchemas?.get(feed.event.name) ??
+              eventSchemasOf(feed.event)
+          ),
+        ])
       );
 
       const servedNamed = (name: string) => {
@@ -369,23 +378,32 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
           : Effect.succeed(found);
       };
 
-      const asWebhook = <A, R>(
-        feed: Feed,
-        run: (subscriber: Subscriber) => Effect.Effect<A, unknown, R>
-      ) =>
-        Effect.catchCause(
-          asCaller(
-            authentication,
-            feed.event,
-            Effect.flatMap(subscriberOf(feed, webhooks), run)
-          ),
-          (cause) => Effect.flatMap(wireErrorOf(cause), Effect.fail)
-        );
-
       const fromBuilt = <A, E, R>(handled: Effect.Effect<A, E, R>) =>
         Effect.updateContext(handled, (request: Context.Context<never>) =>
           Context.merge(built, request)
         );
+
+      const inCaller = <A, E, R>(feed: Feed, run: Effect.Effect<A, E, R>) =>
+        Effect.catchCause(asCaller(authentication, feed.event, run), (cause) =>
+          Effect.flatMap(wireErrorOf(cause), Effect.fail)
+        );
+
+      const withEvent = <A, R>(
+        name: string,
+        args: Arguments,
+        run: (
+          entry: Served,
+          input: Event.Any["input"]["Type"]
+        ) => Effect.Effect<A, EventsError, R>
+      ) =>
+        Effect.gen(function* () {
+          yield* routedTo(name);
+
+          const entry = yield* servedNamed(name);
+          const input = yield* entry.decode(args);
+
+          return yield* run(entry, input);
+        }).pipe(fromBuilt);
 
       const handlers = Requests.of({
         "events/list": () =>
@@ -395,77 +413,69 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
             _meta,
           })),
         "events/poll": ({ name, arguments: args, cursor, maxEvents }) =>
-          Effect.gen(function* () {
-            yield* routedTo(name);
-
-            const { feed, decode, wire } = yield* servedNamed(name);
-            const input = yield* decode(args);
-
-            const { page, events } = yield* Effect.gen(function* () {
-              const polled = yield* asCaller(
-                authentication,
-                feed.event,
-                feed.poll(input, cursor ?? null, { maxEvents })
+          withEvent(name, args, ({ feed, wire }, input) =>
+            Effect.gen(function* () {
+              const { page, events } = yield* inCaller(
+                feed,
+                Effect.flatMap(
+                  feed.poll(input, cursor ?? null, { maxEvents }),
+                  (polled) =>
+                    Effect.map(
+                      Effect.forEach(polled.events, wire),
+                      (wired) => ({
+                        page: polled,
+                        events: wired,
+                      })
+                    )
+                )
               );
 
               return {
-                page: polled,
-                events: yield* Effect.forEach(polled.events, wire),
+                resultType: "complete" as const,
+                events,
+                cursor: page.cursor,
+                truncated: page.truncated,
+                hasMore: page.hasMore,
+                nextPollMs: Duration.toMillis(page.nextPoll),
+                _meta: yield* meta,
               };
-            }).pipe(
-              Effect.catchCause((cause) =>
-                Effect.flatMap(wireErrorOf(cause), Effect.fail)
-              )
-            );
-
-            return {
-              resultType: "complete" as const,
-              events,
-              cursor: page.cursor,
-              truncated: page.truncated,
-              hasMore: page.hasMore,
-              nextPollMs: Duration.toMillis(page.nextPoll),
-              _meta: yield* meta,
-            };
-          }).pipe(fromBuilt),
+            })
+          ),
         "events/stream": (
           { name, arguments: args, cursor },
           { client, requestId }
         ) =>
-          Effect.gen(function* () {
-            yield* routedTo(name);
+          withEvent(name, args, ({ feed, wire }, input) =>
+            Effect.gen(function* () {
+              if (send === undefined) {
+                return yield* new EventsError(
+                  sentError(deliveryUnsupported(name, "push"))
+                );
+              }
 
-            const { feed, decode, wire } = yield* servedNamed(name);
-            const input = yield* decode(args);
-
-            if (send === undefined) {
-              return yield* new EventsError(
-                sentError(deliveryUnsupported(name, "push"))
-              );
-            }
-
-            return yield* delivered(
-              {
-                send,
-                clientId: client.id,
-                requestId,
-                wire,
-                _meta: yield* meta,
-              },
-              (deliver) =>
-                asCaller(
-                  authentication,
-                  feed.event,
-                  Effect.scoped(
-                    Effect.flatMap(feed.open(input), ({ stream: open }) =>
-                      pushed(open, cursor ?? null, deliver, {
-                        positions: "heartbeat",
-                      })
+              return yield* delivered(
+                {
+                  send,
+                  clientId: client.id,
+                  requestId,
+                  wire,
+                  _meta: yield* meta,
+                },
+                (deliver) =>
+                  asCaller(
+                    authentication,
+                    feed.event,
+                    Effect.scoped(
+                      Effect.flatMap(feed.open(input), ({ stream: open }) =>
+                        pushed(open, cursor ?? null, deliver, {
+                          positions: "heartbeat",
+                        })
+                      )
                     )
                   )
-                )
-            );
-          }).pipe(fromBuilt),
+              );
+            })
+          ),
         "events/subscribe": ({
           name,
           arguments: args,
@@ -473,50 +483,36 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
           cursor,
           ttlMs,
         }) =>
-          Effect.gen(function* () {
-            yield* routedTo(name);
-
-            const { feed, decode } = yield* servedNamed(name);
-            const input = yield* decode(args);
-
-            const grant = yield* asWebhook(
-              feed,
-              ({ webhooks: service, ...subscriber }) =>
-                service.subscribe({
-                  ...subscriber,
+          withEvent(name, args, ({ feed }, input) =>
+            Effect.gen(function* () {
+              const grant = yield* inCaller(
+                feed,
+                webhookAnswers(feed, webhooks).subscribe({
                   input,
                   delivery: { url, secret },
                   cursor: cursor ?? null,
                   ttlMs,
                 })
-            );
+              );
 
-            return {
-              resultType: "complete" as const,
-              ...grant,
-              _meta: yield* meta,
-            };
-          }).pipe(fromBuilt),
+              return {
+                resultType: "complete" as const,
+                ...grant,
+                _meta: yield* meta,
+              };
+            })
+          ),
         "events/unsubscribe": ({ name, arguments: args, delivery }) =>
-          Effect.gen(function* () {
-            yield* routedTo(name);
+          withEvent(name, args, ({ feed }, input) =>
+            Effect.gen(function* () {
+              yield* inCaller(
+                feed,
+                webhookAnswers(feed, webhooks).unsubscribe({ input, delivery })
+              );
 
-            const { feed, decode } = yield* servedNamed(name);
-            const input = yield* decode(args);
-
-            yield* asWebhook(
-              feed,
-              ({ webhooks: service, feed: subscribed, principal }) =>
-                service.unsubscribe({
-                  feed: subscribed,
-                  principal,
-                  input,
-                  delivery,
-                })
-            );
-
-            return { resultType: "complete" as const, _meta: yield* meta };
-          }).pipe(fromBuilt),
+              return { resultType: "complete" as const, _meta: yield* meta };
+            })
+          ),
       });
 
       yield* Effect.asVoid(

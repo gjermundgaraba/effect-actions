@@ -56,7 +56,7 @@ import { toolSuccessOf } from "../contract/stream.js";
 import { servingWebhooks } from "../contract/webhooks.js";
 import { withStderrConsole } from "../stdio/console.js";
 import { eventSchemasOf, withEvents } from "./bridge.js";
-import type { Serving } from "./bridge.js";
+import type { EventSchemas, Serving } from "./bridge.js";
 import { progressNotifier } from "./progress.js";
 import {
   defaultPath,
@@ -69,6 +69,7 @@ import {
   protocols,
   toolJsonSchema,
 } from "./protocol.js";
+import type { Layout } from "./protocol.js";
 
 export { client } from "./client.js";
 
@@ -226,30 +227,51 @@ type ServerError<Apps extends Served, O> =
   | BuildError<Member<Apps>, SelectedOf<O, Apps>>
   | Cause.IllegalArgumentError;
 
-const assertToolsServable = (actions: readonly Action.Any[]): void => {
-  const inputs = actions.flatMap(({ input, name }) =>
-    isObjectSchema(toolJsonSchema(Schema.toCodecJson(input), true))
-      ? []
-      : [name]
-  );
+interface ServableTool {
+  readonly inputSchema: McpSchema.Tool["inputSchema"];
+  readonly toolSuccess: Codec;
+  readonly layout: Layout;
+}
 
-  if (inputs.length > 0) {
-    throw new Error(
-      `MCP tool input must be one object with keys, such as a struct: ${inputs.join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`
-    );
+const servableToolsOf = (
+  actions: readonly Action.Any[]
+): ReadonlyMap<string, ServableTool> => {
+  const invalidInputs: string[] = [];
+  const misplaced: string[] = [];
+  const servable = new Map<string, ServableTool>();
+
+  for (const action of actions) {
+    const inputSchema = toolJsonSchema(action.input, true);
+
+    if (!isObjectSchema(inputSchema)) {
+      invalidInputs.push(action.name);
+      continue;
+    }
+
+    const toolSuccess = toolSuccessOf(action.success);
+    const layout = layoutOf(toolSuccess);
+
+    if (isMisplaced(action, layout)) {
+      misplaced.push(action.name);
+      continue;
+    }
+
+    servable.set(action.name, { inputSchema, toolSuccess, layout });
   }
 
-  const misplaced = actions.flatMap((action) =>
-    isMisplaced(action, layoutOf(toolSuccessOf(action.success)))
-      ? [action.name]
-      : []
-  );
+  if (invalidInputs.length > 0) {
+    throw new Error(
+      `MCP tool input must be one object with keys, such as a struct: ${invalidInputs.join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`
+    );
+  }
 
   if (misplaced.length > 0) {
     throw new Error(
       `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of contracts)`
     );
   }
+
+  return servable;
 };
 
 const nativeInternalErrorText =
@@ -316,28 +338,20 @@ const contentBlockOf = ({
 
 const toolOf = (
   action: Action.Any,
+  inputSchema: McpSchema.Tool["inputSchema"],
   outputSchema: McpSchema.Tool["outputSchema"]
 ) =>
-  Effect.map(
-    Schema.decodeUnknownEffect(McpSchema.ToolJson)(
-      toolJsonSchema(Schema.toCodecJson(action.input), true)
-    ),
-    (inputSchema) =>
-      new McpSchema.Tool({
-        name: action.name,
-        description: action.description,
-        inputSchema,
-        outputSchema,
-        annotations: {
-          ...(action.mcp.title === undefined
-            ? {}
-            : { title: action.mcp.title }),
-          ...hintsOf(action),
-        },
-        _meta:
-          action.mcp._meta === undefined ? undefined : { ...action.mcp._meta },
-      })
-  );
+  new McpSchema.Tool({
+    name: action.name,
+    description: action.description,
+    inputSchema,
+    outputSchema,
+    annotations: {
+      ...(action.mcp.title === undefined ? {} : { title: action.mcp.title }),
+      ...hintsOf(action),
+    },
+    _meta: action.mcp._meta === undefined ? undefined : { ...action.mcp._meta },
+  });
 
 const internalError = (cause: Cause.Cause<ErasedValue>) =>
   Effect.logError(cause).pipe(
@@ -356,30 +370,31 @@ const encoder = (schema: Codec) => {
 
 const registerTools = Effect.fnUntraced(function* (
   bound: Bound,
+  servable: ReadonlyMap<string, ServableTool>,
   authentication: Authentication | undefined
 ) {
   const registry = yield* McpServer.McpServer;
   const built = yield* Effect.context<unknown>();
 
   for (const [action, dispatched] of bound) {
-    const toolSuccess = toolSuccessOf(action.success);
+    const validated = servable.get(action.name);
+
+    if (validated === undefined) {
+      continue;
+    }
+
+    const { inputSchema, toolSuccess, layout } = validated;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const run = wholeOf(dispatched) as ErasedHandler<never>;
-    const layout = layoutOf(toolSuccess);
-
-    const structured =
-      layout.structured === undefined
-        ? undefined
-        : Schema.toCodecJson(layout.structured);
 
     const outputSchema =
-      structured === undefined
+      layout.structured === undefined
         ? undefined
         : yield* Schema.decodeUnknownEffect(McpSchema.ToolOutputJson)(
-            toolJsonSchema(structured, false)
+            toolJsonSchema(layout.structured, false)
           ).pipe(Effect.orDie);
 
-    const tool = yield* toolOf(action, outputSchema).pipe(Effect.orDie);
+    const tool = toolOf(action, inputSchema, outputSchema);
 
     const decode = Schema.decodeUnknownEffect(
       Schema.toCodecJson(action.input),
@@ -400,7 +415,10 @@ const registerTools = Effect.fnUntraced(function* (
     const call = (input: ErasedValue) =>
       asCaller(authentication, action, reported(input));
 
-    const liftedFieldNames = new Set(layout.fields.map(({ name }) => name));
+    const liftedFieldNames =
+      layout.fields.length === 0
+        ? undefined
+        : new Set(layout.fields.map(({ name }) => name));
 
     const resultOf = (encoded: ErasedValue, success: ErasedValue) => {
       if (layout.text !== undefined && Predicate.isString(encoded)) {
@@ -410,22 +428,26 @@ const registerTools = Effect.fnUntraced(function* (
         });
       }
 
-      const blocks = liftedFrom(layout.fields, success).map(contentBlockOf);
+      const blocks =
+        layout.fields.length === 0
+          ? []
+          : liftedFrom(layout.fields, success).map(contentBlockOf);
 
-      if (structured === undefined) {
+      if (layout.structured === undefined) {
         return new McpSchema.CallToolResult({
           isError: false,
           content: blocks,
         });
       }
 
-      const encodedRestOfStruct = Predicate.isObject(encoded)
-        ? Object.fromEntries(
-            Object.entries(encoded).filter(
-              ([key]) => !liftedFieldNames.has(key)
+      const encodedRestOfStruct =
+        liftedFieldNames !== undefined && Predicate.isObject(encoded)
+          ? Object.fromEntries(
+              Object.entries(encoded).filter(
+                ([key]) => !liftedFieldNames.has(key)
+              )
             )
-          )
-        : encoded;
+          : encoded;
 
       return new McpSchema.CallToolResult({
         isError: false,
@@ -468,7 +490,9 @@ const registerTools = Effect.fnUntraced(function* (
   }
 });
 
-const assertEventsServable = (events: readonly Event.Any[]): void => {
+const servableEventsOf = (
+  events: readonly Event.Any[]
+): ReadonlyMap<string, EventSchemas> => {
   assertOnce("MCP event", events);
 
   const reserved = events.find(({ name }) => name.startsWith("mcp."));
@@ -479,9 +503,7 @@ const assertEventsServable = (events: readonly Event.Any[]): void => {
     );
   }
 
-  for (const event of events) {
-    eventSchemasOf(event);
-  }
+  return new Map(events.map((event) => [event.name, eventSchemasOf(event)]));
 };
 
 const servingEvents = <P extends readonly McpProtocol.AnyProtocolAdapter[]>(
@@ -509,15 +531,13 @@ const server = <Out, E, R>(
 
   assertOnce("MCP tool", actions, heldOnce);
 
-  assertToolsServable(actions);
-
-  const names = new Set(actions.map(({ name }) => name));
+  const servable = servableToolsOf(actions);
 
   const register = Effect.gen(function* () {
     const registry = yield* McpServer.McpServer;
 
     const namesClaimedByFeatures = registry.tools.flatMap(({ tool }) =>
-      names.has(tool.name) ? [tool.name] : []
+      servable.has(tool.name) ? [tool.name] : []
     );
 
     if (namesClaimedByFeatures.length > 0) {
@@ -530,7 +550,7 @@ const server = <Out, E, R>(
 
     const { bound, feeds } = yield* servedOf(entries, authentication);
     yield* servingWebhooks(feeds);
-    yield* registerTools(bound, authentication);
+    yield* registerTools(bound, servable, authentication);
   });
 
   return Layer.empty.pipe(
@@ -709,9 +729,9 @@ export function layerHttp(
 
   assertAuthentication(served, authentication);
   assertAuthentication(events, authentication, "event");
-  assertEventsServable(events);
 
-  const serving = { ...selected, authentication };
+  const eventSchemas = servableEventsOf(events);
+  const serving = { ...selected, authentication, eventSchemas };
 
   const transport = server(
     serving,
@@ -817,9 +837,9 @@ export function runStdio(
   { contracts, features, ...options }: RunStdioOptions<unknown, unknown>
 ) {
   const selected = selectFrom(apps, contracts);
-  assertEventsServable(selected.events);
+  const eventSchemas = servableEventsOf(selected.events);
 
-  const serving = { ...selected, authentication: undefined };
+  const serving = { ...selected, authentication: undefined, eventSchemas };
 
   const transport = server(
     serving,

@@ -32,9 +32,10 @@ import {
   callError,
   exchange,
   failWith,
-  UnexpectedContent,
   ProtocolError,
+  replyOf,
   UndeclaredError,
+  UnexpectedContent,
 } from "./reply.js";
 import type { Endpoint, McpCallError } from "./reply.js";
 import { transportOf } from "./watch.js";
@@ -128,16 +129,7 @@ type Block = McpSchema.CallToolResult["content"][number];
 const textOf = (block: Block | undefined): string | undefined =>
   block?.type === "text" ? block.text : undefined;
 
-const decodeReply = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Union([
-      Schema.Struct({ result: McpSchema.CallToolResult }),
-      Schema.Struct({
-        error: Schema.Struct({ code: Schema.Finite, message: Schema.String }),
-      }),
-    ])
-  )
-);
+const decodeReply = replyOf(McpSchema.CallToolResult);
 
 const method = "tools/call";
 
@@ -167,7 +159,14 @@ const callTool = (endpoint: Endpoint, action: Action.Any) => {
       );
 
       if ("error" in reply) {
-        return yield* callError(method, name, new ProtocolError(reply.error));
+        return yield* callError(
+          method,
+          name,
+          new ProtocolError({
+            code: reply.error.code,
+            message: reply.error.message,
+          })
+        );
       }
 
       const { result } = reply;

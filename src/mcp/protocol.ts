@@ -81,7 +81,7 @@ export const fieldKey = "io.github.gjermundgaraba.effect-actions/field";
 export const errorKey = "io.github.gjermundgaraba.effect-actions/error";
 
 const encodesOnlyToString = (success: Codec): boolean =>
-  toolJsonSchema(Schema.toCodecJson(success), false)?.["type"] === "string";
+  toolJsonSchema(success, false)?.["type"] === "string";
 
 export interface Layout {
   readonly fields: readonly Field[];
@@ -182,7 +182,7 @@ export const unliftedFrom = (
 
   const { structuredContent = {} } = result;
 
-  if (!Predicate.isObject(structuredContent)) {
+  if (fields.length === 0 || !Predicate.isObject(structuredContent)) {
     return structuredContent;
   }
 
