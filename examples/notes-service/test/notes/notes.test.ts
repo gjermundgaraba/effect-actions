@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, References } from "effect";
 
 import { notes } from "../../src/notes/handlers.js";
 import { NoteChanged, NoteNotFound } from "../../src/notes/Notes.js";
@@ -62,7 +62,7 @@ describe("notes, in process", () => {
 
         const exits = yield* Effect.all([update("One"), update("Two")], {
           concurrency: "unbounded",
-        });
+        }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 3));
 
         expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
       }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))

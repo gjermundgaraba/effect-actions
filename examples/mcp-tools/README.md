@@ -104,4 +104,4 @@ test/
 | A fake upstream provided as a Layer, to a test or an entrypoint | `src/platform/fake-farm.ts` |
 | Testing tools and the upstream's failure messages in process | `test/printers/printers.test.ts` |
 | Testing listed hints, an image and the origin check in memory | `test/routes.test.ts` |
-| Testing CORS for one configured origin and for several | `test/routes.test.ts` |
+| Testing CORS with several allowed origins or none | `test/routes.test.ts` |

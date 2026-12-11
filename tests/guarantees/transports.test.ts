@@ -32,12 +32,6 @@ const withMcp = async <A>(
     run
   );
 
-const tool = async (name: string, args: Schema.JsonObject, token = "alice") =>
-  await withMcp(
-    async (client) => await client.callTool({ name, arguments: args }),
-    token
-  );
-
 describe("one implementation, both transports", () => {
   beforeEach(() => {
     app = makeTestApp();
@@ -60,13 +54,24 @@ describe("one implementation, both transports", () => {
     expect(double?.outputSchema).toStrictEqual({ type: "number" });
   });
 
-  it("keeps concurrent request actors isolated over MCP", async () => {
+  it("uses each concurrent MCP request’s authenticated actor even when metadata names another", async () => {
     const requests = Array.from({ length: 20 }, (_, i) =>
       i % 2 === 0 ? "alice" : "bob"
     );
 
     const results = await Promise.all(
-      requests.map(async (token) => await tool("whoAmI", {}, token))
+      requests.map(
+        async (token) =>
+          await withMcp(
+            async (client) =>
+              await client.callTool({
+                name: "whoAmI",
+                arguments: {},
+                _meta: { actor: { id: "bob", tenantId: "other" } },
+              }),
+            token
+          )
+      )
     );
 
     for (const [i, reply] of results.entries()) {

@@ -56,7 +56,11 @@ export const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
   return wrong;
 };
 
-export const checkClientTypes = (client: ActionHttp.Client<typeof Http>) => {
+const greetingClient = ActionHttp.client(Http);
+
+export const checkClientTypes = (
+  client: Effect.Success<typeof greetingClient>
+) => {
   // @ts-expect-error -- Published declarations must type the client's input.
   void client.greet({ name: 123 });
 
@@ -71,7 +75,7 @@ export const checkClientTypes = (client: ActionHttp.Client<typeof Http>) => {
 };
 
 const served = await Effect.gen(function* () {
-  const client = yield* ActionHttp.client(Http);
+  const client = yield* greetingClient;
   const greeting = yield* client.greet({ name: "Ada" });
   const mcp = yield* ActionMcp.client([Greet]);
   const called = yield* mcp.greet({ name: "Ada" });
@@ -241,8 +245,12 @@ const guardedRoutes = ActionHttp.layer(GuardedHttp, guarded).pipe(
   Layer.provide(authenticate)
 );
 
+const signedInClient = ActionHttp.client(GuardedHttp, {
+  transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken("ada")),
+});
+
 export const checkErrorTypes = (
-  client: ActionHttp.Client<typeof GuardedHttp>
+  client: Effect.Success<typeof signedInClient>
 ) =>
   client.read().pipe(
     Effect.catchTags({
@@ -257,11 +265,7 @@ export const checkErrorTypes = (
 const refusals = await Effect.gen(function* () {
   const anonymous = yield* ActionHttp.client(GuardedHttp);
 
-  const client = yield* ActionHttp.client(GuardedHttp, {
-    transformClient: HttpClient.mapRequest(
-      HttpClientRequest.bearerToken("ada")
-    ),
-  });
+  const client = yield* signedInClient;
 
   return {
     unauthenticated: yield* Effect.flip(anonymous.read()),

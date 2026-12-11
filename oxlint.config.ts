@@ -105,7 +105,7 @@ const lint: ReturnType<typeof config> = config({
     {
       files: [
         "src/authentication/Authentication.ts",
-        "src/cli/ActionCli.ts",
+        "src/cli/{ActionCli,commands}.ts",
         "src/contract/{Action,authorizer,call,caller,client,dispatch,feed,idempotency,implementation,lease,memo,push,serving,webhooks}.ts",
         "src/entity/{ActionEntity,webhooks}.ts",
         "src/http/{ActionHttp,client,events,streamed,watch}.ts",

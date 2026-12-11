@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Array, Effect, Layer } from "effect";
+import { Array, Effect, Layer, References } from "effect";
 
 import { demoMembers } from "../../src/identity/members.js";
 import { issues } from "../../src/issues/handlers.js";
@@ -80,7 +80,7 @@ describe("issues, in process", () => {
         ["One", "Two"],
         (text) => store.comment(workspace, id, { author: "ada", text }),
         { concurrency: "unbounded" }
-      );
+      ).pipe(Effect.provideService(References.MaxOpsBeforeYield, 3));
 
       expect((yield* store.get(workspace, id)).comments).toHaveLength(2);
     }).pipe(Effect.provide(services))
