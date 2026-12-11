@@ -73,8 +73,9 @@ import {
   webhookRpcsOf,
 } from "../rpc/wire.js";
 import { forwarded } from "./forwarded.js";
+import { entityHost } from "./host.js";
 import { makeWake, wakeTag, WakeRpc } from "./wakes.js";
-import { heldWebhooks, entityHost } from "./webhooks.js";
+import { heldWebhooks } from "./webhooks.js";
 
 export { forwardedHeaders } from "./forwarded.js";
 

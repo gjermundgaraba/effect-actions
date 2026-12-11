@@ -167,7 +167,7 @@ export function layer(
       const dns =
         options.resolveCallbacks === false ? undefined : yield* Dns.Dns;
 
-      const { storePath, waitUntil, expiry } = yield* Host;
+      const { storePath, waitUntil, expiry } = (yield* Host).webhooks;
 
       const storage =
         options.persist === true

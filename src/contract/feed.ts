@@ -407,11 +407,11 @@ const runOf = (
     } else if (isCurrent(source)) {
       run = currentRun(event, source, yield* attachments.check(event));
     } else {
-      if (source.log.emit !== undefined && !(yield* Host).runsEmit) {
+      const { emitRefused } = yield* Host;
+
+      if (source.log.emit !== undefined && emitRefused !== undefined) {
         return yield* Effect.die(
-          new Error(
-            `Event "${event.name}": a cluster entity runs no log source's emit stream, as Effect's entity reaper stops the entity while it runs and what it sends meanwhile is lost (append with Events.publish from a handler, or serve the event from a surface outside the entity)`
-          )
+          new Error(`Event "${event.name}": ${emitRefused}`)
         );
       }
 

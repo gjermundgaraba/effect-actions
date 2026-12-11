@@ -19,7 +19,7 @@ import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import { slept } from "../../src/contract/wake.js";
-import { entityHost } from "../../src/entity/webhooks.js";
+import { entityHost } from "../../src/entity/host.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
