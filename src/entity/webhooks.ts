@@ -2,9 +2,10 @@ import { Effect, Option } from "effect";
 import type { EntityAddress } from "effect/cluster";
 
 import type { Feed } from "../contract/feed.js";
+import type { Host } from "../contract/host.js";
 import { deliveryUnsupported } from "../contract/subscribe.js";
 import { servingWebhooks, webhookAnswers } from "../contract/webhooks.js";
-import type { WebhookAnswers, WebhookHost } from "../contract/webhooks.js";
+import type { WebhookAnswers } from "../contract/webhooks.js";
 
 const pollingRefused = ({ event }: Feed) =>
   Effect.logWarning(
@@ -32,11 +33,12 @@ export const heldWebhooks = Effect.fnUntraced(function* (
   };
 });
 
-export const webhookHost = (
+export const entityHost = (
   { entityType, entityId }: EntityAddress.EntityAddress,
   until: (at: number) => Effect.Effect<void>
-): (typeof WebhookHost)["Service"] => ({
+): (typeof Host)["Service"] => ({
   storePath: ["entity-webhook", entityType, entityId],
   waitUntil: until,
   expiry: () => Effect.never,
+  runsEmit: false,
 });

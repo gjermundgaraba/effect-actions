@@ -19,7 +19,7 @@ import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import { slept } from "../../src/contract/wake.js";
-import { webhookHost } from "../../src/entity/webhooks.js";
+import { entityHost } from "../../src/entity/webhooks.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
@@ -54,7 +54,7 @@ const failing: typeof acknowledging = (body) =>
     ? new Response(null, { status: 500 })
     : acknowledging(body);
 
-const inLobby = webhookHost(
+const inLobby = entityHost(
   EntityAddress.make({
     shardId: ShardId.make("default", 1),
     entityType: EntityType.make("Room"),

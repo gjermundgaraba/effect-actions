@@ -17,7 +17,7 @@ import { TestClock } from "effect/testing";
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
-import { WebhookHost } from "../../src/contract/webhooks.js";
+import { Host } from "../../src/contract/host.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
@@ -122,7 +122,7 @@ export interface WorldOptions extends Webhook.Options {
     | Layer.Layer<never, never, HttpRouter.HttpRouter>
     | undefined;
   readonly delivering?: boolean | undefined;
-  readonly host?: (typeof WebhookHost)["Service"] | undefined;
+  readonly host?: (typeof Host)["Service"] | undefined;
 }
 
 let inFlight = 0;
@@ -274,11 +274,7 @@ export const makeWorld = ({
       : Webhook.layer({ ...options, persist: true }).pipe(
           Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore, kept))
         )
-  ).pipe(
-    Layer.provide(
-      Layer.succeed(WebhookHost, host ?? WebhookHost.defaultValue())
-    )
-  );
+  ).pipe(Layer.provide(Layer.succeed(Host, host ?? Host.defaultValue())));
 
   const overHttp = ActionHttp.layer(Http, changed);
 
