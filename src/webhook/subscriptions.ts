@@ -70,8 +70,7 @@ interface Held {
   readonly url: URL;
   readonly feed: WebhookFeed;
   readonly principal: string;
-  readonly verifiedAs: string;
-  kept: Pick<Stored, "input" | "identity">;
+  kept: Pick<Stored, "input" | "identity"> | undefined;
   secret: SigningSecret;
   previous: { readonly key: Uint8Array; readonly until: number } | undefined;
   context: Context.Context<unknown>;
@@ -126,11 +125,6 @@ const unencoded = Effect.die(
   )
 );
 
-const confirmedAt = (cursor: string | null) =>
-  Effect.tap(Deferred.make<Confirmed, unknown>(), (confirmation) =>
-    Deferred.succeed(confirmation, { cursor, truncated: false })
-  );
-
 const failedCallback = (feed: WebhookFeed, category: Event.CallbackCategory) =>
   Event.SubscriptionError.of(
     feed.event.name,
@@ -144,14 +138,11 @@ const idOf = ({ feed, principal, input, delivery: { url } }: Subscription) =>
     )
   );
 
+const verifiedKey = ({ principal, url }: Pick<Held, "principal" | "url">) =>
+  `${principal}\u0000${url.href}`;
+
 const named = (feeds: readonly WebhookFeed[]) =>
   feeds.map(({ event }) => `"${event.name}"`).join(", ");
-
-const heldOf = (fields: Omit<Held, "verifiedAs" | "previous">): Held => ({
-  ...fields,
-  verifiedAs: `${fields.principal}\u0000${fields.url.href}`,
-  previous: undefined,
-});
 
 const asSubscriber = <A, E>(
   subscription: Held,
@@ -173,7 +164,7 @@ const encodeKept = (storage: Storage | undefined, subscribing: Subscribing) =>
     const { schema } = feed.keyed;
 
     if (storage === undefined || schema === undefined) {
-      return { input: null, identity: null };
+      return undefined;
     }
 
     const identity = yield* Effect.service(feed.event.caller);
@@ -207,9 +198,13 @@ const checkFeeds = (
     );
   }
 
+  if (storage === undefined) {
+    return Effect.void;
+  }
+
   const unkept = feeds.filter(({ keyed }) => keyed.schema === undefined);
 
-  if (storage !== undefined && unkept.length > 0) {
+  if (unkept.length > 0) {
     return Effect.die(
       new Error(
         `Webhook.layer persists webhook subscriptions, but the authentication of ${named(unkept)} has no schema to keep a subscriber's identity by (give its Authentication.make a schema)`
@@ -222,7 +217,7 @@ const checkFeeds = (
       served.has(event.name) && served.get(event.name)?.schema !== keyed.schema
   );
 
-  if (storage !== undefined && twice.length > 0) {
+  if (twice.length > 0) {
     return Effect.die(
       new Error(
         `Webhook.layer persists webhook subscriptions, but ${named(twice)} is served by two authentications with different schemas (serve each event with one authentication, or give them one schema)`
@@ -274,7 +269,11 @@ const makeRegistry = (
 
     const kept = (subscription: Held) =>
       Effect.sync(() => {
-        if (storage !== undefined && holds(subscription)) {
+        if (
+          storage !== undefined &&
+          subscription.kept !== undefined &&
+          holds(subscription)
+        ) {
           storage.mark(subscription.id, {
             ...subscription.kept,
             url: subscription.url,
@@ -320,7 +319,7 @@ const makeRegistry = (
           )
         );
 
-    const remembered = ({ verifiedAs, expiresAt }: Held, now: number) =>
+    const remembered = (subscription: Held, now: number) =>
       Effect.sync(() => {
         for (const [each, expiry] of verified) {
           if (expiry <= now) {
@@ -328,9 +327,11 @@ const makeRegistry = (
           }
         }
 
+        const key = verifiedKey(subscription);
+
         verified.set(
-          verifiedAs,
-          Math.max(expiresAt, verified.get(verifiedAs) ?? 0)
+          key,
+          Math.max(subscription.expiresAt, verified.get(key) ?? 0)
         );
       });
 
@@ -389,7 +390,7 @@ interface Delivery {
     subscription: Held,
     input: Event.Any["input"]["Type"],
     cursor: string | null,
-    confirmation: Deferred.Deferred<Confirmed, unknown>
+    confirmation?: Deferred.Deferred<Confirmed, unknown>
   ) => Effect.Effect<void>;
 }
 
@@ -504,7 +505,7 @@ const makeDelivery = (
 
   const deliverTo = (
     subscription: Held,
-    confirmation: Deferred.Deferred<Confirmed, unknown>
+    confirmation: Deferred.Deferred<Confirmed, unknown> | undefined
   ) => {
     const encode = encodeUntaggedOf(subscription.feed.event);
 
@@ -518,10 +519,14 @@ const makeDelivery = (
             registry.kept(subscription)
           );
 
-    const confirmed = (cursor: string | null, truncated: boolean) =>
+    const confirmed = (
+      pending: Deferred.Deferred<Confirmed, unknown>,
+      cursor: string | null,
+      truncated: boolean
+    ) =>
       Effect.andThen(
         moved(cursor),
-        Deferred.succeed(confirmation, { cursor, truncated })
+        Deferred.succeed(pending, { cursor, truncated })
       );
 
     const skipped = (cursor: string | null) =>
@@ -530,13 +535,13 @@ const makeDelivery = (
     return (sent: Pushed): Effect.Effect<void, unknown> =>
       Match.valueTags(sent, {
         Checked: ({ cursor }) =>
-          Deferred.isDoneUnsafe(confirmation)
+          confirmation === undefined || Deferred.isDoneUnsafe(confirmation)
             ? moved(cursor)
-            : confirmed(cursor, false),
+            : confirmed(confirmation, cursor, false),
         Gap: ({ cursor }) =>
-          Deferred.isDoneUnsafe(confirmation)
+          confirmation === undefined || Deferred.isDoneUnsafe(confirmation)
             ? skipped(cursor)
-            : confirmed(cursor, true),
+            : confirmed(confirmation, cursor, true),
         Occurrence: (occurrence) =>
           Effect.gen(function* () {
             const body = yield* asSubscriber(
@@ -597,7 +602,7 @@ const makeDelivery = (
     subscription: Held,
     input: Event.Any["input"]["Type"],
     cursor: string | null,
-    confirmation: Deferred.Deferred<Confirmed, unknown>
+    confirmation?: Deferred.Deferred<Confirmed, unknown>
   ) =>
     Effect.raceFirst(
       pushed(
@@ -611,7 +616,8 @@ const makeDelivery = (
         deliverTo(subscription, confirmation),
         {
           positions: "watermark",
-          resumesUnconfirmed: Deferred.isDoneUnsafe(confirmation),
+          resumesUnconfirmed:
+            confirmation === undefined || Deferred.isDoneUnsafe(confirmation),
         }
       ),
       policy.expiry(subscription.expiresAt)
@@ -619,7 +625,7 @@ const makeDelivery = (
       Effect.exit,
       Effect.tap(() => registry.finished(subscription)),
       Effect.flatMap((exit) => {
-        if (Deferred.isDoneUnsafe(confirmation)) {
+        if (confirmation === undefined || Deferred.isDoneUnsafe(confirmation)) {
           return Exit.isFailure(exit)
             ? terminated(subscription, exit.cause)
             : Effect.void;
@@ -630,17 +636,21 @@ const makeDelivery = (
           : Deferred.succeed(confirmation, { cursor, truncated: false });
       }),
       Effect.onInterrupt(() =>
-        Effect.andThen(
-          registry.ended(subscription),
-          Deferred.interrupt(confirmation)
-        )
+        confirmation === undefined
+          ? registry.ended(subscription)
+          : Effect.andThen(
+              registry.ended(subscription),
+              Deferred.interrupt(confirmation)
+            )
       ),
       (worker) => asSubscriber(subscription, worker)
     );
 
-  const verify = ({ verifiedAs, url, id, secret, feed }: Held, now: number) => {
+  const verify = (subscription: Held, now: number) => {
+    const { url, id, secret, feed } = subscription;
+
     if (
-      (registry.verified.get(verifiedAs) ?? 0) > now ||
+      (registry.verified.get(verifiedKey(subscription)) ?? 0) > now ||
       trusted(url, policy.allowedCallbacks)
     ) {
       return Effect.void;
@@ -709,13 +719,14 @@ const restoredFrom = (
       record.identity
     );
 
-    const subscription = heldOf({
+    const subscription: Held = {
       id,
       url,
       feed,
       principal: feed.keyed.principal(identity),
       kept: { input: record.input, identity: record.identity },
       secret,
+      previous: undefined,
       context: Context.add(
         Context.merge(built, snapshotOf(yield* Effect.context<unknown>())),
         feed.event.caller,
@@ -724,9 +735,7 @@ const restoredFrom = (
       expiresAt,
       health: record.health,
       watermark: record.watermark,
-    });
-
-    const confirmation = yield* confirmedAt(record.watermark);
+    };
 
     yield* registry.swapHeldWorker(
       id,
@@ -736,7 +745,7 @@ const restoredFrom = (
             policy.expiry(subscription.expiresAt),
             registry.finished(subscription)
           )
-        : delivery.workerOf(subscription, input, record.watermark, confirmation)
+        : delivery.workerOf(subscription, input, record.watermark)
     );
   }).pipe(Effect.catchCause(reported));
 
@@ -777,12 +786,10 @@ export const makeWebhooks = (
           health: delivery.transition(before, { _tag: "Refreshed" }),
         };
 
-        const confirmation = yield* confirmedAt(watermark);
-
         yield* registry.swapHeldWorker(
           renewed.id,
           renewed,
-          delivery.workerOf(renewed, input, watermark, confirmation)
+          delivery.workerOf(renewed, input, watermark)
         );
         yield* registry.remembered(renewed, now);
         yield* registry.kept(renewed);
@@ -882,15 +889,16 @@ export const makeWebhooks = (
               return yield* refreshed(existing, granted, input, now);
             }
 
-            const subscription = heldOf({
+            const subscription: Held = {
               ...granted,
               id,
               url,
               feed,
               principal,
+              previous: undefined,
               health: delivering,
               watermark: cursor,
-            });
+            };
 
             yield* delivery.verify(subscription, now);
             yield* registry.remembered(subscription, now);
