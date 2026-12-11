@@ -545,11 +545,24 @@ type Lookups<A extends Instance, S> = {
   >;
 };
 
-type LookupOf<Ls, K> = Ls extends unknown
-  ? K extends keyof Ls
-    ? Ls[K]
+type PropertyOf<T, K> = T extends unknown
+  ? K extends keyof T
+    ? T[K]
     : undefined
   : never;
+
+type OnlyKeys<T, K> = {
+  readonly [P in Exclude<T extends unknown ? keyof T : never, K>]: never;
+};
+
+type ProviderOptions<
+  A extends Instance,
+  S extends Authentication.Any["security"],
+  O,
+  P extends Authentication.ProtectedResource | undefined,
+> = LayerOptions<Lookups<A, S> & OnlyKeys<PropertyOf<O, "lookup">, keyof S>> &
+  Authentication.LayerOptions<S, P> &
+  OnlyKeys<O, "lookup" | "protectedResource">;
 
 type EntryOf<F> = F extends (
   auth: never
@@ -574,7 +587,7 @@ type PublishedOf<Ls> = {
 export type Resolved<A extends Instance, S, Ls> = {
   readonly [K in keyof S & string]: {
     readonly scheme: K;
-    readonly found: FoundOf<A, LookupOf<Ls, K>>;
+    readonly found: FoundOf<A, PropertyOf<Ls, K>>;
   };
 }[keyof S & string];
 
@@ -683,28 +696,21 @@ export const layer = <
   SE,
   SR,
   R,
-  const O extends LayerOptions<Lookups<A, S>> & Authentication.LayerOptions<S> =
-    LayerOptions<never>,
+  const O extends
+    | (LayerOptions<Lookups<A, S>> & Authentication.LayerOptions<S>)
+    | undefined = undefined,
   P extends Authentication.ProtectedResource | undefined = undefined,
 >(
   descriptor: Authentication.Descriptor<I, Id, S, Name, E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
   identity: (
-    resolved: NoInfer<Resolved<A, S, O["lookup"]>>
+    resolved: NoInfer<Resolved<A, S, PropertyOf<O, "lookup">>>
   ) => Effect.Effect<
     NoInfer<Id>,
     Action.Refusal | Action.Unavailable | E[number]["Type"],
     R
   >,
-  options?: O &
-    LayerOptions<
-      Lookups<A, S> & {
-        readonly [K in Exclude<keyof NonNullable<O["lookup"]>, keyof S>]: never;
-      }
-    > &
-    Authentication.LayerOptions<S, P> & {
-      readonly [K in Exclude<keyof O, "lookup" | "protectedResource">]: never;
-    } & { readonly keys?: never }
+  ...[options]: [] | [options: O & (ProviderOptions<A, S, O, P> | undefined)]
 ) => {
   const lookups: Lookups<A, S> = options?.lookup ?? {};
 
@@ -786,7 +792,7 @@ export const layer = <
         S,
         R | HttpServerRequest.HttpServerRequest,
         E[number]["Type"],
-        PublishedOf<NonNullable<O["lookup"]>>
+        PublishedOf<NonNullable<PropertyOf<O, "lookup">>>
       > = {
         verify,
         keys: Record.map(sessions, () => sessionCookie),

@@ -109,10 +109,10 @@ export const lookupTypes = () => {
     Both,
     Auth,
     ({ scheme }) => Effect.succeed({ id: scheme, email: "" }),
+    // @ts-expect-error -- A lookup names one of the descriptor's schemes.
     {
       lookup: {
         bearer: OAuth.accessToken({ resource: "https://a.example/" }),
-        // @ts-expect-error -- A lookup names one of the descriptor's schemes.
         token: OAuth.accessToken({ resource: "https://a.example/" }),
       },
     }
@@ -129,7 +129,8 @@ interface Lookup {
 
 export const optionalLookupTypes = (
   lookup: Partial<Lookup>,
-  options: BetterAuth.LayerOptions<Lookup>
+  options: BetterAuth.LayerOptions<Lookup>,
+  maybeOptions: { readonly lookup: Lookup } | undefined
 ) => {
   const login = Authentication.make("test.Optional", CurrentUser, {
     principal,
@@ -162,5 +163,16 @@ export const optionalLookupTypes = (
       return identity(found);
     },
     options
+  );
+
+  BetterAuth.layer(
+    login,
+    Auth,
+    ({ found }) => {
+      expectTypeOf(found).toEqualTypeOf<Found>();
+
+      return identity(found);
+    },
+    maybeOptions
   );
 };
