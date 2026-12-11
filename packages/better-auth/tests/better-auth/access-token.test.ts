@@ -54,7 +54,13 @@ const instance = betterAuth({
 class Auth extends BetterAuth.Service<Auth>()("test/OAuth", instance) {}
 
 const Login = Authentication.make("test.OAuth", CurrentUser, {
-  security: { bearer: HttpApiSecurity.bearer },
+  security: {
+    session: HttpApiSecurity.apiKey({
+      in: "cookie",
+      key: "better-auth.session_token",
+    }),
+    bearer: HttpApiSecurity.bearer,
+  },
   principal: (user) => user.id,
 });
 
@@ -70,47 +76,66 @@ const served = CoreTesting.layer(
       BetterAuth.layer(
         Login,
         Auth,
-        ({ sub }) => Effect.succeed({ id: sub ?? "", email: "" }),
-        { lookup: OAuth.accessToken({ resource: notes }) }
+        (resolved) =>
+          Effect.succeed(
+            resolved.scheme === "bearer"
+              ? { id: resolved.found.sub ?? "", email: "" }
+              : { id: resolved.found.user.id, email: resolved.found.user.email }
+          ),
+        { lookup: { bearer: OAuth.accessToken({ resource: notes }) } }
       )
     )
   )
 ).pipe(Layer.provideMerge(Auth.layer));
 
-const whoAmI = (token: string) =>
+const whoAmI = (
+  signIn: (
+    request: HttpClientRequest.HttpClientRequest
+  ) => HttpClientRequest.HttpClientRequest
+) =>
   Effect.flatMap(
     HttpClient.execute(
-      HttpClientRequest.post("/api/whoAmI").pipe(
-        HttpClientRequest.bearerToken(token),
-        HttpClientRequest.bodyJsonUnsafe({})
+      signIn(
+        HttpClientRequest.post("/api/whoAmI").pipe(
+          HttpClientRequest.bodyJsonUnsafe({})
+        )
       )
     ),
     (response) =>
       Effect.map(response.json, (body) => ({ status: response.status, body }))
   );
 
-describe("OAuth.accessToken", () => {
+describe("OAuth.accessToken as the Bearer scheme's lookup", () => {
   it.effect(
-    "resolves a user's access token for the resource to the identity, and refuses one for another resource and a session token",
+    "signs one user in by their access token for the resource and by their session cookie, and refuses a token for another resource and a session token as Bearer",
     () =>
       Effect.gen(function* () {
         const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
 
-        const forNotes = yield* whoAmI(
-          yield* Testing.accessToken(Auth, ada, { resource: notes })
-        );
-
-        expect(forNotes).toStrictEqual({
+        expect(
+          yield* whoAmI(
+            HttpClientRequest.bearerToken(
+              yield* Testing.accessToken(Auth, ada, { resource: notes })
+            )
+          )
+        ).toStrictEqual({ status: 200, body: { id: ada.user.id, email: "" } });
+        expect(
+          yield* whoAmI(HttpClientRequest.setHeaders(ada.headers))
+        ).toStrictEqual({
           status: 200,
-          body: { id: ada.user.id, email: "" },
+          body: { id: ada.user.id, email: "ada@example.com" },
         });
 
         expect(
           (yield* whoAmI(
-            yield* Testing.accessToken(Auth, ada, { resource: other })
+            HttpClientRequest.bearerToken(
+              yield* Testing.accessToken(Auth, ada, { resource: other })
+            )
           )).status
         ).toBe(401);
-        expect((yield* whoAmI(ada.token)).status).toBe(401);
+        expect(
+          (yield* whoAmI(HttpClientRequest.bearerToken(ada.token))).status
+        ).toBe(401);
       }).pipe(Effect.provide(served))
   );
 });

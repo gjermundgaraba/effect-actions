@@ -3,21 +3,20 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
 import { betterAuth } from "better-auth";
 import type { BetterAuthOptions } from "better-auth";
-import { bearer, jwt } from "better-auth/plugins";
+import { jwt } from "better-auth/plugins";
 import { Effect } from "effect";
 
 import { NoteStore } from "../notes/store.js";
 
 export const demoUrl = "http://localhost:3000";
 
-export const mcpResource = `${demoUrl}/mcp`;
+export const serverResource = `${demoUrl}/`;
 
 export const demoOptions = {
   baseURL: demoUrl,
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
   emailAndPassword: { enabled: true },
   plugins: [
-    bearer(),
     apiKey({
       customAPIKeyGetter: BetterAuth.apiKeyGetter,
       enableSessionForAPIKeys: true,
@@ -28,8 +27,8 @@ export const demoOptions = {
       loginPage: "/sign-in",
       consentPage: "/consent",
       scopes: ["notes"],
-      resources: [mcpResource],
-      clientRegistrationDefaultResources: [mcpResource],
+      resources: [serverResource],
+      clientRegistrationDefaultResources: [serverResource],
       customAccessTokenClaims: ({ user }) => ({ email: user?.email }),
     }),
   ],

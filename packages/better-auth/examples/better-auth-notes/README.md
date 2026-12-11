@@ -1,6 +1,6 @@
 # better-auth-notes
 
-Notes each user keeps, signed in with Better Auth: a session cookie, a `bearer()` token or an API key over JSON, an OAuth access token over MCP, with Better Auth's own sign-up and sign-in routes beside the actions. A new user's first note is written by a Better Auth hook, as an Effect.
+Notes each user keeps, signed in with Better Auth: a session cookie, an API key or an OAuth access token, through one descriptor over JSON and MCP alike, with Better Auth's own sign-up and sign-in routes beside the actions. A new user's first note is written by a Better Auth hook, as an Effect.
 
 ## Run it
 
@@ -21,14 +21,13 @@ src/
 ├── notes/             the notes: contract, store, handlers
 ├── platform/
 │   ├── better-auth.ts the Better Auth instance, as a service, and its hook
-│   ├── login.ts       the served descriptor's provider, from Better Auth
-│   ├── mcp-login.ts   the MCP endpoint's provider, from OAuth access tokens
+│   ├── login.ts       the descriptor's provider, with a lookup per scheme
 │   └── notes.ts       the notes' store on the SqlClient Better Auth shares
 ├── Api.ts             the HTTP binding of a descriptor
 ├── routes.ts          the actions over JSON and MCP, and Better Auth's routes
 └── server.ts          entrypoint
-test/routes.test.ts    a signed-in user's cookie and token over HTTP
-test/mcp.test.ts       a signed-in user's access token over MCP, and discovery
+test/routes.test.ts    a signed-in user's cookie over HTTP
+test/mcp.test.ts       a signed-in user's access token over MCP, from discovery
 test/server.test.ts    sign-up through Better Auth's route, on a listening port
 ```
 

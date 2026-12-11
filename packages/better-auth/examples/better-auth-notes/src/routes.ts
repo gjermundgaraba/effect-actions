@@ -4,11 +4,10 @@ import { Layer } from "effect";
 
 import { Http } from "./Api.js";
 import { identity } from "./identity/handlers.js";
-import { McpLogin } from "./identity/Identity.js";
+import { Login } from "./identity/Identity.js";
 import { notes } from "./notes/handlers.js";
 import { Auth } from "./platform/better-auth.js";
 import { authenticate } from "./platform/login.js";
-import { authenticateMcp } from "./platform/mcp-login.js";
 
 const implementations = [notes, identity];
 
@@ -17,7 +16,7 @@ export const routes = Layer.mergeAll(
   ActionMcp.layerHttp(implementations, {
     name: "better-auth-notes",
     version: "1.0.0",
-    authentication: McpLogin,
+    authentication: Login,
   }),
   Auth.routes
-).pipe(Layer.provide([authenticate, authenticateMcp]));
+).pipe(Layer.provide(authenticate));
