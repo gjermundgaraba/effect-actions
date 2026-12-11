@@ -134,7 +134,11 @@ describe("Action.client given actions", () => {
             built.push("clock");
 
             return {
-              "message.posted": { check: makeMessages().check },
+              get "message.posted"() {
+                built.push("posted");
+
+                return { check: makeMessages().check };
+              },
               "clock.ticked": { check: tick },
             };
           })

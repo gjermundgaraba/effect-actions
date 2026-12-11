@@ -25,7 +25,6 @@ import type { Checking, Logging, Wakes } from "./hub.js";
 import type { Entry, Logged, Read } from "./log.js";
 import { memoized, projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
-import { assertKnown } from "./names.js";
 import { AnyOccurrence, Gap } from "./occurrence.js";
 import { fedOf, pagedFrom, pollFloor } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
@@ -319,6 +318,18 @@ const currentRun = (
     source,
     (input, key, cursor) =>
       Effect.gen(function* () {
+        const page = (
+          next: string,
+          items: Delivery["items"] = []
+        ): Delivery => ({
+          items,
+          from: cursor,
+          cursor: next,
+          truncated: false,
+          hasMore: false,
+          nextPoll,
+        });
+
         const at = yield* revision(key);
 
         const { digest: seen, revision: read } =
@@ -326,14 +337,7 @@ const currentRun = (
           {};
 
         if (cursor !== null && read === at) {
-          return {
-            items: [],
-            from: cursor,
-            cursor,
-            truncated: false,
-            hasMore: false,
-            nextPoll,
-          };
+          return page(cursor);
         }
 
         const data = yield* source.current(input);
@@ -343,14 +347,7 @@ const currentRun = (
           const next = `.${at}`;
 
           if (seen === "") {
-            return {
-              items: [],
-              from: cursor,
-              cursor: next,
-              truncated: false,
-              hasMore: false,
-              nextPoll,
-            };
+            return page(next);
           }
 
           yield* Effect.annotateLogs(
@@ -359,14 +356,7 @@ const currentRun = (
             event.name
           );
 
-          return {
-            items: [Gap.make({ cursor: next })],
-            from: cursor,
-            cursor: next,
-            truncated: false,
-            hasMore: false,
-            nextPoll,
-          };
+          return page(next, [Gap.make({ cursor: next })]);
         }
 
         const digest = yield* sha256Hex(
@@ -379,27 +369,17 @@ const currentRun = (
 
         const next = `${digest}.${at}`;
 
-        const items =
-          digest === seen
-            ? []
-            : [
-                AnyOccurrence.make({
-                  eventId: next,
-                  name: event.name,
-                  timestamp: yield* DateTime.now,
-                  data: snapshot.value.value,
-                  cursor: next,
-                }),
-              ];
-
-        return {
-          items,
-          from: cursor,
-          cursor: next,
-          truncated: false,
-          hasMore: false,
-          nextPoll,
-        };
+        return digest === seen
+          ? page(next)
+          : page(next, [
+              AnyOccurrence.make({
+                eventId: next,
+                name: event.name,
+                timestamp: yield* DateTime.now,
+                data: snapshot.value.value,
+                cursor: next,
+              }),
+            ]);
       }),
     wakes,
     false
@@ -501,20 +481,18 @@ const isCurrent = (
 ): source is Event.Current<Event.Any, unknown> =>
   Predicate.isFunction(source.current);
 
-const isLog = (source: ErasedSource): source is Event.Log<Event.Any, unknown> =>
-  Predicate.isObject(source.log);
+const assertSingleMode: (
+  event: Event.Any,
+  source: unknown
+) => asserts source is ErasedSource = (event, source) => {
+  if (!Predicate.isObject(source)) {
+    throw new TypeError(`Missing source for event "${event.name}"`);
+  }
 
-const isSingleSource = (value: BuiltSources): value is ErasedSource =>
-  Predicate.isFunction(value.check) ||
-  Predicate.isFunction(value.current) ||
-  (Predicate.isObject(value.log) &&
-    !("check" in value.log || "current" in value.log || "log" in value.log));
-
-const assertSingleMode = (event: Event.Any, source: ErasedSource): void => {
   const modes = [
-    ...(isCheck(source) ? ["check"] : []),
-    ...(isCurrent(source) ? ["current"] : []),
-    ...(isLog(source) ? ["log"] : []),
+    ...(Predicate.isFunction(source["check"]) ? ["check"] : []),
+    ...(Predicate.isFunction(source["current"]) ? ["current"] : []),
+    ...(Predicate.isObject(source["log"]) ? ["log"] : []),
   ];
 
   if (modes.length !== 1) {
@@ -526,7 +504,7 @@ const assertSingleMode = (event: Event.Any, source: ErasedSource): void => {
 
 const runOf = (
   event: Event.Any,
-  source: ErasedSource
+  source: unknown
 ): Effect.Effect<Run, never, unknown> =>
   Effect.gen(function* () {
     assertSingleMode(event, source);
@@ -623,75 +601,23 @@ export const guarded = (
 
 export const sourcesOf = (
   single: boolean,
-  listed: readonly Event.Any[],
   sources: BuiltSources | Effect.Effect<BuiltSources, unknown, unknown>
 ): ((event: Event.Any) => Memoized<Run, unknown, unknown>) => {
-  const names = listed.map(({ name }) => name);
-
-  const resolved = (built: BuiltSources): ReadonlyMap<string, ErasedSource> => {
-    if (single) {
-      const [only] = listed;
-
-      if (only === undefined || !Predicate.isObject(built)) {
-        throw new Error(
-          `Missing sources: ${only?.name ?? ""} (return a source for one event, or a record with an own source per listed event)`
-        );
-      }
-
-      if (!isSingleSource(built)) {
-        throw new Error(
-          `Event "${only.name}" source must hold exactly one of check, current or log`
-        );
-      }
-
-      return new Map([[only.name, built]]);
-    }
-
-    const record: Readonly<Record<string, ErasedSource>> = isSingleSource(built)
-      ? {}
-      : built;
-
-    assertKnown(
-      "sources",
-      Object.keys(record),
-      names,
-      "remove it, or list its event"
-    );
-
-    const missing: string[] = [];
-    const byName = new Map<string, ErasedSource>();
-
-    for (const { name } of listed) {
-      const source = Object.hasOwn(record, name) ? record[name] : undefined;
-
-      if (Predicate.isObject(source)) {
-        byName.set(name, source);
-      } else {
-        missing.push(name);
-      }
-    }
-
-    if (missing.length > 0) {
-      throw new Error(
-        `Missing sources: ${missing.join(", ")} (return a source for one event, or a record with an own source per listed event)`
-      );
-    }
-
-    return byName;
-  };
-
   const built = memoized(
-    Effect.isEffect(sources)
-      ? Effect.map(sources, resolved)
-      : Effect.sync(() => resolved(sources))
+    Effect.isEffect(sources) ? sources : Effect.succeed(sources)
   );
 
   return (event) =>
-    projected(built, (byName) => {
-      const source = byName.get(event.name);
+    projected(built, (value) => {
+      if (single) {
+        return runOf(event, value);
+      }
 
-      return source === undefined
-        ? Effect.die(new Error(`Missing sources: ${event.name}`))
-        : runOf(event, source);
+      return runOf(
+        event,
+        Predicate.isObject(value) && Object.hasOwn(value, event.name)
+          ? value[event.name]
+          : undefined
+      );
     });
 };

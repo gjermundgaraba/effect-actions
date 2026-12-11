@@ -764,7 +764,7 @@ export function implement(
 
   const authorizer = authorizerOf("event", listed, options?.authorize);
 
-  const sourceOf = sourcesOf(!Array.isArray(events), listed, sources);
+  const sourceOf = sourcesOf(!Array.isArray(events), sources);
 
   return new Implementation(
     listed.map((event) => eventEntry(event, sourceOf(event), authorizer))
