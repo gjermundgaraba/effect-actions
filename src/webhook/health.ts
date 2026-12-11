@@ -65,66 +65,44 @@ export const healthTransition = (retryForMs: number) => {
         };
 
   return (health: Health, event: HealthEvent): Health => {
-    const { lastDeliveryAt } = health;
-
-    switch (health._tag) {
-      case "Delivering": {
-        if (event._tag === "Refreshed") {
-          return health;
-        }
-
-        if (event._tag === "Delivered") {
-          return {
+    if (health._tag === "Suspended") {
+      return event._tag === "Refreshed"
+        ? {
             _tag: "Delivering",
-            lastDeliveryAt: event.at,
-            lastError: null,
-          };
-        }
+            lastDeliveryAt: health.lastDeliveryAt,
+            lastError: health.lastError,
+          }
+        : health;
+    }
 
-        if (event.final) {
-          return event.category === health.lastError
-            ? health
-            : { ...health, lastError: event.category };
-        }
+    if (event._tag === "Refreshed") {
+      return health;
+    }
 
-        return failed(lastDeliveryAt, event.category, event.at, event.at);
-      }
+    if (event._tag === "Delivered") {
+      return {
+        _tag: "Delivering",
+        lastDeliveryAt: event.at,
+        lastError: null,
+      };
+    }
 
-      case "Failing": {
-        if (event._tag === "Refreshed") {
-          return health;
-        }
-
-        if (event._tag === "Delivered") {
-          return {
+    if (event.final) {
+      return health._tag === "Delivering" && event.category === health.lastError
+        ? health
+        : {
             _tag: "Delivering",
-            lastDeliveryAt: event.at,
-            lastError: null,
-          };
-        }
-
-        if (event.final) {
-          return {
-            _tag: "Delivering",
-            lastDeliveryAt,
+            lastDeliveryAt: health.lastDeliveryAt,
             lastError: event.category,
           };
-        }
-
-        return failed(
-          lastDeliveryAt,
-          event.category,
-          health.failedSince,
-          event.at
-        );
-      }
-
-      case "Suspended": {
-        return event._tag === "Refreshed"
-          ? { _tag: "Delivering", lastDeliveryAt, lastError: health.lastError }
-          : health;
-      }
     }
+
+    return failed(
+      health.lastDeliveryAt,
+      event.category,
+      health._tag === "Failing" ? health.failedSince : event.at,
+      event.at
+    );
   };
 };
 
