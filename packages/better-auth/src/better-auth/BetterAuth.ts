@@ -41,7 +41,7 @@ export interface Instance {
     readonly [endpoint: string]: (context: never) => Promise<unknown>;
   };
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<{ readonly baseURL: string }>;
+  readonly $context: Promise<unknown>;
   readonly $Infer: { readonly Session: unknown };
 }
 

@@ -165,6 +165,53 @@ describe("Service.migrate", () => {
       }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
   );
 
+  class Indexed extends BetterAuth.Service<Indexed>()(
+    "test/Indexed",
+    Effect.map(BetterAuth.database, (database) =>
+      betterAuth({
+        baseURL: "http://localhost",
+        secret: "a-test-secret-of-at-least-32-characters",
+        logger: { disabled: true },
+        plugins: [
+          {
+            id: "indexed",
+            schema: {
+              session: {
+                fields: {},
+                indexes: [{ fields: ["userId", "expiresAt"] }],
+              },
+            },
+          },
+        ],
+        database,
+      })
+    )
+  ) {}
+
+  it.effect("names an index a table lacks as pending", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* Indexed.migrate;
+
+      const [index] = yield* sql<{
+        readonly name: string;
+      }>`SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%"expiresAt"%'`;
+
+      yield* sql`DROP INDEX ${sql(index?.name ?? "")}`;
+
+      expect(Option.getOrThrow(yield* Indexed.pending)).toContain(
+        `create index "${index?.name}"`
+      );
+    }).pipe(
+      Effect.provide(
+        Indexed.layer.pipe(
+          Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
+        )
+      )
+    )
+  );
+
   it.effect(
     "fails with SchemaDrift naming a column a table holding rows lacks, and one Better Auth never writes, and migrates nothing",
     () =>
