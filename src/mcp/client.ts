@@ -15,25 +15,19 @@ import {
   sentInput,
 } from "../contract/call.js";
 import type { Call, CheckedMethod } from "../contract/call.js";
+import type { ErasedValue } from "../contract/codec.js";
 import { gateErrors, projectedErrors } from "../contract/declared.js";
 import type { BuiltIn } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import { split } from "../contract/listed.js";
 import { assertOnce } from "../contract/names.js";
 import type { CallOptions, Reporting } from "../contract/progress.js";
-import { elementOf } from "../contract/stream.js";
+import { elementOf, toolSuccessOf } from "../contract/stream.js";
 import type { Answer } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
 import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
 import { decodedSink } from "./progress.js";
-import {
-  defaultPath,
-  errorKey,
-  fieldsOf,
-  layoutOf,
-  structuredOf,
-  unliftedFrom,
-} from "./protocol.js";
+import { defaultPath, errorKey, layoutOf, unliftedFrom } from "./protocol.js";
 import {
   callError,
   exchange,
@@ -147,19 +141,16 @@ const decodeReply = Schema.decodeUnknownOption(
 
 const method = "tools/call";
 
-const callTool = <S extends Action.Any["success"]>(
-  endpoint: Endpoint,
-  action: Action.Any,
-  success: S
-) => {
+const callTool = (endpoint: Endpoint, action: Action.Any) => {
   const { name } = action;
+  const success = toolSuccessOf(action.success);
   const layout = layoutOf(success);
   const decodeSuccess = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
 
   return (
     input: Schema.Json,
     sink: Reporting | undefined
-  ): Effect.Effect<S["Type"], unknown, unknown> =>
+  ): Effect.Effect<ErasedValue, unknown, unknown> =>
     Effect.gen(function* () {
       const { reply, body } = yield* exchange(
         endpoint,
@@ -215,13 +206,13 @@ const callTool = <S extends Action.Any["success"]>(
       }
 
       if (
-        structuredOf(layout) !== undefined &&
+        layout.structured !== undefined &&
         result.structuredContent === undefined
       ) {
         return yield* callError(method, name, new UnexpectedContent({ body }));
       }
 
-      return yield* decodeSuccess(unliftedFrom(fieldsOf(layout), result));
+      return yield* decodeSuccess(unliftedFrom(layout.fields, result));
     });
 };
 
@@ -316,21 +307,23 @@ export function client(
           const sinkOf = (onProgress: CallOptions<unknown>["onProgress"]) =>
             decodedSink(action.progress, onProgress);
 
-          const element = elementOf(action.success);
+          const call = callTool(endpoint, action);
 
-          if (element !== undefined) {
-            const elements = Schema.Array(element);
-            const call = callTool(endpoint, action, elements);
-
+          if (elementOf(action.success) !== undefined) {
             return [
               action.name,
               checkedStream(action, sendingJson, (input, onProgress) =>
-                Stream.fromIterableEffect(call(input, sinkOf(onProgress)))
+                Stream.fromIterableEffect(
+                  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                  call(input, sinkOf(onProgress)) as Effect.Effect<
+                    readonly ErasedValue[],
+                    unknown,
+                    unknown
+                  >
+                )
               ),
             ];
           }
-
-          const call = callTool(endpoint, action, action.success);
 
           return [
             action.name,

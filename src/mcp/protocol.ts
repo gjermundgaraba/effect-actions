@@ -6,7 +6,7 @@ import { Base64 } from "effect/encoding";
 import type * as Action from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
 import { liftOf } from "../contract/lift.js";
-import type { Field, Lift } from "../contract/lift.js";
+import type { Field } from "../contract/lift.js";
 import { isMarked } from "../contract/media.js";
 
 export const httpProtocol = McpProtocol.v2026_07_28;
@@ -83,41 +83,37 @@ export const errorKey = "io.github.gjermundgaraba.effect-actions/error";
 const encodesOnlyToString = (success: Codec): boolean =>
   toolJsonSchema(Schema.toCodecJson(success), false)?.["type"] === "string";
 
-export type Layout =
-  | { readonly _tag: "Text"; readonly success: Codec }
-  | { readonly _tag: "Structured"; readonly success: Codec }
-  | Lift;
+export interface Layout {
+  readonly _tag: "Text" | "Structured" | "Media" | "Either";
+  readonly fields: readonly Field[];
+  readonly structured: Codec | undefined;
+  readonly text: Codec | undefined;
+}
 
 export const layoutOf = (success: Codec): Layout => {
   const lift = liftOf(success);
 
-  if (lift !== undefined) {
-    return lift;
+  if (lift?._tag === "Media") {
+    return {
+      _tag: "Media",
+      fields: lift.fields,
+      structured: lift.rest,
+      text: undefined,
+    };
+  }
+
+  if (lift?._tag === "Either" && encodesOnlyToString(lift.otherwise)) {
+    return {
+      _tag: "Either",
+      fields: lift.fields,
+      structured: undefined,
+      text: lift.otherwise,
+    };
   }
 
   return encodesOnlyToString(success)
-    ? { _tag: "Text", success }
-    : { _tag: "Structured", success };
-};
-
-export const fieldsOf = (layout: Layout): readonly Field[] =>
-  layout._tag === "Media" || layout._tag === "Either" ? layout.fields : [];
-
-export const structuredOf = (layout: Layout): Codec | undefined => {
-  switch (layout._tag) {
-    case "Structured": {
-      return layout.success;
-    }
-
-    case "Media": {
-      return layout.rest;
-    }
-
-    case "Text":
-    case "Either": {
-      return undefined;
-    }
-  }
+    ? { _tag: "Text", fields: [], structured: undefined, text: success }
+    : { _tag: "Structured", fields: [], structured: success, text: undefined };
 };
 
 const partsAndEncodedSideOf = (
@@ -156,35 +152,13 @@ const holdsMediaAnywhere = (ast: SchemaAST.AST): boolean => {
   return false;
 };
 
-const servedBeside = (layout: Layout): Codec | undefined => {
-  switch (layout._tag) {
-    case "Text":
-    case "Structured": {
-      return layout.success;
-    }
-
-    case "Media": {
-      return layout.rest;
-    }
-
-    case "Either": {
-      return layout.otherwise;
-    }
-  }
-};
-
-export const isMisplaced = (action: Action.Any, layout: Layout): boolean => {
-  const served = servedBeside(layout);
-
-  return (
-    [
-      action.input,
-      ...action.error,
-      ...(served === undefined ? [] : [served]),
-    ].some(({ ast }) => holdsMediaAnywhere(ast)) ||
-    (layout._tag === "Either" && !encodesOnlyToString(layout.otherwise))
+export const isMisplaced = (
+  action: Action.Any,
+  { structured, text }: Layout
+): boolean =>
+  [action.input, ...action.error, structured ?? text].some(
+    (schema) => schema !== undefined && holdsMediaAnywhere(schema.ast)
   );
-};
 
 const mediaOf = (
   { name, kind, many }: Field,
