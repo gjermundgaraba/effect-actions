@@ -49,6 +49,8 @@ The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over 
 
 ## Serve the instance
 
+Pass the instance returned by `betterAuth(...)` directly so TypeScript keeps its plugin endpoints and session fields. If you wrap it, preserve `$context` with its string `baseURL`. The same `BetterAuth.Instance` works with `OAuth.accessToken`.
+
 `BetterAuth.Service` declares the instance as a service, or an Effect building it. Its `layer` awaits Better Auth's `$context`, so a bad secret or an unreachable database fails at startup; its `routes` serve Better Auth's own endpoints, such as sign-up and sign-in, under its `basePath`. Here the instance runs on `BetterAuth.database`, the application's own `SqlClient`, as "One database" says; any other Better Auth adapter plugs in the same way.
 
 Write Better Auth's hooks and callbacks, such as `databaseHooks`, email senders and plugin callbacks, as Effects: yield `BetterAuth.callback<R>()` in the Effect building the instance, and wrap each with the `run` it gives. A callback runs with the services the instance was built with, `R`, overlaid with the request's when Better Auth calls it during one; `BetterAuth.HookRefusal` answers the caller 403 with its code, as a `before` hook refusing a sign-up, which then saves no user.
