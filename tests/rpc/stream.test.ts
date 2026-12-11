@@ -9,7 +9,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import { RpcSerialization } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
@@ -18,7 +18,7 @@ import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { Count, countsReleasing } from "../support/app/count.js";
 import { recorder } from "../support/reporter.js";
-import { overHttp } from "../support/rpc.js";
+import { overHttp, signedInAs } from "../support/rpc.js";
 import { inMemoryValuesProtocolTo } from "../support/values.js";
 
 class LogGone extends Schema.TaggedError<
@@ -93,9 +93,6 @@ const server = (reported: string[] = []) =>
 const served = (reported: string[] = []) => overHttp(server(reported));
 
 const Counting = ActionRpc.make([Count]);
-
-const signedInAs = (token: string) =>
-  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
 
 describe("RPC element streams", () => {
   it.effect("streams the elements, none for an empty stream", () =>

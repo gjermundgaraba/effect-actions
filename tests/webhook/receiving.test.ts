@@ -24,6 +24,7 @@ import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as Webhook from "../../src/webhook/Webhook.js";
 import { actors, CurrentActor } from "../support/app/authorization.js";
+import { as } from "../support/requests.js";
 import {
   Changed,
   counting,
@@ -38,8 +39,6 @@ import {
 
 const publicUrl = "https://hooks.example.com";
 
-const bearer = HttpClient.mapRequest(HttpClientRequest.bearerToken("alice"));
-
 type Received = Event.Received<typeof Changed>;
 
 type Watching = (
@@ -51,7 +50,7 @@ const overHttp =
   (http) =>
     Stream.unwrap(
       Effect.map(
-        ActionHttp.client(Http, { transformClient: bearer }).pipe(
+        ActionHttp.client(Http, as("alice")).pipe(
           Effect.provideService(HttpClient.HttpClient, http)
         ),
         (client) =>
@@ -70,7 +69,7 @@ const overMcp =
       Effect.map(
         ActionMcp.client([Changed], {
           authentication: Login,
-          transformClient: bearer,
+          ...as("alice"),
         }).pipe(Effect.provideService(HttpClient.HttpClient, http)),
         (client) =>
           client.watch(Changed, {}, { mode: Webhook.delivery({ baseUrl }) })

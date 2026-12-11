@@ -28,6 +28,7 @@ import * as Webhook from "../../src/webhook/Webhook.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { eventually } from "../support/live.js";
+import { as } from "../support/requests.js";
 import { unaryOf } from "../support/rpc.js";
 import { framesOf } from "../support/sse.js";
 import { Ticked } from "../support/ticked.js";
@@ -570,11 +571,7 @@ describe("ActionEntity.reaching's event streams", () => {
       });
 
       return Effect.gen(function* () {
-        const http = yield* ActionHttp.client(TickerHttp, {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.bearerToken("alice")
-          ),
-        });
+        const http = yield* ActionHttp.client(TickerHttp, as("alice"));
 
         const received: number[] = [];
 
@@ -613,11 +610,7 @@ describe("ActionEntity.reaching's event streams", () => {
       });
 
       return Effect.gen(function* () {
-        const http = yield* ActionHttp.client(TickerHttp, {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.bearerToken("alice")
-          ),
-        });
+        const http = yield* ActionHttp.client(TickerHttp, as("alice"));
 
         const received: number[] = [];
 
@@ -747,11 +740,7 @@ describe("ActionEntity.reaching's event streams", () => {
       const { counted, server } = makeTicker();
 
       return Effect.gen(function* () {
-        const http = yield* ActionHttp.client(TickerHttp, {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.bearerToken("alice")
-          ),
-        });
+        const http = yield* ActionHttp.client(TickerHttp, as("alice"));
 
         const opened = Effect.forkScoped(
           Stream.runDrain(http.watch(Ticked, { room: "a" }))

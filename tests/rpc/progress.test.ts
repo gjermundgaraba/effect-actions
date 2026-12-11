@@ -1,13 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Layer, Schema } from "effect";
-import { RpcClient, RpcMiddleware } from "effect/rpc";
+import { RpcMiddleware } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
-import { overHttp } from "../support/rpc.js";
+import { overHttp, signedInAs } from "../support/rpc.js";
 
 class Halted extends Schema.TaggedError<
   Halted,
@@ -68,9 +68,6 @@ const served = overHttp(
     Layer.provide(Authentication.layer(Login, verify))
   )
 );
-
-const signedInAs = (token: string) =>
-  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
 
 describe("RPC progress", () => {
   it.effect("hands on each value, in order, then answers", () =>

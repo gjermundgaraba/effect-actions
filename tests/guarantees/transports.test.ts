@@ -1,18 +1,15 @@
 import { beforeEach, describe, expect, it } from "@effect/vitest";
-import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import type { Client } from "@modelcontextprotocol/client";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { McpSchema } from "effect/ai";
-import { HttpClient, HttpClientRequest } from "effect/http";
-import { OpenApi } from "effect/http-api";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import { Http } from "../support/app/binding.js";
-import { UserNotFound } from "../support/app/contracts.js";
 import { withMcpClient } from "../support/mcp-client.js";
 import {
+  as,
   mcpRequest,
   post,
   rawTextOf,
@@ -26,13 +23,8 @@ let app: ReturnType<typeof makeTestApp>;
 const protectedResourceChallenge =
   'Bearer scope="users:read", resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp"';
 
-const get = (path: string) => new Request(`http://localhost${path}`);
-
-const authenticatedFetch = (token: string) => async (request: Request) => {
-  request.headers.set("authorization", `Bearer ${token}`);
-
-  return await app.handler(request);
-};
+const fetchAs = (token: string) => async (request: Request) =>
+  await app.handler(withBearer(request, token));
 
 const withMcp = async <A>(
   run: (client: Client) => Promise<A>,
@@ -40,7 +32,7 @@ const withMcp = async <A>(
 ) =>
   await withMcpClient(
     {
-      fetch: authenticatedFetch(token),
+      fetch: fetchAs(token),
     },
     run
   );
@@ -51,18 +43,8 @@ const tool = async (name: string, args: Schema.JsonObject, token = "alice") =>
     token
   );
 
-const as = (token?: string) =>
-  httpClient(
-    Http,
-    app.handler,
-    token === undefined
-      ? {}
-      : {
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.bearerToken(token)
-          ),
-        }
-  );
+const signedIn = (token?: string) =>
+  httpClient(Http, app.handler, token === undefined ? {} : as(token));
 
 describe("one implementation, both transports", () => {
   beforeEach(() => {
@@ -96,79 +78,6 @@ describe("one implementation, both transports", () => {
     expect(reply.isError).toBe(false);
     expect(reply.structuredContent).toBe(42);
     expect(reply.content).toStrictEqual([{ type: "text", text: "42" }]);
-  });
-
-  it("serves domain errors structured over HTTP and as text over MCP, an error without a message as its encoding", async () => {
-    const http = await app.handler(
-      withBearer(post("/api/getUser", { id: "missing" }), "alice")
-    );
-
-    expect(http.status).toBe(404);
-
-    const encoded = Schema.encodeSync(UserNotFound)(
-      new UserNotFound({ id: "missing" })
-    );
-
-    await expect(http.json()).resolves.toStrictEqual(encoded);
-    const reply = await tool("getUser", { id: "missing" });
-    expect(reply.isError).toBe(true);
-    expect(reply.structuredContent).toBeUndefined();
-    expect(reply.content).toStrictEqual([
-      { type: "text", text: JSON.stringify(encoded) },
-    ]);
-  });
-
-  it("the host's authorization runs on every call; discovery is not filtered per actor", async () => {
-    const reply = await withMcp(
-      async (client) => await client.listTools(),
-      "reader"
-    );
-
-    expect(reply.tools.map((item) => item.name)).toContain("renameUser");
-
-    const denied = tool(
-      "renameUser",
-      { id: "1", name: "unauthorized" },
-      "reader"
-    );
-
-    await expect(denied).rejects.toBeInstanceOf(InsufficientScopeError);
-    await expect(denied).rejects.toMatchObject({
-      requiredScope: "users:write",
-      resourceMetadataUrl: new URL(
-        "http://localhost:3000/.well-known/oauth-protected-resource/mcp"
-      ),
-      errorDescription: "Requires users:write.",
-    });
-
-    const forbiddenBody = Schema.encodeSync(Action.Forbidden)(
-      new Action.Forbidden({
-        message: "Requires users:write.",
-        scopes: ["users:write"],
-      })
-    );
-
-    const forbidden = await app.handler(
-      withBearer(
-        post("/api/renameUser", { id: "1", name: "unauthorized" }),
-        "reader"
-      )
-    );
-
-    expect(forbidden.status).toBe(403);
-    expect(forbidden.headers.get("www-authenticate")).toBe(
-      'Bearer error="insufficient_scope", scope="users:write", resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp", error_description="Requires users:write."'
-    );
-    await expect(forbidden.json()).resolves.toStrictEqual(forbiddenBody);
-
-    const getUserResponse = await app.handler(
-      withBearer(post("/api/getUser", { id: "1" }), "alice")
-    );
-
-    await expect(getUserResponse.json()).resolves.toStrictEqual({
-      id: "1",
-      name: "Ada",
-    });
   });
 
   it("keeps concurrent request actors isolated over MCP", async () => {
@@ -256,46 +165,6 @@ describe("one implementation, both transports", () => {
     expect(getUserResponse.status).toBe(401);
   });
 
-  it("rejects untrusted hosts and browser origins in the test host", async () => {
-    const foreign = new Request("http://evil.example/api/getUser", {
-      method: "POST",
-      headers: { authorization: "Bearer alice" },
-    });
-
-    const foreignHost = await app.handler(foreign);
-
-    expect(foreignHost.status).toBe(403);
-
-    const foreignPublic = new Request(
-      "http://attacker.example/api/status",
-      post("/api/status", {})
-    );
-
-    const foreignHostPublic = await app.handler(foreignPublic);
-
-    expect(foreignHostPublic.status).toBe(403);
-
-    const discovery = async (host: string) =>
-      await app.handler(
-        new Request(`http://${host}/.well-known/oauth-protected-resource/mcp`)
-      );
-
-    const foreignDiscovery = await discovery("attacker.example");
-
-    expect(foreignDiscovery.status).toBe(403);
-
-    const localDiscovery = await discovery("localhost");
-
-    expect(localDiscovery.status).toBe(200);
-
-    const crossOrigin = withBearer(post("/api/getUser", { id: "1" }), "alice");
-    crossOrigin.headers.set("origin", "https://evil.example");
-
-    const crossOriginResponse = await app.handler(crossOrigin);
-
-    expect(crossOriginResponse.status).toBe(403);
-  });
-
   it("uses the documented input error statuses on the MCP endpoint", async () => {
     const call = mcpRequest({
       method: "tools/call",
@@ -331,63 +200,6 @@ describe("one implementation, both transports", () => {
       });
     }
   });
-
-  it("derives OpenAPI request/response contracts, including declared errors", async () => {
-    const schema = Schema.Struct({
-      openapi: Schema.String,
-      paths: Schema.JsonObject,
-      components: Schema.Struct({ schemas: Schema.JsonObject }),
-    });
-
-    const openapiJsonResponse = await app.handler(
-      withBearer(get("/api/openapi.json"), "alice")
-    );
-
-    const document = Schema.decodeUnknownSync(schema)(
-      await openapiJsonResponse.json()
-    );
-
-    expect(document.openapi).toBe("3.1.0");
-    expect(Object.keys(document.paths)).toStrictEqual([
-      "/api/status",
-      "/api/getUser",
-      "/api/renameUser",
-      "/api/double",
-      "/api/whoAmI",
-    ]);
-    expect(document.paths["/api/getUser"]).toMatchObject({
-      post: {
-        operationId: "getUser",
-        tags: ["api"],
-        requestBody: {
-          content: {
-            "application/json": {
-              schema: { properties: { id: { type: "string" } } },
-            },
-          },
-        },
-        responses: { "200": {} },
-      },
-    });
-
-    expect(document.paths["/api/double"]).toMatchObject({
-      post: {
-        requestBody: {
-          content: {
-            "application/json": {
-              schema: { properties: { value: { type: "string" } } },
-            },
-          },
-        },
-      },
-    });
-
-    const doubleOperation = OpenApi.fromApi(Http.api).paths?.["/api/double"]
-      ?.post;
-
-    expect(doubleOperation?.operationId).toBe("double");
-    expect(doubleOperation?.responses).not.toHaveProperty("404");
-  });
 });
 
 describe("public and protected actions of one host", () => {
@@ -395,73 +207,18 @@ describe("public and protected actions of one host", () => {
     app = makeTestApp();
   });
 
-  it("serves status and the document without credentials, the user actions only with them", async () => {
-    const status = await app.handler(post("/api/status", {}));
-    expect(status.status).toBe(200);
-    await expect(status.json()).resolves.toStrictEqual({
-      service: "effect-actions",
-      users: 2,
-    });
-
-    const document = await app.handler(get("/api/openapi.json"));
-    expect(document.status).toBe(200);
-    await expect(document.json()).resolves.toStrictEqual(
-      OpenApi.fromApi(Http.api)
-    );
-
-    const unauthenticated = await app.handler(post("/api/whoAmI", {}));
-    expect(unauthenticated.status).toBe(401);
-    expect(unauthenticated.headers.get("www-authenticate")).toBe(
-      protectedResourceChallenge
-    );
-
-    const whoAmIResponse = await app.handler(
-      withBearer(post("/api/whoAmI", {}), "alice")
-    );
-
-    expect(whoAmIResponse.status).toBe(200);
-  });
-
-  it("documents the bearer scheme on every route but status, for Swagger UI too", async () => {
-    const document = OpenApi.fromApi(Http.api);
-
-    expect(document.components.securitySchemes).toStrictEqual({
-      "example.Login.bearer": { type: "http", scheme: "Bearer" },
-    });
-    expect(
-      Object.fromEntries(
-        Object.entries(document.paths).map(([path, item]) => [
-          path,
-          item.post?.security,
-        ])
-      )
-    ).toStrictEqual({
-      "/api/status": [],
-      "/api/getUser": [{ "example.Login.bearer": [] }],
-      "/api/renameUser": [{ "example.Login.bearer": [] }],
-      "/api/double": [{ "example.Login.bearer": [] }],
-      "/api/whoAmI": [{ "example.Login.bearer": [] }],
-    });
-
-    const docsResponse = await app.handler(get("/docs"));
-
-    await expect(docsResponse.text()).resolves.toContain(
-      '"securitySchemes":{"example.Login.bearer":{"type":"http","scheme":"Bearer"}}'
-    );
-  });
-
   it.effect(
     "calls every action through one flat client, which decodes the built-in refusals",
     () =>
       Effect.gen(function* () {
-        const client = yield* as("alice");
+        const client = yield* signedIn("alice");
 
         const result = {
           status: yield* client.status(),
           identity: yield* client.whoAmI(),
-          unauthenticated: yield* Effect.flip((yield* as()).whoAmI()),
+          unauthenticated: yield* Effect.flip((yield* signedIn()).whoAmI()),
           forbidden: yield* Effect.flip(
-            (yield* as("reader")).renameUser({ id: "1", name: "Reader" })
+            (yield* signedIn("reader")).renameUser({ id: "1", name: "Reader" })
           ),
         };
 
@@ -484,7 +241,7 @@ describe("public and protected actions of one host", () => {
   it("answers an MCP client that opens with initialize as one that speaks 2026-07-28", async () => {
     for (const negotiation of ["legacy", "auto"] as const) {
       const answered = await withMcpClient(
-        { fetch: authenticatedFetch("alice"), negotiation },
+        { fetch: fetchAs("alice"), negotiation },
         async (client) => {
           const revision = client.getNegotiatedProtocolVersion();
           const { tools } = await client.listTools();

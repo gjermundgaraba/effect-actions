@@ -21,6 +21,9 @@ export const overHttp = <E, R>(
     Layer.provide(Testing.layer(rpcRoutes(rpcs, serialization)))
   );
 
+export const signedInAs = (token: string) =>
+  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
+
 export const unaryOf = <A, E, R>(
   answer: Effect.Effect<A, E, R> | Stream.Stream<A, E, R> | undefined,
   rpc: string

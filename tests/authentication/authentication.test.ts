@@ -33,17 +33,17 @@ import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
-import { routes as tenantRoutes } from "../support/app/authentication-tenant.js";
 import {
   protectedResource as exampleProtectedResource,
   verify as exampleVerify,
 } from "../support/app/authentication.js";
+import { CurrentActor } from "../support/app/authorization.js";
 import {
   Http as ExampleHttp,
   Login as ExampleLogin,
 } from "../support/app/binding.js";
+import { userActions } from "../support/app/handlers.js";
 import { endpoint as exampleMcp } from "../support/app/mcp.js";
-import { requestPolicy } from "../support/app/request-policy.js";
 import { Users } from "../support/app/users.js";
 import {
   as,
@@ -2191,6 +2191,81 @@ const whoAmIRequest = (headers: Record<string, string>) =>
     headers: { "content-type": "application/json", ...headers },
     body: "{}",
   });
+
+class HostTenant extends Context.Service<HostTenant, string>()(
+  "test/HostTenant"
+) {}
+
+const resolveHostTenant = HttpRouter.middleware<{ provides: HostTenant }>()(
+  (route) =>
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
+      Effect.provideService(
+        route,
+        HostTenant,
+        incoming.headers["host"]?.split(".")[0] ?? ""
+      )
+    )
+);
+
+class LogCaller extends HttpApiMiddleware.Service<
+  LogCaller,
+  { requires: CurrentActor }
+>()("test/LogCaller") {}
+
+const authenticateMember = Authentication.layer(ExampleLogin, (presented) =>
+  Effect.gen(function* () {
+    const actor = yield* exampleVerify(presented);
+
+    if (actor.tenantId !== (yield* HostTenant)) {
+      return yield* new Action.Forbidden({
+        message: "Not a member of this tenant.",
+      });
+    }
+
+    return actor;
+  })
+);
+
+const tenantRoutes = ActionHttp.layer(ExampleHttp, userActions, {
+  middleware: [LogCaller],
+}).pipe(
+  Layer.provide([
+    authenticateMember,
+    Layer.succeed(LogCaller, (route) =>
+      Effect.flatMap(CurrentActor, ({ id }) =>
+        Effect.map(route, HttpServerResponse.setHeader("x-actor", id))
+      )
+    ),
+  ]),
+  Layer.provide(resolveHostTenant.layer)
+);
+
+const requestPolicy = HttpRouter.middleware(
+  (httpEffect) =>
+    Effect.gen(function* () {
+      const incoming = yield* HttpServerRequest.HttpServerRequest;
+
+      const url = HttpServerRequest.toURL(
+        incoming.modify({ url: incoming.originalUrl })
+      );
+
+      if (
+        Option.isNone(url) ||
+        !["localhost", "127.0.0.1"].includes(url.value.hostname)
+      ) {
+        return HttpServerResponse.text("Host not allowed", { status: 403 });
+      }
+
+      const { origin } = incoming.headers;
+
+      if (origin !== undefined && origin !== url.value.origin) {
+        return HttpServerResponse.text("Origin not allowed", { status: 403 });
+      }
+
+      return yield* httpEffect;
+    }),
+  { global: true }
+);
 
 const whoAmIAt = (host: string, token?: string) =>
   send(

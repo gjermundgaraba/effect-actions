@@ -10,7 +10,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { Rpc, RpcClient, RpcGroup, RpcMiddleware } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
@@ -23,7 +23,7 @@ import { Status, WhoAmI } from "../support/app/contracts.js";
 import { status, userActions } from "../support/app/handlers.js";
 import { Users } from "../support/app/users.js";
 import { recorder } from "../support/reporter.js";
-import { overHttp } from "../support/rpc.js";
+import { overHttp, signedInAs } from "../support/rpc.js";
 
 const Countdown = Rpc.make("countdown", {
   payload: { from: Schema.Int },
@@ -84,9 +84,6 @@ const withProtected = <A, E, R>(
     )
   );
 
-const as = (token: string) =>
-  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
-
 class Shadow extends RpcMiddleware.Service<Shadow>()(
   "effect-actions/ActionRpc/Authenticated"
 ) {}
@@ -122,7 +119,9 @@ describe("ActionRpc native rpcs", () => {
     () =>
       Effect.gen(function* () {
         const chunks = yield* withProtected((client) =>
-          client.countdown({ from: 3 }).pipe(Stream.runCollect, as("alice"))
+          client
+            .countdown({ from: 3 })
+            .pipe(Stream.runCollect, signedInAs("alice"))
         );
 
         expect(chunks).toStrictEqual(["alice:3", "alice:2", "alice:1"]);
@@ -151,8 +150,8 @@ describe("ActionRpc native rpcs", () => {
     Effect.gen(function* () {
       const callers = yield* withProtected((client) =>
         Effect.all([
-          client.whose().pipe(as("alice")),
-          client.whose().pipe(as("bob")),
+          client.whose().pipe(signedInAs("alice")),
+          client.whose().pipe(signedInAs("bob")),
         ])
       );
 
@@ -208,7 +207,7 @@ describe("ActionRpc native rpcs", () => {
             );
 
             const signed = yield* whoseOver(Protected, served, (client) =>
-              client.whose().pipe(as("alice"))
+              client.whose().pipe(signedInAs("alice"))
             );
 
             expect(refused).toBeInstanceOf(Action.Unauthenticated);
@@ -246,7 +245,7 @@ describe("ActionRpc native rpcs", () => {
         );
 
         const signed = yield* whoseOver(Watched, server, (client) =>
-          client.whose().pipe(as("bob"))
+          client.whose().pipe(signedInAs("bob"))
         );
 
         expect(refused).toBeInstanceOf(Action.Unauthenticated);
@@ -274,7 +273,7 @@ describe("ActionRpc native rpcs", () => {
               Layer.provide(signedIn),
               Layer.provide(authenticate)
             ),
-            (client) => client.whose().pipe(as("alice"))
+            (client) => client.whose().pipe(signedInAs("alice"))
           )
         );
 
@@ -316,7 +315,7 @@ describe("ActionRpc native rpcs", () => {
         );
 
         const signed = yield* whoseOver(Wrapped, server, (client) =>
-          client.whose().pipe(as("alice"))
+          client.whose().pipe(signedInAs("alice"))
         );
 
         expect(refused).toBeInstanceOf(Action.Unauthenticated);
@@ -372,13 +371,13 @@ describe("ActionRpc native rpcs", () => {
 
         const refused = yield* Effect.flip(
           whoseOver(Guarded, server, (client) =>
-            client.whose().pipe(as("down"))
+            client.whose().pipe(signedInAs("down"))
           )
         );
 
         const blocked = yield* Effect.flip(
           whoseOver(Guarded, server, (client) =>
-            client.whose().pipe(as("blocked"))
+            client.whose().pipe(signedInAs("blocked"))
           )
         );
 
@@ -411,7 +410,7 @@ describe("ActionRpc native rpcs", () => {
 
         const exit = yield* Effect.exit(
           whoseOver(Protected, server, (client) =>
-            client.whose().pipe(as("dying"))
+            client.whose().pipe(signedInAs("dying"))
           )
         );
 

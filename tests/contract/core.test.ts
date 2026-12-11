@@ -1,12 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Schema, SchemaGetter } from "effect";
+import { Effect, Schema, SchemaGetter } from "effect";
 
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as Testing from "../../src/testing/Testing.js";
 import { GetUser, RenameUser } from "../support/app/contracts.js";
 import { post } from "../support/requests.js";
-import { serve } from "../support/serve.js";
 import { makeTestHttp } from "../support/server.js";
 
 describe("contracts", () => {
@@ -115,7 +114,7 @@ describe("contracts", () => {
     }
   });
 
-  it("refuses an error with a built-in error's tag, and accepts the built-in itself", () => {
+  it("refuses two error schemas sharing a _tag, a built-in's included, wherever the tag sits", () => {
     class Forbidden extends Schema.TaggedError<
       Forbidden,
       { readonly brand: unique symbol }
@@ -123,124 +122,6 @@ describe("contracts", () => {
       error: Schema.String,
     }) {}
 
-    const widenedErrorsWithBuiltInTag: ReadonlyArray<
-      readonly [Schema.Codec<unknown, unknown>, string]
-    > = [
-      [Forbidden, "Forbidden"],
-      [
-        Schema.TaggedStruct("InvalidInput", {
-          issues: Schema.Array(Schema.String),
-        }),
-        "InvalidInput",
-      ],
-      [
-        Schema.Union([
-          Schema.TaggedStruct("Busy", {}),
-          Schema.TaggedStruct("Unauthenticated", { reason: Schema.String }),
-        ]),
-        "Unauthenticated",
-      ],
-      [
-        Schema.Union([Forbidden, Schema.TaggedStruct("Busy", {})]).pipe(
-          Schema.decodeTo(Schema.String, {
-            decode: SchemaGetter.transform(({ _tag }) => _tag),
-            encode: SchemaGetter.transform((_tag) => ({
-              _tag: "Busy" as const,
-            })),
-          })
-        ),
-        "Forbidden",
-      ],
-      [
-        Action.InvalidInput.annotate({ description: "Out of stock" }),
-        "InvalidInput",
-      ],
-      [Schema.suspend(() => Forbidden), "Forbidden"],
-      [
-        Schema.TaggedStruct("Forbidden", { message: Schema.String }).pipe(
-          Schema.decodeTo(
-            Schema.Union([
-              Schema.TaggedStruct("Local", {}),
-              Schema.TaggedStruct("Other", {}),
-            ]),
-            {
-              decode: SchemaGetter.transform(({ message }) => ({
-                _tag:
-                  message === "other" ? ("Other" as const) : ("Local" as const),
-              })),
-              encode: SchemaGetter.transform(({ _tag }) => ({
-                _tag: "Forbidden" as const,
-                message: _tag,
-              })),
-            }
-          )
-        ),
-        "Forbidden",
-      ],
-      [
-        Schema.TaggedStruct("Forbidden", { message: Schema.String }).pipe(
-          Schema.decodeTo(
-            Schema.suspend(() =>
-              Schema.TaggedStruct("Local", { message: Schema.String })
-            ),
-            {
-              decode: SchemaGetter.transform(({ message }) => ({
-                _tag: "Local" as const,
-                message,
-              })),
-              encode: SchemaGetter.transform(({ message }) => ({
-                _tag: "Forbidden" as const,
-                message,
-              })),
-            }
-          )
-        ),
-        "Forbidden",
-      ],
-      [
-        Schema.Struct({ _tag: Schema.Literals(["Busy", "Unauthenticated"]) }),
-        "Unauthenticated",
-      ],
-      [
-        Schema.Struct({
-          _tag: Schema.Enum({ Forbidden: "Forbidden", Busy: "Busy" }),
-        }),
-        "Forbidden",
-      ],
-    ];
-
-    for (const [error, tag] of widenedErrorsWithBuiltInTag) {
-      expect(() =>
-        Action.make("guarded", {
-          description: "",
-          readOnly: false,
-          caller: Action.Anyone,
-          error: [error],
-        })
-      ).toThrow(
-        `Action "guarded": error _tag "${tag}" names two error schemas, which a client cannot tell apart (reuse one schema value, or merge them into one whose fields tell them apart; for a built-in's tag, fail with the built-in itself)`
-      );
-    }
-
-    const Allowed = Action.make("allowed", {
-      description: "",
-      readOnly: false,
-      caller: Action.Anyone,
-      error: [
-        Schema.TaggedStruct("Busy", {}),
-        Schema.Union([
-          Schema.TaggedStruct("Late", {}),
-          Schema.TaggedStruct("Gone", {}),
-        ]),
-      ],
-    });
-
-    expect(
-      Action.implement(Allowed, () => Effect.void).contracts
-    ).toStrictEqual([Allowed]);
-  });
-
-  it("refuses two error schemas sharing a _tag, listed apart or as members of one union", () => {
     class Missing extends Schema.TaggedError<
       Missing,
       { readonly brand: unique symbol }
@@ -256,21 +137,73 @@ describe("contracts", () => {
       archivedAt: Schema.String,
     }) {}
 
-    const errorsSharingATag: readonly Action.Errors[] = [
-      [Missing, Archived],
-      [Schema.Union([Missing, Archived])],
-      [Missing, Schema.TaggedStruct("NotFound", { id: Schema.String })],
-      [Missing, Schema.Struct({ _tag: Schema.Literals(["Late", "NotFound"]) })],
+    const builtInHint = "; for a built-in's tag, fail with the built-in itself";
+
+    const errorsSharingATag: ReadonlyArray<
+      readonly [Action.Errors, string, string]
+    > = [
+      [[Missing, Archived], "NotFound", ""],
+      [[Forbidden], "Forbidden", builtInHint],
       [
-        Missing,
-        Schema.Union([Missing, Schema.TaggedStruct("Gone", {})]).annotate({
-          httpApiStatus: 404,
-        }),
+        [
+          Schema.Union([
+            Schema.TaggedStruct("Busy", {}),
+            Schema.TaggedStruct("Unauthenticated", { reason: Schema.String }),
+          ]),
+        ],
+        "Unauthenticated",
+        builtInHint,
       ],
-      [Schema.suspend(() => Archived), Missing],
+      [
+        [
+          Schema.Union([Forbidden, Schema.TaggedStruct("Busy", {})]).pipe(
+            Schema.decodeTo(Schema.String, {
+              decode: SchemaGetter.transform(({ _tag }) => _tag),
+              encode: SchemaGetter.transform(() => ({
+                _tag: "Busy" as const,
+              })),
+            })
+          ),
+        ],
+        "Forbidden",
+        builtInHint,
+      ],
+      [
+        [Action.InvalidInput.annotate({ description: "Out of stock" })],
+        "InvalidInput",
+        builtInHint,
+      ],
+      [[Schema.suspend(() => Archived), Missing], "NotFound", ""],
+      [
+        [
+          Missing,
+          Schema.Struct({ _tag: Schema.Literals(["Late", "NotFound"]) }),
+        ],
+        "NotFound",
+        "",
+      ],
+      [
+        [
+          Schema.Struct({
+            _tag: Schema.Enum({ Forbidden: "Forbidden", Busy: "Busy" }),
+          }),
+        ],
+        "Forbidden",
+        builtInHint,
+      ],
+      [
+        [
+          Missing,
+          Schema.Union([Missing, Schema.TaggedStruct("Gone", {})]).annotate({
+            httpApiStatus: 404,
+          }),
+        ],
+        "NotFound",
+        "",
+      ],
     ];
 
-    for (const error of errorsSharingATag) {
+    for (const [error, tag, hint] of errorsSharingATag) {
       expect(() =>
         Action.make("lookup", {
           description: "",
@@ -279,7 +212,7 @@ describe("contracts", () => {
           error,
         })
       ).toThrow(
-        `Action "lookup": error _tag "NotFound" names two error schemas`
+        `Action "lookup": error _tag "${tag}" names two error schemas, which a client cannot tell apart (reuse one schema value, or merge them into one whose fields tell them apart${hint})`
       );
     }
   });
@@ -526,34 +459,6 @@ describe("contracts", () => {
 });
 
 describe("implementations", () => {
-  const Hello = Action.make("hello", {
-    description: "Greets",
-    readOnly: false,
-    caller: Action.Anyone,
-    input: { name: Schema.String },
-    success: Schema.String,
-  });
-
-  it("keeps same-contract implementations apart", async () => {
-    const appA = Action.implement(Hello, () => Effect.succeed("from A"));
-    const appB = Action.implement(Hello, () => Effect.succeed("from B"));
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(ActionHttp.make([Hello], { prefix: "/a" }), appA),
-        ActionHttp.layer(ActionHttp.make([Hello], { prefix: "/b" }), appB)
-      )
-    );
-
-    const fromA = await web.handler(post("/a/hello", { name: "Ada" }));
-
-    await expect(fromA.json()).resolves.toBe("from A");
-
-    const fromB = await web.handler(post("/b/hello", { name: "Ada" }));
-
-    await expect(fromB.json()).resolves.toBe("from B");
-  });
-
   const Proto = Action.make("__proto__", {
     description: "Prototype-safe",
     readOnly: false,

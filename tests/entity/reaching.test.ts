@@ -29,6 +29,7 @@ import {
   CurrentActor,
 } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
+import { as } from "../support/requests.js";
 import {
   Boom,
   Echo,
@@ -42,7 +43,7 @@ import {
   signIn,
   Tally,
 } from "../support/rooms.js";
-import { unaryOf } from "../support/rpc.js";
+import { signedInAs, unaryOf } from "../support/rpc.js";
 import { call } from "../support/sse.js";
 
 type Rooms = ReturnType<typeof makeRooms>;
@@ -75,12 +76,7 @@ const edge = (rooms: Rooms) =>
     ).pipe(Layer.provide(authenticate))
   ).pipe(Layer.provideMerge(entities(rooms)));
 
-const bearer = (token: string) =>
-  HttpClient.mapRequest(HttpClientRequest.bearerToken(token));
-
-const signedIn = ActionHttp.client(RoomHttp, {
-  transformClient: bearer("alice"),
-});
+const signedIn = ActionHttp.client(RoomHttp, as("alice"));
 
 const startOf = (room: string) =>
   Effect.gen(function* () {
@@ -207,9 +203,7 @@ describe("ActionEntity.reaching on a TestRunner", () => {
       Effect.gen(function* () {
         const http = yield* signedIn;
 
-        const mcp = yield* ActionMcp.client([Read, Posted], {
-          transformClient: bearer("alice"),
-        });
+        const mcp = yield* ActionMcp.client([Read, Posted], as("alice"));
 
         const fromA = yield* startOf("a");
         const fromB = yield* startOf("b");
@@ -326,7 +320,7 @@ const overRpc = RpcClient.layerProtocolHttp({ url: "/rpc" }).pipe(
   Layer.provideMerge(seerEdge)
 );
 
-const asAlice = RpcClient.withHeaders({ authorization: "Bearer alice" });
+const asAlice = signedInAs("alice");
 
 const seenFrom = (room: string) =>
   Effect.gen(function* () {
@@ -371,13 +365,9 @@ describe("ActionEntity.reaching's protected calls and watches", () => {
     "reach the entity with the caller's credential through an HTTP, an MCP and an RPC edge",
     () =>
       Effect.gen(function* () {
-        const http = yield* ActionHttp.client(SeerHttp, {
-          transformClient: bearer("alice"),
-        });
+        const http = yield* ActionHttp.client(SeerHttp, as("alice"));
 
-        const mcp = yield* ActionMcp.client([Whoami, Seen], {
-          transformClient: bearer("alice"),
-        });
+        const mcp = yield* ActionMcp.client([Whoami, Seen], as("alice"));
 
         const rpc = yield* ActionRpc.client(Seer.binding);
         const from = yield* seenFrom("a");
@@ -573,9 +563,7 @@ describe("ActionEntity.reaching's cluster failures", () => {
         const failed = yield* Effect.flip(inProcess.read({ room: "a" }));
         const directly = yield* Effect.flip(direct.read({ room: "a" }));
 
-        const mcp = yield* ActionMcp.client([Read], {
-          transformClient: bearer("alice"),
-        });
+        const mcp = yield* ActionMcp.client([Read], as("alice"));
 
         const overMcp = yield* Effect.flip(mcp.read({ room: "a" }));
 

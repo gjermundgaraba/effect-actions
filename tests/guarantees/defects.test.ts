@@ -221,59 +221,66 @@ const defectMessages = [
   "Domain",
 ];
 
+type Reporting = Layer.Layer<never>;
+
+const overRoutes = (reporting: Reporting) =>
+  Testing.layer(routes.pipe(Layer.provide(reporting)));
+
 const surfaces = [
   {
     surface: "HTTP",
-    reporting:
-      "each, some twice as Effect's HTTP server reports a failed response again",
-    reports: { atLeast: failing.length, atMost: 2 * failing.length },
+    reporting: "each once",
+    reports: failing.length,
     logs: failing.length,
     logsNaming: defectMessages,
     reportsNaming: defectMessages,
-    answers: Effect.forEach(failing, ({ name }) =>
-      Effect.flatMap(send(post(`/api/${name}`, payload)), (response) =>
-        Effect.map(response.text, (body) => ({
-          answered: { status: response.status, body },
-          sent: body,
-        }))
-      )
-    ).pipe(Effect.provide(Testing.layer(routes))),
+    answers: (reporting: Reporting) =>
+      Effect.forEach(failing, ({ name }) =>
+        Effect.flatMap(send(post(`/api/${name}`, payload)), (response) =>
+          Effect.map(response.text, (body) => ({
+            answered: { status: response.status, body },
+            sent: body,
+          }))
+        )
+      ).pipe(Effect.provide(overRoutes(reporting))),
     guaranteed: failing.map(() => ({ status: 500, body: "" })),
   },
   {
     surface: "MCP",
     reporting: "each once",
-    reports: { atLeast: failing.length, atMost: failing.length },
+    reports: failing.length,
     logs: failing.length,
     logsNaming: defectMessages,
     reportsNaming: defectMessages,
-    answers: Effect.forEach(failing, ({ name }) =>
-      Effect.flatMap(send(rawToolCall(name, payload)), (response) =>
-        Effect.flatMap(response.text, (text) =>
-          Effect.map(toolReplyOf(text), (answered) => ({
-            answered,
-            sent: text,
-          }))
+    answers: (reporting: Reporting) =>
+      Effect.forEach(failing, ({ name }) =>
+        Effect.flatMap(send(rawToolCall(name, payload)), (response) =>
+          Effect.flatMap(response.text, (text) =>
+            Effect.map(toolReplyOf(text), (answered) => ({
+              answered,
+              sent: text,
+            }))
+          )
         )
-      )
-    ).pipe(Effect.provide(Testing.layer(routes))),
+      ).pipe(Effect.provide(overRoutes(reporting))),
     guaranteed: failing.map(() => ({ isError: true, text: internalToolError })),
   },
   {
     surface: "RPC",
     reporting: "each once, answering the connection's other call",
-    reports: { atLeast: failing.length, atMost: failing.length },
+    reports: failing.length,
     logs: failing.length,
     logsNaming: defectMessages,
     reportsNaming: defectMessages,
-    answers: Effect.map(
-      sendRawNdjson(served.map(({ name }) => ({ tag: name, payload }))),
-      ({ text, exits }) =>
-        exits.map((exit) => ({
-          answered: valueOrSquashedCause(exit),
-          sent: text,
-        }))
-    ).pipe(Effect.provide(Testing.layer(routes))),
+    answers: (reporting: Reporting) =>
+      Effect.map(
+        sendRawNdjson(served.map(({ name }) => ({ tag: name, payload }))),
+        ({ text, exits }) =>
+          exits.map((exit) => ({
+            answered: valueOrSquashedCause(exit),
+            sent: text,
+          }))
+      ).pipe(Effect.provide(overRoutes(reporting))),
     guaranteed: [
       ...failing.map(() => new Error("Internal server error")),
       "up",
@@ -282,11 +289,12 @@ const surfaces = [
   {
     surface: "Toolkit",
     reporting: "nothing",
-    reports: { atLeast: 0, atMost: 0 },
+    reports: 0,
     logs: 0,
     logsNaming: [],
     reportsNaming: [],
-    answers: Effect.forEach(failing, toolkitCall),
+    answers: (reporting: Reporting) =>
+      Effect.forEach(failing, toolkitCall).pipe(Effect.provide(reporting)),
     guaranteed: failing.map(
       ({ name }) =>
         ({
@@ -302,11 +310,12 @@ const surfaces = [
   {
     surface: "CLI",
     reporting: "nothing",
-    reports: { atLeast: 0, atMost: 0 },
+    reports: 0,
     logs: 0,
     logsNaming: [],
     reportsNaming: [],
-    answers: Effect.forEach(failing, command),
+    answers: (reporting: Reporting) =>
+      Effect.forEach(failing, command).pipe(Effect.provide(reporting)),
     guaranteed: failing.map(
       ({ name }) =>
         ({
@@ -328,17 +337,18 @@ it.effect.each(surfaces)(
       const reported: string[] = [];
       const logged: string[] = [];
 
-      const calls = yield* answers.pipe(
-        Effect.provide([
-          ErrorReporter.layer([recorder(reported)]),
+      const calls = yield* answers(
+        ErrorReporter.layer([recorder(reported)])
+      ).pipe(
+        Effect.provide(
           Logger.layer([
             Logger.make(({ cause }) => {
               if (cause.reasons.length > 0) {
                 logged.push(Cause.pretty(cause));
               }
             }),
-          ]),
-        ])
+          ])
+        )
       );
 
       expect(calls.map(({ answered }) => answered)).toStrictEqual(guaranteed);
@@ -347,8 +357,7 @@ it.effect.each(surfaces)(
         expect(sent).not.toMatch(/hunter2|secret-id/u);
       }
 
-      expect(reported.length).toBeGreaterThanOrEqual(reports.atLeast);
-      expect(reported.length).toBeLessThanOrEqual(reports.atMost);
+      expect(reported).toHaveLength(reports);
       expect(logged).toHaveLength(logs);
 
       for (const fragment of reportsNaming) {
