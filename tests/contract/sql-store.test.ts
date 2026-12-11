@@ -21,6 +21,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
@@ -249,7 +250,7 @@ const memorySystem = () => {
           return kept;
         },
         revisions,
-      }),
+      }).pipe(Effect.provide(Reactivity.layer)),
       opened
     )
   );
@@ -372,6 +373,77 @@ const gateOf = (sql: SqlClient.SqlClient) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Signal)),
     Effect.map((rows) => rows[0]?.signal)
   );
+
+describe("Stored.layerEvents in a handler's transaction", () => {
+  it.effect.each([
+    { outcome: "commits", rollback: false, woken: true, listened: 2 },
+    { outcome: "rolls back", rollback: true, woken: false, listened: 0 },
+  ])(
+    "wakes a subscriber and calls ChangeListener for a notify and a publish only once the outermost transaction $outcome",
+    ({ rollback, woken, listened }) => {
+      let calls = 0;
+
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const events = yield* Events;
+        const attachments = yield* attachmentsOf(events);
+        const checking = yield* attachments.check(Status);
+        yield* attachments.log(Built, bounds, undefined);
+
+        const waiting = yield* Effect.forkChild(
+          Effect.scoped(Effect.flatten(checking.wakes("a")))
+        );
+
+        yield* settle;
+
+        let inside = { woken: true, listened: -1 };
+
+        yield* sql
+          .withTransaction(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* events.notify(Status, { key: "a" });
+                yield* events.publish(Built, { data: { n: 1 } });
+                yield* settle;
+
+                inside = {
+                  woken: waiting.pollUnsafe() !== undefined,
+                  listened: calls,
+                };
+
+                if (rollback) {
+                  return yield* Effect.fail("rolled back" as const);
+                }
+              })
+            )
+          )
+          .pipe(Effect.ignore);
+        yield* settle;
+
+        expect({
+          inside,
+          woken: waiting.pollUnsafe() !== undefined,
+          listened: calls,
+        }).toStrictEqual({
+          inside: { woken: false, listened: 0 },
+          woken,
+          listened,
+        });
+      }).pipe(
+        Effect.provide(
+          Stored.layerEvents.pipe(
+            Layer.provide(
+              Layer.succeed(Stored.ChangeListener)(() => {
+                calls += 1;
+              })
+            ),
+            Layer.provideMerge(sqliteAt(":memory:"))
+          )
+        )
+      );
+    }
+  );
+});
 
 describe("Stored.layerEvents' change signal", () => {
   it.effect.prop(

@@ -1,9 +1,11 @@
 import { Context, Effect, Layer, Queue, Stream } from "effect";
 import type { Scope } from "effect";
+import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
 import { makeLog, makeLogStore, memoryStorage } from "./log.js";
-import type { Bounds, Log, LogStorage } from "./log.js";
+import type { Bounds, Log, LogStorage, Signal } from "./log.js";
+import { uniqueKey } from "./memo.js";
 
 /** What `notify` and `publish` take: the key whose subscribers they reach. */
 export interface KeyOptions {
@@ -16,11 +18,7 @@ export interface KeyOptions {
 
 type ErasedEmitted = Event.Emitted<Event.Any>;
 
-type TakeWake = Effect.Effect<void>;
-
-export type Wakes = (
-  key: string | undefined
-) => Effect.Effect<TakeWake, never, Scope.Scope>;
+export type Wakes = (key: string | undefined) => Signal["wakes"];
 
 export interface Checking {
   readonly wakes: Wakes;
@@ -114,11 +112,6 @@ export const attachmentsOf = (
       : Effect.succeed(attachments);
   });
 
-interface Waiter {
-  readonly key: string | undefined;
-  readonly woken: Queue.Queue<undefined>;
-}
-
 type Emitting = Stream.Stream<ErasedEmitted & KeyOptions>;
 
 interface Held {
@@ -150,35 +143,76 @@ const holding = <A>(
 export interface MakeEventsOptions {
   readonly log: (event: Event.Any) => LogStorage<ErasedEmitted>;
   readonly revisions?: RevisionStorage | undefined;
+  readonly changed?: (() => void) | undefined;
 }
 
 export const makeEvents = (
   options: MakeEventsOptions
-): Effect.Effect<Events["Service"], never, Scope.Scope> =>
+): Effect.Effect<
+  Events["Service"],
+  never,
+  Scope.Scope | Reactivity.Reactivity
+> =>
   Effect.gen(function* () {
     const revisions = options.revisions ?? memoryRevisions();
     const scope = yield* Effect.scope;
+    const reactivity = yield* Reactivity.Reactivity;
+    const build = uniqueKey();
 
-    const checks = new Map<
-      Event.Any,
-      { attached: Set<object>; waiters: Set<Waiter> }
-    >();
+    if (options.changed !== undefined) {
+      const { changed } = options;
+
+      yield* Effect.acquireRelease(
+        Effect.sync(() => reactivity.registerUnsafe([build], changed)),
+        (unregister) => Effect.sync(unregister)
+      );
+    }
+
+    const signalOf = (names: readonly string[]): Signal => {
+      const keys = names.map((name) => `${build}\u0000${name}`);
+
+      return {
+        wake: Effect.contextWith((context) => {
+          const current = Context.getOrUndefined(
+            context,
+            Reactivity.Reactivity
+          );
+
+          return (
+            current?.registerUnsafe === reactivity.registerUnsafe
+              ? current
+              : reactivity
+          ).invalidate([...keys, build]);
+        }),
+        wakes: Effect.flatMap(Queue.sliding<undefined>(1), (woken) =>
+          Effect.as(
+            Effect.acquireRelease(
+              Effect.sync(() =>
+                reactivity.registerUnsafe(keys, () => {
+                  Queue.offerUnsafe(woken, undefined);
+                })
+              ),
+              (unregister) => Effect.sync(unregister)
+            ),
+            Queue.take(woken)
+          )
+        ),
+      };
+    };
+
+    const checks = new Map<Event.Any, Set<object>>();
 
     const logs = new Map<Event.Any, Kept>();
 
     const checkOf = (event: Event.Any) => {
-      const found = checks.get(event) ?? {
-        attached: new Set<object>(),
-        waiters: new Set<Waiter>(),
-      };
+      const found = checks.get(event) ?? new Set<object>();
 
       checks.set(event, found);
 
       return found;
     };
 
-    const isCheck = (event: Event.Any) =>
-      (checks.get(event)?.attached.size ?? 0) > 0;
+    const isCheck = (event: Event.Any) => (checks.get(event)?.size ?? 0) > 0;
 
     const feed = (kept: Kept): Effect.Effect<void> =>
       Effect.suspend(() => {
@@ -221,19 +255,12 @@ export const makeEvents = (
 
           const key = notifyOptions?.key;
 
-          return Effect.andThen(
-            revisions.bump([
-              everyKey(event),
-              key === undefined ? noKey(event) : ofKey(event, key),
-            ]),
-            Effect.sync(() => {
-              for (const waiter of checkOf(event).waiters) {
-                if (reaches(key, waiter.key)) {
-                  Queue.offerUnsafe(waiter.woken, undefined);
-                }
-              }
-            })
-          );
+          const names = [
+            everyKey(event),
+            key === undefined ? noKey(event) : ofKey(event, key),
+          ];
+
+          return Effect.andThen(revisions.bump(names), signalOf(names).wake);
         }),
       publish: (event, emitted, publishOptions) =>
         Effect.suspend(() => {
@@ -255,14 +282,13 @@ export const makeEvents = (
 
     attached.set(events, {
       check: (event) =>
-        Effect.map(holding(checkOf(event).attached, {}), (): Checking => ({
+        Effect.map(holding(checkOf(event), {}), (): Checking => ({
           wakes: (key) =>
-            Effect.flatMap(Queue.sliding<undefined>(1), (woken) =>
-              Effect.as(
-                holding(checkOf(event).waiters, { key, woken }),
-                Queue.take(woken)
-              )
-            ),
+            signalOf(
+              key === undefined
+                ? [everyKey(event)]
+                : [noKey(event), ofKey(event, key)]
+            ).wakes,
           revision: (key) =>
             key === undefined
               ? Effect.map(
@@ -282,7 +308,10 @@ export const makeEvents = (
       log: (event, bounds, emit) =>
         Effect.suspend(() => {
           const kept = logs.get(event) ?? {
-            log: makeLog(makeLogStore(options.log(event), bounds)),
+            log: makeLog(
+              makeLogStore(options.log(event), bounds),
+              signalOf([everyKey(event)])
+            ),
             waiting: new Set(),
             feeding: false,
           };
@@ -308,7 +337,10 @@ export const makeEvents = (
  * - Build it once, around the handlers that announce and the surfaces that serve, as a store is: each build is its own.
  * - A log lives as long as this build, through rebuilds of the implementations attached to it: a restart forgets it, and a subscriber resuming from one of its cursors receives a gap.
  * - Several builds of one log source share its log, and its `emit` feeds it from one build at a time, so nothing is appended twice.
+ * - It also provides the `Reactivity` its subscribers are woken through: a `notify` or `publish` inside `sql.withTransaction` in handlers it is provided to wakes them once the transaction commits, and none if it rolls back; a `publish` the transaction rolls back stays in the log all the same, reaching subscribers with the next wake.
+ * - A `notify` or `publish` from a fiber forked inside `sql.withTransaction` that runs after the transaction ends dies: fork it with `Context.omit(sql.transactionService)`.
  */
-export const layerMemory: Layer.Layer<Events> = Layer.effect(Events)(
-  makeEvents({ log: () => memoryStorage() })
-);
+export const layerMemory: Layer.Layer<Events | Reactivity.Reactivity> =
+  Layer.effect(Events)(makeEvents({ log: () => memoryStorage() })).pipe(
+    Layer.provideMerge(Reactivity.layer)
+  );

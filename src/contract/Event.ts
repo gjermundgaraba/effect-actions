@@ -214,7 +214,6 @@ export interface Check<E extends Any, R = never> extends Hooked<E, R> {
    * **Gotchas**
    *
    * - A change no `notify` on that server announces, as another server's write to a shared database or an upstream's own, reaches its streams, its webhooks and a poll a host holds only with the next `notify`.
-   * - A `notify` that `check` runs before it can read the write waits for the next `notify` too: notify after the write commits, or inside its transaction only where `check` reads through the same connection, as one SQLite client's reads wait for its transaction.
    */
   readonly notified?: boolean | undefined;
   readonly log?: never;

@@ -1,5 +1,6 @@
 import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { Persistence } from "effect/persistence";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -13,17 +14,16 @@ import { Events, makeEvents } from "./hub.js";
 import { Idempotency, Kept, keptFor } from "./idempotency.js";
 
 /**
- * What `layerEvents` calls in the fiber that made each change its change signal counts, each
- * append to a log, published or emitted, and each `notify`, once the change is written: a host
- * serving the database's events from outside `Events`, such as a socket host that holds polls,
- * learns of a change as it is made, by work that outlived the call that started it too, not only
- * when a handler ends. `layerEvents` reads it as it builds; by default it does nothing, and such a
- * host provides one to each entity's build.
+ * What `layerEvents` calls at each change its change signal counts, each append to a log,
+ * published or emitted, and each `notify`, once the change commits: a host serving the
+ * database's events from outside `Events`, such as a socket host that holds polls, learns of a
+ * change as it is made, by work that outlived the call that started it too, not only when a
+ * handler ends. A change a transaction rolls back calls it not at all. `layerEvents` reads it as it
+ * builds; by default it does nothing, and such a host provides one to each entity's build.
  *
  * **Gotchas**
  *
- * - It is called inside the transaction that wrote the change, before that commits: a listener reading the database on the same connection sees the change uncommitted, and one a transaction rolls back has called it all the same.
- * - It runs synchronously in the writer's fiber, the write waiting on it: hand any work to another fiber, and throw nothing, as a throw is the write's defect.
+ * - It runs synchronously: hand any work to another fiber, and throw nothing, as outside a transaction a throw is the write's defect.
  */
 export const ChangeListener = Context.Reference<() => void>(
   "effect-actions/Stored/ChangeListener",
@@ -45,67 +45,58 @@ export const ChangeListener = Context.Reference<() => void>(
  * **Gotchas**
  *
  * - Written for SQLite, such as a cluster entity's own on a Durable Object, `CloudflareCluster.DurableObjectSqlClient`, and tested on `@effect/sql-sqlite-node`'s: another dialect is unsupported.
+ * - Its subscribers, and `ChangeListener`, are woken through the `Reactivity` it also provides: a `notify` or `publish` inside `sql.withTransaction` in handlers this layer is provided to wakes them once the outermost transaction commits, and none if it rolls back.
  * - Build it once per database, as `Event.layerMemory` is built once per process: two builds over one database each wake only their own subscribers, and their appends to one log collide, dying on the table's key.
  * - Logs are kept by their event's name: two event types of one name attached to one build die, naming it.
  * - A `key` holding a lone surrogate, not well-formed UTF-16, is kept with U+FFFD in its place: its occurrences no longer reach that key's subscribers.
  * - A query that fails dies: the database is the host's own, and nothing else can answer for it.
- * - Each append and read of a log is a transaction, joining the caller's: on a Durable Object, `CloudflareCluster.DurableObjectSqlClient` is `@effect/sql-sqlite-do`'s `SqliteClient` built with `storage`, and one built with `db` alone fails every one, which dies; an occurrence published in a transaction that rolls back is not kept, though its subscribers are woken to read nothing.
+ * - Each append and read of a log is a transaction, joining the caller's: on a Durable Object, `CloudflareCluster.DurableObjectSqlClient` is `@effect/sql-sqlite-do`'s `SqliteClient` built with `storage`, and one built with `db` alone fails every one, which dies; an occurrence published in a transaction that rolls back is not kept.
  */
-export const layerEvents: Layer.Layer<Events, never, SqlClient.SqlClient> =
-  Layer.effect(Events)(
-    Effect.gen(function* () {
-      const sql = (yield* SqlClient.SqlClient).withoutTransforms();
+export const layerEvents: Layer.Layer<
+  Events | Reactivity.Reactivity,
+  never,
+  SqlClient.SqlClient
+> = Layer.effect(Events)(
+  Effect.gen(function* () {
+    const sql = (yield* SqlClient.SqlClient).withoutTransforms();
 
-      yield* createLogTables(sql);
+    yield* createLogTables(sql);
 
-      const counted = yield* sqlRevisions(sql);
-      const changed = yield* ChangeListener;
-      const named = new Map<string, Event.Any>();
+    const revisions = yield* sqlRevisions(sql);
+    const changed = yield* ChangeListener;
+    const named = new Map<string, Event.Any>();
 
-      const revisions = {
-        ...counted,
-        bump: (names: readonly string[]) =>
-          Effect.tap(counted.bump(names), () => Effect.sync(changed)),
-      };
+    return yield* makeEvents({
+      log: (event) => {
+        const prior = named.get(event.name);
 
-      return yield* makeEvents({
-        log: (event) => {
-          const prior = named.get(event.name);
-
-          if (prior !== undefined && prior !== event) {
-            throw new Error(
-              `Stored.layerEvents keeps each log source's log by its event's name, and two event types are named "${event.name}" (give each event type a name of its own)`
-            );
-          }
-
-          named.set(event.name, event);
-
-          const storage = sqlStorage(
-            sql,
-            event.name,
-            Schema.fromJsonString(
-              Schema.toCodecJson(
-                Schema.Struct({
-                  data: event.payload,
-                  eventId: Schema.optional(Schema.String),
-                  timestamp: Schema.optional(Schema.DateTimeUtcFromMillis),
-                })
-              )
-            )
+        if (prior !== undefined && prior !== event) {
+          throw new Error(
+            `Stored.layerEvents keeps each log source's log by its event's name, and two event types are named "${event.name}" (give each event type a name of its own)`
           );
+        }
 
-          return {
-            ...storage,
-            put: (position, entry) =>
-              Effect.tap(storage.put(position, entry), () =>
-                entry === undefined ? Effect.void : Effect.sync(changed)
-              ),
-          };
-        },
-        revisions,
-      });
-    }).pipe(Effect.orDie)
-  );
+        named.set(event.name, event);
+
+        return sqlStorage(
+          sql,
+          event.name,
+          Schema.fromJsonString(
+            Schema.toCodecJson(
+              Schema.Struct({
+                data: event.payload,
+                eventId: Schema.optional(Schema.String),
+                timestamp: Schema.optional(Schema.DateTimeUtcFromMillis),
+              })
+            )
+          )
+        );
+      },
+      revisions,
+      changed,
+    });
+  }).pipe(Effect.orDie)
+).pipe(Layer.provideMerge(Reactivity.layer));
 
 /**
  * The SQL query reading `layerEvents`' change signal from its database, one row whose `signal`

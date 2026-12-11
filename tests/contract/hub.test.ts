@@ -12,6 +12,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 
 import { makeEvents } from "../../src/contract/hub.js";
@@ -527,7 +528,7 @@ describe("makeEvents", () => {
                 }),
             },
           })
-        );
+        ).pipe(Layer.provide(Reactivity.layer));
 
         yield* Effect.gen(function* () {
           const events = yield* Event.Events;
@@ -563,7 +564,7 @@ describe("makeEvents", () => {
               return storage;
             },
           })
-        );
+        ).pipe(Layer.provide(Reactivity.layer));
 
         const received = yield* Effect.gen(function* () {
           const client = yield* Action.client(logged);
