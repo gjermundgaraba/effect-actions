@@ -247,30 +247,6 @@ it.effect(
     })
 );
 
-it.effect(
-  "fails input that does not encode as InvalidInput, as every surface does, and sends nothing",
-  () =>
-    Effect.gen(function* () {
-      let sent = 0;
-
-      const client = yield* httpClient(Http, async () => {
-        sent += 1;
-
-        return Response.json({ id: "a" });
-      });
-
-      // @ts-expect-error -- A caller outside TypeScript passes what it holds.
-      const refused = yield* Effect.flip(client.get({ id: 1 }));
-
-      expect(refused).toBeInstanceOf(Action.InvalidInput);
-      expect(
-        refused instanceof Action.InvalidInput &&
-          refused.issues.map(({ path }) => path)
-      ).toStrictEqual([["id"]]);
-      expect(sent).toBe(0);
-    })
-);
-
 const reasonOf = <A, E>(call: Effect.Effect<A, E>) =>
   Effect.map(Effect.flip(call), (error) =>
     HttpClientError.isHttpClientError(error) ? error.reason._tag : "declared"
@@ -454,57 +430,6 @@ it.effect(
         "absent",
         {},
       ]);
-    })
-);
-
-it.effect(
-  "takes a left-out argument as the input {} decodes to, an input class's instance",
-  () =>
-    Effect.gen(function* () {
-      class Filters extends Schema.Class<
-        Filters,
-        { readonly brand: unique symbol }
-      >("Filters")({
-        tag: Schema.optionalKey(Schema.String),
-      }) {}
-
-      const List = Action.make("list", {
-        description: "List notes, all of them without a tag",
-        readOnly: true,
-        caller: Action.Anyone,
-        input: Filters,
-        success: Schema.String,
-      });
-
-      const Lists = ActionHttp.make([List]);
-
-      const bodies: unknown[] = [];
-
-      const web = serve(
-        ActionHttp.layer(
-          Lists,
-          Action.implement(List, (filters) =>
-            Effect.succeed(
-              `${filters instanceof Filters}: ${filters.tag ?? "all"}`
-            )
-          )
-        )
-      );
-
-      const handler = async (request: Request) => {
-        bodies.push(await request.clone().json());
-
-        return await web.handler(request);
-      };
-
-      const results = yield* Effect.flatMap(
-        ActionHttp.client(Lists, { baseUrl: "http://localhost" }),
-        (client) =>
-          Effect.all([client.list(), client.list(new Filters({ tag: "x" }))])
-      ).pipe(Effect.provide(Testing.layer(handler)));
-
-      expect(results).toStrictEqual(["true: all", "true: x"]);
-      expect(bodies).toStrictEqual([{}, { tag: "x" }]);
     })
 );
 

@@ -8,7 +8,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { OpenApi } from "effect/http-api";
 import { TestClock } from "effect/testing";
 
@@ -21,6 +21,7 @@ import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { makeMessages, Posted, settle } from "../support/events.js";
 import { recorder } from "../support/reporter.js";
+import { as } from "../support/requests.js";
 import { call, framesOf, Json } from "../support/sse.js";
 
 const Changed = Event.make("user.changed", {
@@ -757,12 +758,6 @@ const watchedBy = <A, E>(
     return yield* Fiber.join(fiber);
   }).pipe(Effect.provide(served(log)));
 
-const as = (token: string) =>
-  ActionHttp.client(Http, {
-    transformClient: (client) =>
-      HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token)),
-  });
-
 describe("ActionHttp.client's watch", () => {
   it.effect("streams and polls from a cursor", () =>
     Effect.gen(function* () {
@@ -807,15 +802,16 @@ describe("ActionHttp.client's watch", () => {
     () =>
       Effect.gen(function* () {
         const changed = yield* watchedBy(
-          Effect.flatMap(as("alice"), (client) =>
+          Effect.flatMap(ActionHttp.client(Http, as("alice")), (client) =>
             client
               .watch(Changed, {}, { cursor: "0" })
               .pipe(Stream.take(1), Stream.runCollect)
           )
         );
 
-        const refused = yield* Effect.flatMap(as("reader"), (client) =>
-          Effect.flip(Stream.runDrain(client.watch(Changed)))
+        const refused = yield* Effect.flatMap(
+          ActionHttp.client(Http, as("reader")),
+          (client) => Effect.flip(Stream.runDrain(client.watch(Changed)))
         ).pipe(Effect.provide(served()));
 
         expect(changed).toMatchObject([
@@ -1042,31 +1038,5 @@ describe("ActionHttp.client's watch", () => {
         reason: { _tag: "NotServed" },
       });
     }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "fails with InvalidInput, sending nothing, for an input that does not encode",
-    () =>
-      Effect.gen(function* () {
-        let requests = 0;
-
-        const error = yield* Effect.gen(function* () {
-          const client = yield* ActionHttp.client(Http, {
-            transformClient: HttpClient.tapRequest(() =>
-              Effect.sync(() => {
-                requests += 1;
-              })
-            ),
-          });
-
-          return yield* Effect.flip(
-            // @ts-expect-error -- A channel is a string.
-            Stream.runDrain(client.watch(Posted, { channel: 1 }))
-          );
-        }).pipe(Effect.provide(served()));
-
-        expect(error).toMatchObject({ _tag: "InvalidInput" });
-        expect(requests).toBe(0);
-      }).pipe(Effect.provide(Event.layerMemory))
   );
 });

@@ -16,6 +16,7 @@ import * as ActionCli from "../../src/cli/ActionCli.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
+import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { causeOf, exec, printed } from "../support/cli-services.js";
@@ -25,8 +26,10 @@ import {
   post,
   rawToolCall,
   send,
+  toolReplyOf,
   withBearer,
 } from "../support/requests.js";
+import { overHttp, signedInAs } from "../support/rpc.js";
 import { serve } from "../support/serve.js";
 
 class Scopes extends Context.Service<Scopes, readonly string[]>()(
@@ -75,6 +78,10 @@ const Write = Action.make("write", {
 });
 
 const Http = ActionHttp.make([Read, Write], {
+  authentication: TokenScopesLogin,
+});
+
+const Rpc = ActionRpc.make([Read, Write], {
   authentication: TokenScopesLogin,
 });
 
@@ -183,29 +190,150 @@ describe("action classification", () => {
   });
 });
 
+const toolReply = (request: Request) =>
+  Effect.flatMap(send(withReadScope(request)), (response) =>
+    Effect.flatMap(response.text, toolReplyOf)
+  );
+
 describe("the authorizer", () => {
-  it("runs once before each handler over HTTP and answers as a built-in refusal", async () => {
-    const { app, authorized, handlers } = freshRecordingImplementation();
-    const web = serveHttp(app);
+  const requiresWrite = new Action.Forbidden({ message: "Requires write." });
 
-    const allowed = await web.handler(withReadScope(post("/api/read")));
-    expect(allowed.status).toBe(200);
-    await expect(allowed.json()).resolves.toBe("read ok");
+  const surfaces = [
+    {
+      surface: "HTTP",
+      calls: (app: App) =>
+        Effect.gen(function* () {
+          const read = yield* send(withReadScope(post("/api/read")));
 
-    const refused = await web.handler(
-      withReadScope(post("/api/write", { value: "x" }))
-    );
+          const write = yield* send(
+            withReadScope(post("/api/write", { value: "x" }))
+          );
 
-    expect(refused.status).toBe(403);
-    await expect(refused.json()).resolves.toStrictEqual(
-      Schema.encodeSync(Action.Forbidden)(
-        new Action.Forbidden({ message: "Requires write." })
-      )
-    );
+          return {
+            read: yield* read.json,
+            refused: { status: write.status, body: yield* write.json },
+          };
+        }).pipe(
+          Effect.provide(
+            Testing.layer(
+              ActionHttp.layer(Http, app).pipe(
+                Layer.provide(grantTokenListedScopes)
+              )
+            )
+          )
+        ),
+      read: "read ok",
+      refused: {
+        status: 403,
+        body: Schema.encodeSync(Action.Forbidden)(requiresWrite),
+      },
+    },
+    {
+      surface:
+        "MCP, where a refusal naming no scope is the tool's declared failure",
+      calls: (app: App) =>
+        Effect.gen(function* () {
+          return {
+            read: yield* toolReply(rawToolCall("read")),
+            refused: yield* toolReply(rawToolCall("write", { value: "x" })),
+          };
+        }).pipe(
+          Effect.provide(
+            Testing.layer(
+              ActionMcp.layerHttp(app, {
+                name: "test",
+                version: "0",
+                authentication: TokenScopesLogin,
+              }).pipe(Layer.provide(grantTokenListedScopes))
+            )
+          )
+        ),
+      read: { isError: false, text: "read ok" },
+      refused: { isError: true, text: "Requires write." },
+    },
+    {
+      surface: "RPC",
+      calls: (app: App) =>
+        Effect.gen(function* () {
+          const client = yield* ActionRpc.client(Rpc);
 
-    expect(authorized).toStrictEqual(["read", "write"]);
-    expect(handlers).toStrictEqual(["read"]);
-  });
+          const signedIn = signedInAs("read");
+
+          return {
+            read: yield* client.read().pipe(signedIn),
+            refused: yield* Effect.flip(
+              client.write({ value: "x" }).pipe(signedIn)
+            ),
+          };
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            overHttp(
+              ActionRpc.layer(Rpc, app).pipe(
+                Layer.provide(grantTokenListedScopes)
+              )
+            )
+          )
+        ),
+      read: "read ok",
+      refused: requiresWrite,
+    },
+    {
+      surface: "the native Toolkit",
+      calls: (app: App) =>
+        Effect.gen(function* () {
+          const binding = ActionToolkit.make(app);
+
+          const call = (name: "read" | "write") =>
+            Effect.gen(function* () {
+              const tools = yield* binding.toolkit;
+
+              const [result] = yield* Stream.runCollect(
+                yield* tools.handle(
+                  name,
+                  name === "write" ? { value: "x" } : {}
+                )
+              );
+
+              return { isFailure: result?.isFailure, result: result?.result };
+            }).pipe(
+              Effect.provide(Layer.provideMerge(binding.layer, readOnly))
+            );
+
+          return { read: yield* call("read"), refused: yield* call("write") };
+        }),
+      read: { isFailure: false, result: "read ok" },
+      refused: { isFailure: true, result: requiresWrite },
+    },
+    {
+      surface: "the CLI, so a local caller supplies its services too",
+      calls: (app: App) =>
+        Effect.gen(function* () {
+          const { stdout } = yield* run(ActionCli.command(app, Read), []);
+
+          const { exit } = yield* run(ActionCli.command(app, Write), [
+            "--value",
+            "x",
+          ]);
+
+          return { read: stdout, refused: causeOf(exit) };
+        }),
+      read: ['"read ok"'],
+      refused: requiresWrite,
+    },
+  ];
+
+  it.effect.each(surfaces)(
+    "runs once before each handler, answering its refusal as a built-in one, over $surface",
+    ({ calls, read, refused }) =>
+      Effect.gen(function* () {
+        const { app, authorized, handlers } = freshRecordingImplementation();
+
+        expect(yield* calls(app)).toStrictEqual({ read, refused });
+        expect(authorized).toStrictEqual(["read", "write"]);
+        expect(handlers).toStrictEqual(["read"]);
+      })
+  );
 
   it("decodes HTTP input before running either the authorizer or handler, after authenticating", async () => {
     const { app, authorized, handlers } = freshRecordingImplementation();
@@ -230,44 +358,6 @@ describe("the authorizer", () => {
     expect(refused.status).toBe(403);
     expect(authorized).toStrictEqual(["write"]);
     expect(handlers).toStrictEqual([]);
-  });
-
-  it("runs over MCP, where a refusal naming no scope is the tool's declared failure", async () => {
-    const { app, authorized, handlers } = freshRecordingImplementation();
-
-    const mcp = serve(
-      ActionMcp.layerHttp(app, {
-        name: "test",
-        version: "0",
-        authentication: TokenScopesLogin,
-      }).pipe(Layer.provide(grantTokenListedScopes))
-    );
-
-    const readResponse = await mcp.handler(withReadScope(rawToolCall("read")));
-
-    await expect(readResponse.json()).resolves.toMatchObject({
-      result: { isError: false, content: [{ type: "text", text: "read ok" }] },
-    });
-
-    const writeResponse = await mcp.handler(
-      withReadScope(rawToolCall("write", { value: "x" }))
-    );
-
-    await expect(writeResponse.json()).resolves.toMatchObject({
-      result: {
-        isError: true,
-        content: [{ type: "text", text: "Requires write." }],
-        _meta: {
-          "io.github.gjermundgaraba.effect-actions/error": {
-            _tag: "Forbidden",
-            message: "Requires write.",
-          },
-        },
-      },
-    });
-
-    expect(authorized).toStrictEqual(["read", "write"]);
-    expect(handlers).toStrictEqual(["read"]);
   });
 
   it("answers a refusal a client steps up on with its HTTP status under authentication, an authorizer's or a handler's", async () => {
@@ -527,68 +617,6 @@ describe("the authorizer", () => {
       '"io.github.gjermundgaraba.effect-actions/error":{"_tag":"Forbidden"'
     );
   });
-
-  it.effect("runs over the native Toolkit", () =>
-    Effect.gen(function* () {
-      const { app, authorized, handlers } = freshRecordingImplementation();
-
-      const binding = ActionToolkit.make(app);
-
-      const call = (name: "read" | "write") =>
-        Effect.gen(function* () {
-          const tools = yield* binding.toolkit;
-
-          return yield* Stream.runCollect(
-            yield* tools.handle(name, name === "write" ? { value: "x" } : {})
-          );
-        }).pipe(Effect.provide(Layer.provideMerge(binding.layer, readOnly)));
-
-      expect(yield* call("read")).toMatchObject([
-        { isFailure: false, result: "read ok" },
-      ]);
-
-      const refused = yield* call("write");
-      const refusal = new Action.Forbidden({ message: "Requires write." });
-
-      expect(refused).toMatchObject([
-        {
-          isFailure: true,
-          result: refusal,
-          encodedResult: yield* Schema.encodeEffect(Action.Forbidden)(refusal),
-        },
-      ]);
-      expect(refused[0]?.result).toBeInstanceOf(Action.Forbidden);
-
-      expect(authorized).toStrictEqual(["read", "write"]);
-      expect(handlers).toStrictEqual(["read"]);
-    })
-  );
-
-  it.effect(
-    "runs over the CLI, so a local caller supplies its services too",
-    () =>
-      Effect.gen(function* () {
-        const { app, authorized, handlers } = freshRecordingImplementation();
-
-        const { exit: read, stdout: output } = yield* run(
-          ActionCli.command(app, Read),
-          []
-        );
-
-        expect(read._tag).toBe("Success");
-        expect(output).toStrictEqual(['"read ok"']);
-
-        const { exit: refused } = yield* run(ActionCli.command(app, Write), [
-          "--value",
-          "x",
-        ]);
-
-        expect(causeOf(refused)).toBeInstanceOf(Action.Forbidden);
-
-        expect(authorized).toStrictEqual(["read", "write"]);
-        expect(handlers).toStrictEqual(["read"]);
-      })
-  );
 
   it("is bound per implementation, so implementations without it skip it", async () => {
     const authorized: string[] = [];

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { Exit } from "effect";
 import {
   Arbitrary,
   Context,
@@ -13,6 +14,7 @@ import {
 } from "effect";
 import { McpSchema } from "effect/ai";
 import {
+  HttpClient,
   HttpClientResponse,
   HttpRouter,
   HttpServerRequest,
@@ -30,6 +32,7 @@ import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { causeOf, exec, printed } from "../support/cli-services.js";
+import { Posted } from "../support/events.js";
 import {
   mcpRequest,
   post,
@@ -360,18 +363,9 @@ describe("undeclared fields", () => {
 });
 
 describe("InvalidInput", () => {
-  it("answers a request that does not decode with InvalidInput and the schema's message", async () => {
+  it("answers a body that is not JSON with InvalidInput, naming none of it", async () => {
     const { app, calls } = countedEcho();
     const web = serve(ActionHttp.layer(Http, app));
-
-    const malformed = await web.handler(
-      post("/api/echo", { value: "secret input" })
-    );
-
-    expect(malformed.status).toBe(400);
-    const message = await invalidInputMessage(malformed);
-    expect(message).toContain('at ["value"]');
-    expect(message).not.toContain("secret");
 
     const invalidJson = await web.handler(
       new Request("http://localhost/api/echo", {
@@ -717,6 +711,104 @@ describe("InvalidInput", () => {
 
         expect(calls).toBe(0);
       })
+  );
+});
+
+describe("a typed client's input that does not encode", () => {
+  const sending = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("sent"))
+  );
+
+  const overRpc = RpcClient.layerProtocolHttp({ url: "/rpc" }).pipe(
+    Layer.provide(RpcSerialization.layerNdjson)
+  );
+
+  const Watched = ActionRpc.make([Echo, Posted]);
+
+  const clients: ReadonlyArray<{
+    readonly client: string;
+    readonly refused: Effect.Effect<
+      Exit.Exit<unknown, unknown>,
+      never,
+      HttpClient.HttpClient
+    >;
+  }> = [
+    {
+      client: "ActionHttp.client's call",
+      refused: Effect.exit(
+        Effect.flatMap(ActionHttp.client(Http), (client) =>
+          // @ts-expect-error -- A caller outside TypeScript passes what it holds.
+          client.echo({ value: "1" })
+        )
+      ),
+    },
+    {
+      client: "ActionHttp.client's watch",
+      refused: Effect.exit(
+        Effect.gen(function* () {
+          const client = yield* ActionHttp.client(ActionHttp.make([Posted]));
+
+          return yield* Stream.runDrain(
+            // @ts-expect-error -- A channel is a string.
+            client.watch(Posted, { channel: 1 })
+          );
+        })
+      ),
+    },
+    {
+      client: "ActionRpc.client's call",
+      refused: Effect.exit(
+        Effect.flatMap(ActionRpc.client(Watched), (client) =>
+          // @ts-expect-error -- A caller outside TypeScript passes what it holds.
+          client.echo({ value: "1" })
+        ).pipe(Effect.scoped, Effect.provide(overRpc))
+      ),
+    },
+    {
+      client: "ActionRpc.client's watch",
+      refused: Effect.exit(
+        Effect.flatMap(ActionRpc.client(Watched), (client) =>
+          // @ts-expect-error -- A channel is a string.
+          Stream.runDrain(client.watch(Posted, { channel: 1 }))
+        ).pipe(Effect.scoped, Effect.provide(overRpc))
+      ),
+    },
+    {
+      client: "ActionMcp.client's call",
+      refused: Effect.exit(
+        Effect.flatMap(ActionMcp.client([Echo]), (client) =>
+          // @ts-expect-error -- A caller outside TypeScript passes what it holds.
+          client.echo({ value: "1" })
+        )
+      ),
+    },
+    {
+      client: "ActionMcp.client's watch",
+      refused: Effect.exit(
+        Effect.gen(function* () {
+          const client = yield* ActionMcp.client([Posted]);
+
+          return yield* Stream.runDrain(
+            // @ts-expect-error -- A channel is a string.
+            client.watch(Posted, { channel: 1 })
+          );
+        })
+      ),
+    },
+  ];
+
+  it.effect.each(clients)(
+    "fails with InvalidInput, sending nothing, over $client",
+    ({ refused }) =>
+      Effect.gen(function* () {
+        const failure = valueOrSquashedCause(yield* refused);
+
+        expect(failure).toBeInstanceOf(Action.InvalidInput);
+        expect(failure).toMatchObject({
+          issues: [{ path: [expect.any(String)] }],
+        });
+      }).pipe(Effect.provide(sending))
   );
 });
 

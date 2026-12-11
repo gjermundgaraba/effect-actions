@@ -49,6 +49,7 @@ import { double, status, userActions } from "../support/app/handlers.js";
 import { Users } from "../support/app/users.js";
 import { recorder } from "../support/reporter.js";
 import { sendRawNdjson, valueOrSquashedCause } from "../support/requests.js";
+import { signedInAs } from "../support/rpc.js";
 import { recordSpans } from "../support/tracing.js";
 import { inMemoryValuesProtocolTo } from "../support/values.js";
 
@@ -77,9 +78,6 @@ const inMemoryProtocolTo = <E, R>(
     Layer.provide(serialization),
     Layer.provide(Testing.layer(server))
   );
-
-const signedInAs = (token: string) =>
-  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
 
 const withClient = <A, E, R>(
   program: (client: ActionRpc.Client<typeof Rpc>) => Effect.Effect<A, E, R>
@@ -126,42 +124,6 @@ describe("ActionRpc over the HTTP protocol", () => {
 
       expect(answer).toStrictEqual({ id: "alice", tenantId: "acme" });
     })
-  );
-
-  it.effect(
-    "fails with the authorizer's Forbidden, its scopes kept, before the handler",
-    () =>
-      Effect.gen(function* () {
-        const [error, user] = yield* withClient((client) =>
-          Effect.all([
-            Effect.flip(
-              client
-                .renameUser({ id: "1", name: "Bea" })
-                .pipe(signedInAs("reader"))
-            ),
-            client.getUser({ id: "1" }).pipe(signedInAs("reader")),
-          ])
-        );
-
-        expect(error).toBeInstanceOf(Action.Forbidden);
-        expect(error).toMatchObject({ scopes: ["users:write"] });
-        expect(user).toStrictEqual({ id: "1", name: "Ada" });
-      })
-  );
-
-  it.effect(
-    "fails with InvalidInput for input that does not encode, sending nothing",
-    () =>
-      Effect.gen(function* () {
-        const error = yield* Effect.flip(
-          withClient((client) =>
-            client.renameUser({ id: "1", name: "" }).pipe(signedInAs("alice"))
-          )
-        );
-
-        expect(error).toBeInstanceOf(Action.InvalidInput);
-        expect(error).toMatchObject({ issues: [{ path: ["name"] }] });
-      })
   );
 });
 

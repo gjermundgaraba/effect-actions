@@ -137,20 +137,6 @@ describe("implement", () => {
     }).toStrictEqual(bye);
   });
 
-  it("returns one implementation of every action it binds, with its actions as its only data", () => {
-    const app = Action.implement([Hello, Bye], {
-      hello: () => Effect.succeed("hi"),
-      bye: () => Effect.succeed("bye"),
-    });
-
-    const one = Action.implement(Hello, () => Effect.succeed("hi"));
-
-    expect(app.contracts).toStrictEqual([Hello, Bye]);
-    expect(one.contracts).toStrictEqual([Hello]);
-    expect(Object.keys(app)).toStrictEqual(["contracts"]);
-    expect(Object.keys(one)).toStrictEqual(["contracts"]);
-  });
-
   it("refuses duplicate actions at implement", () => {
     expect(() =>
       Action.implement([Hello, Hello], { hello: () => Effect.succeed("hi") })

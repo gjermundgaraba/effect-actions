@@ -27,6 +27,7 @@ import * as ActionEntity from "../../src/entity/ActionEntity.js";
 import { actors, CurrentActor } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
 import { signIn } from "../support/rooms.js";
+import { signedInAs } from "../support/rpc.js";
 
 class Tally extends Context.Service<Tally, { count: number }>()(
   "test/natives/Tally"
@@ -147,7 +148,7 @@ const counters = ActionEntity.layer(Counter, peek, { services, rpcs }).pipe(
   Layer.provide(signIn)
 );
 
-const signedIn = RpcClient.withHeaders({ authorization: "Bearer alice" });
+const signedIn = signedInAs("alice");
 
 const failedTicks = Stream.fail(
   new ClusterError.PersistenceError({ cause: new Error("storage down") })

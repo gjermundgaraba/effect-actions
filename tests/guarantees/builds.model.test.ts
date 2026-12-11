@@ -21,6 +21,7 @@ import { authenticate } from "../support/app/authentication.js";
 import { actors, CurrentActor } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
 import { as } from "../support/requests.js";
+import { signedInAs } from "../support/rpc.js";
 
 class Refused extends Schema.TaggedError<
   Refused,
@@ -470,9 +471,7 @@ const viaRpc = (call: ResolvedCall) => {
       Effect.flatMap(ActionRpc.client(Rpc), (client) =>
         token === undefined
           ? client[call.action](callInput(call))
-          : client[call.action](callInput(call)).pipe(
-              RpcClient.withHeaders({ authorization: `Bearer ${token}` })
-            )
+          : client[call.action](callInput(call)).pipe(signedInAs(token))
       )
     ).pipe(
       Effect.provide(

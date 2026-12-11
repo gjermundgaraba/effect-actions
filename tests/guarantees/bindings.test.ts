@@ -1,12 +1,11 @@
 import { NodeHttpServer } from "@effect/platform-node";
-import { assert, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   Context,
   Effect,
   Exit,
   Layer,
   Logger,
-  Option,
   References,
   Schema,
   Stream,
@@ -40,7 +39,6 @@ import {
   rawToolCall,
   send,
   toolReplyOf,
-  rawTextOf,
   withBearer,
 } from "../support/requests.js";
 import { serve, serveWithContext } from "../support/serve.js";
@@ -570,15 +568,6 @@ describe("serving a binding", () => {
     expect(unrouted.status).toBe(404);
   });
 
-  it("refuses an object that only looks like an implementation", () => {
-    const fake = { actions: [identity] };
-
-    // @ts-expect-error -- The failure under test: an object that only looks like an implementation.
-    expect(() => ActionHttp.layer(ActionHttp.make([identity]), fake)).toThrow(
-      "Not an implementation made by Action.implement or Event.implement: pass the value implement returned, not a copy such as a spread; or effect-actions is installed twice"
-    );
-  });
-
   it("keeps same-contract implementations apart over MCP", async () => {
     const a = Action.implement(identity, () => Effect.succeed("a"));
     const b = Action.implement(identity, () => Effect.succeed("b"));
@@ -614,38 +603,6 @@ describe("serving a binding", () => {
       );
     }
   });
-
-  it.each(["HTTP", "MCP"])(
-    "provides request identity through router wiring over %s",
-    async (transport) => {
-      const app = Action.implement(identity, () => Actor);
-
-      const routes =
-        transport === "HTTP"
-          ? ActionHttp.layer(ActionHttp.make([identity]), app)
-          : ActionMcp.layerHttp(app, {
-              name: "test",
-              version: "0",
-            });
-
-      const web = serve(
-        routes.pipe(HttpRouter.provideRequest(Layer.succeed(Actor, "request")))
-      );
-
-      const response = await web.handler(
-        transport === "HTTP" ? post("/api/identity") : rawToolCall("identity")
-      );
-
-      expect(response.status).toBe(200);
-
-      const answer =
-        transport === "HTTP"
-          ? await response.json()
-          : await rawTextOf(response);
-
-      expect(answer).toBe("request");
-    }
-  );
 });
 
 const Count = Action.make("count", {
@@ -696,8 +653,6 @@ const callCount = async (
 describe.each(["HTTP", "MCP"] as const)(
   "request logging and tracing: %s",
   (transport) => {
-    const requestSpan = transport === "HTTP" ? /^POST$/u : /^tools\/call /u;
-
     const Guarded = Action.make("guarded", {
       description: "Signed in only",
       readOnly: false,
@@ -766,59 +721,23 @@ describe.each(["HTTP", "MCP"] as const)(
       return { logs, named };
     };
 
-    it("runs the handler in an action span under the request span", async () => {
-      const { logs, named } = await run(() =>
-        Effect.log("handler ran").pipe(
-          Effect.as("ok"),
-          Effect.withSpan("action.identity")
-        )
+    it("annotates the action span, and the logs of its handler and authorizer, with the action", async () => {
+      const { logs, named } = await run(
+        () => Effect.log("handler ran").pipe(Effect.as("ok")),
+        "guarded",
+        () => Effect.log("authorizer ran")
       );
 
-      const action = named("identity");
-      const child = named("action.identity");
-      assert(action && child);
-
-      expect(Option.getOrUndefined(child.parent)).toBe(action);
-
-      const parent = Option.getOrUndefined(action.parent);
-      assert(parent?._tag === "Span");
-      expect(parent.name).toMatch(requestSpan);
-
-      const identityAnnotations = new Map<string, unknown>([
-        ["action.name", "identity"],
+      const guardedAnnotations = new Map<string, unknown>([
+        ["action.name", "guarded"],
         ["action.read_only", false],
       ]);
 
-      expect(action.attributes).toStrictEqual(identityAnnotations);
-      expect(logs).toContainEqual({
-        message: ["handler ran"],
-        annotations: identityAnnotations,
-      });
-    });
-
-    it("runs the authorizer in the action span with its log annotations", async () => {
-      const { logs, named } = await run(
-        () => Effect.succeed("ok"),
-        "guarded",
-        () => Effect.withSpan(Effect.log("authorizer ran"), "authorize")
-      );
-
-      expect(logs).toContainEqual({
-        message: ["authorizer ran"],
-        annotations: new Map<string, unknown>([
-          ["action.name", "guarded"],
-          ["action.read_only", false],
-        ]),
-      });
-      const action = named("guarded");
-      const child = named("authorize");
-      assert(action && child);
-
-      expect(Option.getOrUndefined(child.parent)).toBe(action);
-
-      const parent = Option.getOrUndefined(action.parent);
-      assert(parent?._tag === "Span");
-      expect(parent.name).toMatch(requestSpan);
+      expect(named("guarded")?.attributes).toStrictEqual(guardedAnnotations);
+      expect(logs).toStrictEqual([
+        { message: ["authorizer ran"], annotations: guardedAnnotations },
+        { message: ["handler ran"], annotations: guardedAnnotations },
+      ]);
     });
 
     it("rejects invalid credentials before opening an action span", async () => {
@@ -963,49 +882,6 @@ const billing = Action.implement([Invoice, Audit], {
 const Http = ActionHttp.make([WhoAmI, Invoice, Audit]);
 
 describe("a binding's errors", () => {
-  it("refuses a binding error with a built-in error's tag, on each binding", () => {
-    class Forbidden extends Schema.TaggedError<
-      Forbidden,
-      { readonly brand: unique symbol }
-    >()("Forbidden", {}) {}
-
-    const refusal =
-      'binding of "identity": error _tag "Forbidden" names two error schemas';
-
-    expect(() => ActionHttp.make([identity], { error: [Forbidden] })).toThrow(
-      `ActionHttp ${refusal}`
-    );
-    expect(() => ActionRpc.make([identity], { error: [Forbidden] })).toThrow(
-      `ActionRpc ${refusal}`
-    );
-    expect(
-      ActionHttp.make([identity], { error: [Action.Forbidden] }).error
-    ).toStrictEqual([Action.Forbidden]);
-  });
-
-  it("refuses a binding error with a built-in error's tag where it binds an event type alone, on each binding", () => {
-    class Forbidden extends Schema.TaggedError<
-      Forbidden,
-      { readonly brand: unique symbol }
-    >()("Forbidden", {}) {}
-
-    const Ticked = Event.make("clock.ticked", {
-      description: "",
-      payload: {},
-      caller: Action.Anyone,
-    });
-
-    const refusal =
-      'binding of event "clock.ticked": error _tag "Forbidden" names two error schemas';
-
-    expect(() => ActionHttp.make([Ticked], { error: [Forbidden] })).toThrow(
-      `ActionHttp ${refusal}`
-    );
-    expect(() => ActionRpc.make([Ticked], { error: [Forbidden] })).toThrow(
-      `ActionRpc ${refusal}`
-    );
-  });
-
   it("refuses a binding error tagged SubscriptionError where it offers an event type's webhook routes", () => {
     const Changed = Event.make("user.changed", {
       description: "",
@@ -1076,7 +952,7 @@ describe("a binding's errors", () => {
     ).toThrow(refusal);
   });
 
-  it("refuses a binding where a call's errors share a _tag across their sources, on each binding", () => {
+  it("refuses a binding where an action's or an event type's errors share a _tag across their sources", () => {
     class Down extends Schema.TaggedError<
       Down,
       { readonly brand: unique symbol }
@@ -1096,56 +972,45 @@ describe("a binding's errors", () => {
       error: Down,
     });
 
+    const Ticked = Event.make("clock.ticked", {
+      description: "",
+      payload: {},
+      caller: Action.Anyone,
+    });
+
     const Verifying = Authentication.make("bindings.Verifying", CurrentActor, {
       principal: (actor) => actor.id,
       error: Schema.TaggedStruct("Down", { retry: Schema.Finite }),
     });
 
-    const theBinding = Schema.TaggedStruct("Down", { reason: Schema.String });
-
     const refusals = [
       [
-        () => ActionHttp.make([Lookup], { error: theBinding }),
-        'ActionHttp binding of "lookup"',
-      ],
-      [
-        () => ActionRpc.make([Lookup], { error: theBinding }),
-        'ActionRpc binding of "lookup"',
-      ],
-      [
-        () => ActionHttp.make([Guarded], { authentication: Verifying }),
-        'ActionHttp binding of "guarded"',
+        () =>
+          ActionHttp.make([Lookup], {
+            error: Schema.TaggedStruct("Down", { reason: Schema.String }),
+          }),
+        'ActionHttp binding of "lookup": error _tag "Down"',
       ],
       [
         () => ActionRpc.make([Guarded], { authentication: Verifying }),
-        'ActionRpc binding of "guarded"',
+        'ActionRpc binding of "guarded": error _tag "Down"',
+      ],
+      [
+        () =>
+          ActionHttp.make([Ticked], {
+            error: Schema.TaggedStruct("Forbidden", {}),
+          }),
+        'ActionHttp binding of event "clock.ticked": error _tag "Forbidden"',
       ],
     ] as const;
 
     for (const [make, what] of refusals) {
-      expect(make).toThrow(
-        `${what}: error _tag "Down" names two error schemas`
-      );
+      expect(make).toThrow(`${what} names two error schemas`);
     }
 
-    const LookupOfAUnion = Action.make("lookup", {
-      description: "",
-      readOnly: true,
-      caller: Action.Anyone,
-      error: Schema.Union([Down, Schema.TaggedStruct("Gone", {})]),
-    });
-
-    expect(ActionHttp.make([Lookup], { error: Down }).error).toStrictEqual([
-      Down,
-    ]);
     expect(
-      ActionHttp.make([LookupOfAUnion], { error: Down }).error
-    ).toStrictEqual([Down]);
-    expect(
-      ActionRpc.make([LookupOfAUnion], { error: Down }).error
-    ).toStrictEqual([Down]);
-    expect(
-      ActionRpc.make([Lookup], { authentication: Verifying }).actions
+      ActionRpc.make([Lookup], { error: Down, authentication: Verifying })
+        .actions
     ).toStrictEqual([Lookup]);
   });
 

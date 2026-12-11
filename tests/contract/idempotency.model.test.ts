@@ -9,12 +9,12 @@ import {
   Redacted,
   Schema,
 } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as Testing from "../../src/testing/Testing.js";
+import { as } from "../support/requests.js";
 
 class Refused extends Schema.TaggedError<
   Refused,
@@ -230,16 +230,13 @@ it.effect.prop(
       let runs = 0;
       const handle = handlerOf(() => (runs += 1));
 
-      const as = (token: string) =>
-        ActionHttp.client(Http, {
-          transformClient: (client) =>
-            HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token)),
-        });
-
       const model = modelled(calls);
 
       const observed = yield* Effect.gen(function* () {
-        const clients = { alice: yield* as("alice"), bob: yield* as("bob") };
+        const clients = {
+          alice: yield* ActionHttp.client(Http, as("alice")),
+          bob: yield* ActionHttp.client(Http, as("bob")),
+        };
 
         return yield* Effect.forEach(calls, ({ call, caller }) =>
           Effect.map(

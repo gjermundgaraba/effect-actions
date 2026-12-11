@@ -37,7 +37,7 @@ import * as Testing from "../../src/testing/Testing.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { makeMessages, Posted, settle } from "../support/events.js";
-import { overHttp, rpcRoutes } from "../support/rpc.js";
+import { overHttp, rpcRoutes, signedInAs } from "../support/rpc.js";
 import { serve } from "../support/serve.js";
 import { inMemoryValuesProtocolTo } from "../support/values.js";
 
@@ -126,9 +126,6 @@ const served = (log = makeMessages()) =>
       Layer.provide(Authentication.layer(Login, verify))
     )
   );
-
-const signedInAs = (token: string) =>
-  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
 
 describe("RPC events", () => {
   it.effect("streams what happened since a cursor, and from now", () =>
@@ -219,57 +216,6 @@ describe("RPC events", () => {
         });
         expect(signedOut).toMatchObject({ _tag: "Unauthenticated" });
       }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "fails an input that does not encode with InvalidInput, sending nothing",
-    () =>
-      Effect.gen(function* () {
-        const log = makeMessages();
-        let requests = 0;
-
-        const web = serve(
-          rpcRoutes(
-            ActionRpc.layer(ActionRpc.make([Posted]), log.implementation)
-          ).pipe(Layer.provide(Event.layerMemory))
-        );
-
-        log.post("general", "sent");
-
-        const [invalid, refusedRequests, watched] = yield* Effect.gen(
-          function* () {
-            const rpc = yield* ActionRpc.client(ActionRpc.make([Posted]));
-
-            const input = yield* Effect.flip(
-              // @ts-expect-error -- A channel is a string.
-              Stream.runDrain(rpc.watch(Posted, { channel: 1 }))
-            );
-
-            const before = requests;
-
-            return [
-              input,
-              before,
-              yield* rpc
-                .watch(Posted, {}, { cursor: "0" })
-                .pipe(Stream.take(1), Stream.runCollect),
-            ] as const;
-          }
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            clientTo(async (request) => {
-              requests += 1;
-
-              return await web.handler(request);
-            })
-          )
-        );
-
-        expect(invalid).toMatchObject({ _tag: "InvalidInput" });
-        expect(refusedRequests).toBe(0);
-        expect([watched, requests]).toMatchObject([[{ eventId: "m1" }], 1]);
-      })
   );
 
   it.effect(

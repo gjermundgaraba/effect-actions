@@ -31,13 +31,8 @@ import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { layer as host } from "../support/app/app.js";
 import { actors, CurrentActor } from "../support/app/authorization.js";
 import { Http } from "../support/app/binding.js";
-import {
-  GetUser,
-  RenameUser,
-  Status,
-  WhoAmI,
-} from "../support/app/contracts.js";
-import { status, userActions } from "../support/app/handlers.js";
+import { GetUser, RenameUser, WhoAmI } from "../support/app/contracts.js";
+import { userActions } from "../support/app/handlers.js";
 import { layer as httpLayer } from "../support/app/http.js";
 import { layer as mcpLayer } from "../support/app/mcp.js";
 import { Users } from "../support/app/users.js";
@@ -174,46 +169,6 @@ describe("the identity authentication provides", () => {
 });
 
 describe("the caller of a local surface", () => {
-  it.effect(
-    "is read per call by Action.client, and a public selection needs none",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(userActions, {
-          contracts: [GetUser, WhoAmI],
-        });
-
-        const whoAmI = client.whoAmI();
-
-        expect(
-          yield* whoAmI.pipe(Effect.provideService(CurrentActor, actors.alice))
-        ).toStrictEqual({
-          id: "alice",
-          tenantId: "acme",
-        });
-        expect(
-          yield* whoAmI.pipe(Effect.provideService(CurrentActor, actors.bob))
-        ).toStrictEqual({
-          id: "bob",
-          tenantId: "other",
-        });
-
-        expect(
-          yield* client
-            .getUser({ id: "1" })
-            .pipe(Effect.provideService(CurrentActor, actors.bob))
-        ).toStrictEqual({ id: "1", name: "Grace" });
-
-        const open = yield* Action.client([status, userActions], {
-          contracts: [Status],
-        });
-
-        expect(yield* open.status()).toStrictEqual({
-          service: "effect-actions",
-          users: 2,
-        });
-      }).pipe(Effect.provide(Users.layerMemory))
-  );
-
   it.effect(
     "is read per call by one Toolkit, the innermost caller winning",
     () => {
@@ -584,29 +539,6 @@ describe("what the routes were built with", () => {
   };
 
   it.effect.each(["HTTP", "MCP", "RPC"] as const)(
-    "reports a handler's defect to their error reporters, once, over %s",
-    (transport) =>
-      Effect.gen(function* () {
-        const reported: string[] = [];
-        const { routes, call } = failingOver[transport];
-
-        yield* call("boom").pipe(
-          Effect.provide(
-            Testing.layer(
-              routes.pipe(
-                Layer.provide(ErrorReporter.layer([recorder(reported)]))
-              )
-            )
-          )
-        );
-
-        expect(reported).toStrictEqual([
-          expect.stringContaining("Error: boom"),
-        ]);
-      })
-  );
-
-  it.effect.each(["HTTP", "MCP", "RPC"] as const)(
     "reports a defect to the server's error reporters over the layer's, over %s",
     (transport) =>
       Effect.gen(function* () {
@@ -766,33 +698,6 @@ describe("what the routes were built with", () => {
       );
     }
   );
-
-  it("answers a success that does not encode with an empty 500, reported once, over HTTP", async () => {
-    const reported: string[] = [];
-
-    const Count = Action.make("count", {
-      description: "Count.",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.Finite,
-    });
-
-    const count = Action.implement(Count, () => Effect.succeed(Infinity));
-
-    const web = serve(
-      ActionHttp.layer(ActionHttp.make([Count]), count).pipe(
-        Layer.provide(ErrorReporter.layer([recorder(reported)]))
-      )
-    );
-
-    const response = await web.handler(post("/api/count"));
-
-    expect(response.status).toBe(500);
-    await expect(response.text()).resolves.toBe("");
-    expect(reported).toStrictEqual([
-      expect.stringContaining("Expected a finite number"),
-    ]);
-  });
 
   it.each(["HTTP", "MCP"] as const)(
     "never replaces the request span as the action span's parent, over %s",

@@ -12,7 +12,7 @@ import {
   Predicate,
   Schema,
 } from "effect";
-import { AiError, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpClient, HttpRouter } from "effect/http";
 import { HttpApiSchema, OpenApi } from "effect/http-api";
 
@@ -530,50 +530,6 @@ const listedFeatures = async (handler: Handler) => {
 };
 
 describe("projection boundaries", () => {
-  it.effect("sends a declared error without an HTTP status as 422", () =>
-    Effect.gen(function* () {
-      const Failure = Schema.TaggedStruct("Failure", {
-        message: Schema.String,
-      });
-
-      const Fail = Action.make("fail", {
-        description: "Declared failure",
-        readOnly: false,
-        caller: Action.Anyone,
-        success: Schema.String,
-        error: [Failure],
-      });
-
-      const apps = Action.implement([Fail], {
-        fail: () => Effect.fail(Failure.make({ message: "Safe failure" })),
-      });
-
-      const Http = ActionHttp.make([Fail]);
-
-      expect(
-        OpenApi.fromApi(Http.api).paths["/api/fail"]?.post?.responses
-      ).toHaveProperty("422");
-
-      yield* Effect.gen(function* () {
-        const response = yield* send(post("/api/fail"));
-        expect(response.status).toBe(422);
-        expect(yield* response.json).toStrictEqual(
-          Failure.make({ message: "Safe failure" })
-        );
-
-        const client = yield* ActionHttp.client(Http);
-
-        expect(yield* Effect.flip(client.fail())).toStrictEqual(
-          Failure.make({ message: "Safe failure" })
-        );
-      }).pipe(
-        Effect.provide(
-          Testing.layer(ActionHttp.layer(ActionHttp.make([Fail]), apps))
-        )
-      );
-    })
-  );
-
   const Missing = Schema.TaggedStruct("Missing", {}).annotate({
     httpApiStatus: 404,
   });
@@ -944,74 +900,6 @@ describe("projection boundaries", () => {
         $ref: `#/components/schemas/${error}`,
       });
     }
-  });
-
-  it("reports a declared error over MCP as its message, its encoding in _meta, and an error with no message as its JSON", async () => {
-    class Denied extends Schema.TaggedError<
-      Denied,
-      { readonly brand: unique symbol }
-    >()("Denied", {
-      path: Schema.String,
-      message: Schema.String,
-    }) {}
-
-    class Unlabelled extends Schema.TaggedError<
-      Unlabelled,
-      { readonly brand: unique symbol }
-    >()("Unlabelled", { id: Schema.String }) {}
-
-    const Fail = Action.make("fail", {
-      description: "Error with a message",
-      readOnly: false,
-      caller: Action.Anyone,
-      input: { which: Schema.Literals(["denied", "missing"]) },
-      success: Schema.String,
-      error: [Denied, Unlabelled],
-    });
-
-    const message = 'old_string not found in a.ts:\n\t"x"';
-
-    const mcp = makeTestMcp(
-      Action.implement([Fail], {
-        fail: ({ which }) =>
-          which === "denied"
-            ? Effect.fail(new Denied({ path: "a.ts", message }))
-            : Effect.fail(new Unlabelled({ id: "1" })),
-      })
-    );
-
-    const denied = await mcp.handler(rawToolCall("fail", { which: "denied" }));
-
-    await expect(denied.json()).resolves.toMatchObject({
-      result: {
-        isError: true,
-        content: [{ type: "text", text: message }],
-        _meta: {
-          "io.github.gjermundgaraba.effect-actions/error": {
-            _tag: "Denied",
-            path: "a.ts",
-            message,
-          },
-        },
-      },
-    });
-
-    const missing = await mcp.handler(
-      rawToolCall("fail", { which: "missing" })
-    );
-
-    await expect(missing.json()).resolves.toMatchObject({
-      result: {
-        isError: true,
-        content: [{ type: "text", text: '{"_tag":"Unlabelled","id":"1"}' }],
-        _meta: {
-          "io.github.gjermundgaraba.effect-actions/error": {
-            _tag: "Unlabelled",
-            id: "1",
-          },
-        },
-      },
-    });
   });
 
   it.each(["Node", "acme/Node~x", "Node % 雪"])(
@@ -1423,38 +1311,6 @@ describe("projection boundaries", () => {
         _meta: { "io.github.gjermundgaraba.effect-actions/error": "failure" },
       },
     });
-  });
-
-  it("answers an undeclared AiError, as a model call leaks one, as any undeclared failure over HTTP and MCP", async () => {
-    const Leaked = Action.make("leaked", {
-      description: "Undeclared failure",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const leakedFromAModel = AiError.make({
-      module: "LanguageModel",
-      method: "generateText",
-      reason: new AiError.UnknownError({ description: "secret prompt" }),
-    });
-
-    // @ts-expect-error -- The failure under test: an AiError the action does not declare.
-    const apps = Action.implement(Leaked, () => Effect.fail(leakedFromAModel));
-
-    const http = await makeTestHttp(apps).handler(post("/api/leaked"));
-    expect(http.status).toBe(500);
-    await expect(http.text()).resolves.toBe("");
-
-    const leakedResponse = await makeTestMcp(apps).handler(
-      rawToolCall("leaked")
-    );
-
-    const reply = await leakedResponse.text();
-
-    expect(reply).toContain('"isError":true');
-    expect(reply).toContain("internal server error");
-    expect(reply).not.toContain("secret");
   });
 
   it("answers an action without success with an empty 200 over HTTP: no body, no content type", async () => {

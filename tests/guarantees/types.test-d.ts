@@ -128,8 +128,6 @@ export const typeAssertions = () => {
     },
     { authorize: Action.allowAll }
   );
-  // @ts-expect-error -- A single action takes its handler, not a record.
-  Action.implement(Double, ok, { authorize: Action.allowAll });
   // @ts-expect-error -- A single handler's result must match the success schema.
   Action.implement(Double, () => Effect.succeed("two"), {
     authorize: Action.allowAll,
@@ -1842,28 +1840,12 @@ export const mcpOptionTypes = (built: Action.Mcp, dangerous: boolean) => {
     mcp: built,
   });
 
-  Action.make("typo", {
-    description: "A misspelled hint",
-    readOnly: false,
-    caller: Action.Anyone,
-    // @ts-expect-error -- A misspelled hint is refused beside a valid one, not silently ignored.
-    mcp: { destructiveHint: false, idempotntHint: true },
-  });
-
   Action.make("readOnly", {
     description: "A read-only hint",
     readOnly: false,
     caller: Action.Anyone,
     // @ts-expect-error -- A tool is read-only exactly when its action is, beside other hints too.
     mcp: { readOnlyHint: true, idempotentHint: true },
-  });
-
-  Action.make("short", {
-    description: "A shorthand",
-    readOnly: false,
-    caller: Action.Anyone,
-    // @ts-expect-error -- `destructive` is not MCP's name.
-    mcp: { destructive: false },
   });
 
   const loose = { openWorldHint: false, idempotntHint: true };

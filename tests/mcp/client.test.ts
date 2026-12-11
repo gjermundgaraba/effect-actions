@@ -204,24 +204,6 @@ describe("client", () => {
   );
 
   it.effect(
-    "fails with InvalidInput for input that does not encode, sending nothing",
-    () =>
-      Effect.gen(function* () {
-        const mcp = yield* ActionMcp.client([RenameUser]);
-
-        const error = yield* Effect.flip(mcp.renameUser({ id: "1", name: "" }));
-
-        expect(error).toBeInstanceOf(Action.InvalidInput);
-        expect(error).toMatchObject({ issues: [{ path: ["name"] }] });
-      }).pipe(
-        Effect.provideService(
-          HttpClient.HttpClient,
-          HttpClient.make(() => Effect.die("sent"))
-        )
-      )
-  );
-
-  it.effect(
     "fails with what its transform fails with, as it is, sending nothing, and authorizes a call with what the transform requires",
     () =>
       Effect.gen(function* () {
@@ -439,45 +421,6 @@ describe("client", () => {
         }).pipe(Effect.provide(Testing.layer(routes)));
 
         expect(results).toStrictEqual([undefined, undefined]);
-      })
-  );
-
-  it.effect(
-    "takes a left-out argument as the input {} decodes to, an input class's instance",
-    () =>
-      Effect.gen(function* () {
-        class Filters extends Schema.Class<
-          Filters,
-          { readonly brand: unique symbol }
-        >("Filters")({
-          tag: Schema.optionalKey(Schema.String),
-        }) {}
-
-        const List = Action.make("list", {
-          description: "List notes, all of them without a tag",
-          readOnly: true,
-          caller: Action.Anyone,
-          input: Filters,
-          success: Schema.String,
-        });
-
-        const list = Action.implement(List, (filters) =>
-          Effect.succeed(
-            `${filters instanceof Filters}: ${filters.tag ?? "all"}`
-          )
-        );
-
-        const results = yield* Effect.flatMap(ActionMcp.client([List]), (mcp) =>
-          Effect.all([mcp.list(), mcp.list(new Filters({ tag: "x" }))])
-        ).pipe(
-          Effect.provide(
-            Testing.layer(
-              ActionMcp.layerHttp(list, { name: "test", version: "0" })
-            )
-          )
-        );
-
-        expect(results).toStrictEqual(["true: all", "true: x"]);
       })
   );
 

@@ -6,7 +6,6 @@ import {
   ShardingConfig,
   TestRunner,
 } from "effect/cluster";
-import { RpcClient } from "effect/rpc";
 
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
@@ -20,10 +19,7 @@ import {
   signIn,
   onTestRunner,
 } from "../support/rooms.js";
-import { unaryOf } from "../support/rpc.js";
-
-const signedInAs = (token: string) =>
-  RpcClient.withHeaders({ authorization: `Bearer ${token}` });
+import { signedInAs, unaryOf } from "../support/rpc.js";
 
 const roomClient = ActionEntity.client(Room);
 

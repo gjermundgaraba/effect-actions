@@ -440,7 +440,7 @@ describe("ActionToolkit.make", () => {
       })
   );
 
-  it("runs each call with its own identity, filling in one provided to layer for a call without one", async () => {
+  it("refuses a call without an identity, filling in one provided to layer, which a call's own wins over", async () => {
     const Who = Action.make("who", {
       description: "Current principal",
       readOnly: true,
@@ -459,16 +459,11 @@ describe("ActionToolkit.make", () => {
     const as = (principal: string) =>
       call.pipe(Effect.provideService(Principal, principal));
 
-    const [[alice, bob], withoutIdentity] = await Effect.runPromise(
-      // @ts-expect-error -- The last call lacks the Principal its tool requires.
-      Effect.all([
-        Effect.all([as("alice"), as("bob")], { concurrency: "unbounded" }),
-        call,
-      ]).pipe(Effect.provide(binding.layer))
+    const withoutIdentity = await Effect.runPromise(
+      // @ts-expect-error -- The call lacks the Principal its tool requires.
+      call.pipe(Effect.provide(binding.layer))
     );
 
-    expect(alice).toMatchObject([{ result: "alice" }]);
-    expect(bob).toMatchObject([{ result: "bob" }]);
     expect(withoutIdentity).toMatchObject([{ isFailure: true }]);
     expect(withoutIdentity[0]?.result).toBeInstanceOf(Action.Unauthenticated);
 

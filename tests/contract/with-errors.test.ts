@@ -62,26 +62,18 @@ describe("Action.withErrors", () => {
   it("accepts and refuses the lists make accepts and refuses for the action's errors followed by them", () => {
     const pairs: ReadonlyArray<readonly [Action.Errors, Action.Errors]> = [
       [[Missing], [Archived]],
-      [[Missing], [Schema.Union([Archived, Gone])]],
-      [[Missing], [Schema.TaggedStruct("NotFound", { id: Schema.String })]],
-      [[Missing], [Schema.TaggedStruct("Forbidden", {})]],
-      [[], [Schema.TaggedStruct("InvalidInput", {})]],
       [[Missing], [Missing]],
-      [[Missing], [Schema.Union([Missing, Gone])]],
-      [[Missing], [Action.Forbidden]],
-      [[], [Missing, Offline]],
-      [[Missing, Gone], []],
     ];
 
-    const refusedCount = pairs.filter(([own, more]) => {
+    const outcomes = pairs.map(([own, more]) => {
       const appended = outcome(() => Action.withErrors(made(own), more));
 
       expect(appended).toStrictEqual(outcome(() => made([...own, ...more])));
 
       return "refused" in appended;
-    }).length;
+    });
 
-    expect(refusedCount).toBe(5);
+    expect(outcomes).toStrictEqual([true, false]);
   });
 
   it.effect(

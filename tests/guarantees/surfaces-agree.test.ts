@@ -23,6 +23,7 @@ import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { exec, logged } from "../support/cli-services.js";
 import { as, rawToolCall, send, withBearer } from "../support/requests.js";
+import { signedInAs } from "../support/rpc.js";
 
 const jsonTextOf = <T, E>(schema: Schema.Codec<T, E>) =>
   Schema.fromJsonString(Schema.toCodecJson(schema));
@@ -236,11 +237,7 @@ const failureOnEachSurface = (failure: typeof Failure.Type) =>
       modelText: raw.text,
       surfaces: {
         http: yield* Effect.flip(http.fail({ failure })),
-        rpc: yield* Effect.flip(
-          rpc
-            .fail({ failure })
-            .pipe(RpcClient.withHeaders({ authorization: `Bearer ${token}` }))
-        ),
+        rpc: yield* Effect.flip(rpc.fail({ failure }).pipe(signedInAs(token))),
         mcp: yield* Effect.flip(mcp.fail({ failure })),
         rawMcp: yield* decodeFailureText(raw.encoded),
         toolkit:
