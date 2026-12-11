@@ -1,39 +1,32 @@
 ---
 name: landing-a-change
-description: "The order a change follows from finished code to a merged pull request: a no-comments pass, verify, push, the review subagents, the PR, a person's review, the bot review loop and merging once it is fully ready. Load it once a change is built, when told to ship, and for \"Ready to merge\" when a PR you own gets new comments."
+description: "Use when asked to ship, open or update a PR, address PR comments, or merge. Covers branch review, evidence, checks and merge readiness."
 ---
 
 # Landing a change
 
-Load the `review-findings` skill with this one.
+Follow [AGENTS.md](../../../AGENTS.md#working-safely-and-validating) for the scope of the request. Load `review-findings` when feedback arrives.
 
-## The order
+## Opening or updating a PR
 
-1. Commit the change and run the `no-comments` skill on the branch. This step pre-approves encoding each constraint comment as the cheapest in-scope type, runtime check, test or lint rule. Commit what you accept.
-2. Run the verify command AGENTS.md names, then check the change by hand with the project's verification skill, end to end where the skill can run it. Say in your report what you ran and what you could not run. When the project has no verification skill yet, write one with the `create-verification-skill` skill; when the skill no longer matches the app, fix it with `maintain-verification-skill`.
-3. Push the branch.
-4. Start a subagent to review the pushed branch. Its prompt is the text below, word for word, with SCOPE/DIFF replaced by the repository and the branch and OUTCOME by the issue's "Done when", or the requester's outcome when there is no issue, followed only by the requester's words, quoted:
+1. For code changes, commit the scoped work and run `no-comments` on the branch. This pass pre-approves the cheapest in-scope type, runtime check, test or lint rule that enforces a constraint comment. Skip the pass for prose alone.
+2. Run the checks for this kind of change in AGENTS.md. Use `verify-effect-actions` for affected library surfaces. Record the results and any checks you couldn't run.
+3. Commit the remaining changes in scope and push the branch.
+4. Start a review subagent with `deslop` and `architecture`. Ask it to check correctness and find worthwhile simplifications against the requested outcome. Unless the change is small as defined in `ticket-spec`, also start a reviewer with `long-term-review` and `architecture` to assess the approach. Follow [Independent reviews](../../handoff.md#independent-reviews). Give each reviewer the repository, branch, base, requester's words, any spec link and the issue's “Done when” or requested outcome. Both reviews are read-only.
+5. Evaluate findings with `review-findings`. Recheck and push any fixes.
+6. Open or update the PR as described below. For a tracked ticket, follow `issue-tracking`. If the request ends at the PR, report its link and any outstanding checks or reviews and leave it open.
 
-   > Use the deslop and architecture skills to review SCOPE/DIFF for correctness and worthwhile simplifications in code and architecture. The change exists to reach this outcome: OUTCOME. Judge the branch against that outcome, not against its own mechanism, and question every part of it: could it reach the outcome with fewer pieces? Identify concrete opportunities to improve maintainability, reduce hand-rolled solutions, cut special handling for unlikely corner cases, and remove product or code constraints that are unnecessarily restrictive (including agent behavior better left to prompts or skills). Do not assume all requirements and special cases need to be maintained, especially if removing them opens up opportunities. Do not edit files.
-
-   Unless the change is small as `ticket-spec` says, start a second subagent in the same turn, so both run at once, with this prompt, filled the same way and followed by the spec's link when there is one and the requester's words, quoted:
-
-   > Use the long-term-review and architecture skills to review SCOPE/DIFF. The change exists to reach this outcome: OUTCOME. Do not edit files.
-
-5. Handle their findings with the `review-findings` skill, and push again.
-6. Open the PR as "The pull request" says, set the issue In Review as `issue-tracking` says, and ask for a person's review of the PR as the `asking-the-owner` skill's "Reviews by a person" says. An approval on the PR counts as their yes. Wait for the PR's checks, comments and that review, with whatever your host offers to wake you on them.
-
-When a PR was opened without steps 1 to 5, run them now. New comments on a PR don't restart them: handle those as "Ready to merge" says.
+When asked to prepare an existing PR for merge, complete any missing checks. New comments alone don't restart the whole process. Address them under “Ready to merge” within the scope of the request.
 
 ## The pull request
 
 The title says in plain words what changes for the people who use the project. The description is for a reviewer who hasn't seen the ticket, in this order:
 
-- **Why:** the problem or request the change answers, with a link to the issue or spec.
+- **Why:** the problem or request the change answers, with a link to the issue or spec when available.
 - **How:** the approach in a few lines, in the design's own terms, not a list of files.
 - **Database:** each change to a database's schema or stored data, with the reason for it. Leave it out when no database changes.
 - **Watch for:** each thing a reviewer must know before merging, such as a breaking change, a behaviour that changes, a migration, a choice you made by yourself, or a check you could not run. Leave it out when there is none.
-- **Proof:** each check from step 2 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. When users can see the change, show it: each state it changes as one row of a table with the columns State, Before and After, so the two screenshots sit side by side, and a recording from the run in step 2 of each interaction it changes, such as a dialog opening, a form refusing input or a page scrolling.
+- **Proof:** each check from step 2 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. For a visual change, show each state it changes as one row of a table with the columns State, Before and After, so the two screenshots sit side by side, and a recording from the run in step 2 of each interaction it changes, such as a dialog opening, a form refusing input or a page scrolling.
 
 The before screenshots are the ones `ticket-spec` has you take before your first edit. If you have none, run the base commit in a git worktree beside your branch and take them there. Leave a before out only for a state that is new, or when the base won't run, and say why in its Before cell.
 
@@ -47,10 +40,8 @@ When a later push changes what the description says, update it.
 
 ## Ready to merge
 
-A PR is fully ready once every CI check on its head commit is green or skipped, every bot and human comment is fixed or answered, a person has said yes to it unless step 6 skipped the review, and it merges cleanly with the latest main.
+Handle comments within the requested scope. Answer each human and bot comment with a fix or a reason. Group fixes into one push where possible. Recheck later findings on their merits. Merge or rebase the target branch into the PR only to resolve conflicts.
 
-- Merge or rebase main into the PR only when it conflicts: each push costs a full CI run.
-- Keep the bot loop short. Handle the bots' comments with the `review-findings` skill in one push, and answer each one you don't act on, on the PR, with a reason. Don't wait for the bots to review again or resolve their comments. When a later bot round names a real bug or a design problem, fix it; answer anything else and merge.
-- Human comments always get fixed or answered.
+Merge only when authorized under AGENTS.md. Get human review as `asking-the-owner` describes. A PR approval counts as that person's yes. Wait for the required reviews and checks. Before merging, verify that all checks on the current head are green or skipped, every comment is fixed or answered, the required reviews are complete and the PR merges cleanly with its target.
 
-Merge it once it is fully ready. Merging may only add it to a merge queue: it has merged once it is on main, and when the queue drops it, fix why and queue it again. Then check the deploy with the project's live-check skill if it has one; that skill says how to tell the change is live, since a check before the rollout sees the old version, and how to tell the service is healthy. Check first that the service is healthy since the deploy, then that the change works the way its users use it. Set the issue Done once the PR merges, or, when the project has a live-check skill, once that check passes. Report as `.agents/handoff.md` says.
+Once authorized and ready, merge the PR. A queue entry is still pending. If the queue drops the PR, fix the cause and requeue. Confirm the merge on the target branch, then follow `issue-tracking` for any ticket and report as [handoff.md](../../handoff.md) describes.
