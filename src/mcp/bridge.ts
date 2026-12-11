@@ -456,10 +456,12 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
                 asCaller(
                   authentication,
                   feed.event,
-                  Effect.flatMap(feed.stream(input), (open) =>
-                    pushed(open, cursor ?? null, deliver, {
-                      positions: "heartbeat",
-                    })
+                  Effect.scoped(
+                    Effect.flatMap(feed.held(input), ({ stream: open }) =>
+                      pushed(open, cursor ?? null, deliver, {
+                        positions: "heartbeat",
+                      })
+                    )
                   )
                 )
             );

@@ -174,7 +174,7 @@ const watcherOf =
               poll: polledOn(
                 "In process",
                 event.name
-              )((cursor) => held.poll(cursor, {})),
+              )((cursor) => held.poll(cursor)),
               stream: (cursor) =>
                 Elements.unwrap(
                   Effect.map(

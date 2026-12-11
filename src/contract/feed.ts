@@ -44,19 +44,11 @@ export interface Feed {
   readonly admit: Effect.Effect<void, unknown, unknown>;
   readonly poll: Poll;
   readonly held: (input: ErasedValue) => Effect.Effect<Held, unknown, unknown>;
-  readonly stream: (
-    input: ErasedValue
-  ) => Effect.Effect<
-    (cursor: string | null) => Stream.Stream<Fed, unknown, unknown>,
-    unknown,
-    unknown
-  >;
 }
 
 export interface Held {
   readonly poll: (
-    cursor: string | null,
-    options: PollOptions
+    cursor: string | null
   ) => Effect.Effect<Page, unknown, unknown>;
   readonly stream: (
     cursor: string | null
@@ -83,6 +75,8 @@ export interface Run extends Pick<Feed, "polls" | "reachedEntityWebhooks"> {
   ) => Stream.Stream<Fed, unknown, unknown>;
   readonly hook?: Hook | undefined;
 }
+
+const unhooked: Hook = { hold: () => Effect.void, lease: () => Effect.void };
 
 type ErasedSource = Event.Source<Event.Any, unknown>;
 
@@ -455,7 +449,7 @@ export const guarded = (
   keyed: Keyed | undefined
 ): Feed => {
   const attributes = { "event.name": event.name };
-  const { hook } = run;
+  const { hold, lease } = run.hook ?? unhooked;
 
   const polled = (
     input: ErasedValue,
@@ -469,12 +463,6 @@ export const guarded = (
       Effect.withSpan(event.name, { attributes }, { captureStackTrace: false })
     );
 
-  const traced = (stream: Stream.Stream<Fed, unknown, unknown>) =>
-    stream.pipe(Stream.withSpan(event.name, { attributes }));
-
-  const hold = (input: ErasedValue) =>
-    hook === undefined ? Effect.void : hook.hold(input);
-
   return {
     event,
     keyed,
@@ -486,22 +474,19 @@ export const guarded = (
         input,
         cursor,
         options,
-        hook === undefined
-          ? admit
-          : admit.pipe(
-              Effect.andThen(principalOf(event, keyed)),
-              Effect.flatMap((principal) => hook.lease(principal, input))
-            )
+        admit.pipe(
+          Effect.andThen(principalOf(event, keyed)),
+          Effect.flatMap((principal) => lease(principal, input))
+        )
       ),
     held: (input) =>
       Effect.as(Effect.andThen(admit, hold(input)), {
-        poll: (cursor, options) => polled(input, cursor, options, Effect.void),
-        stream: (cursor) => traced(run.stream(input, cursor)),
+        poll: (cursor) => polled(input, cursor, {}, Effect.void),
+        stream: (cursor) =>
+          run
+            .stream(input, cursor)
+            .pipe(Stream.withSpan(event.name, { attributes })),
       }),
-    stream: (input) =>
-      Effect.as(admit, (cursor: string | null) =>
-        traced(Stream.unwrap(Effect.as(hold(input), run.stream(input, cursor))))
-      ),
   };
 };
 
