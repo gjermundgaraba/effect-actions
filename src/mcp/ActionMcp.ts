@@ -62,13 +62,11 @@ import {
   defaultPath,
   errorKey,
   fieldKey,
-  fieldsOf,
   httpProtocol,
   isMisplaced,
   isObjectSchema,
   layoutOf,
   protocols,
-  structuredOf,
   toolJsonSchema,
 } from "./protocol.js";
 
@@ -369,15 +367,10 @@ const registerTools = Effect.fnUntraced(function* (
     const run = wholeOf(dispatched) as ErasedHandler<never>;
     const layout = layoutOf(toolSuccess);
 
-    const isOtherwise =
-      layout._tag === "Either" ? Schema.is(layout.otherwise) : () => false;
-
-    const structuredSuccess = structuredOf(layout);
-
     const structured =
-      structuredSuccess === undefined
+      layout.structured === undefined
         ? undefined
-        : Schema.toCodecJson(structuredSuccess);
+        : Schema.toCodecJson(layout.structured);
 
     const outputSchema =
       structured === undefined
@@ -407,30 +400,17 @@ const registerTools = Effect.fnUntraced(function* (
     const call = (input: ErasedValue) =>
       asCaller(authentication, action, reported(input));
 
-    const fields = fieldsOf(layout);
-
-    const liftedFieldNames = new Set(fields.map(({ name }) => name));
+    const liftedFieldNames = new Set(layout.fields.map(({ name }) => name));
 
     const resultOf = (encoded: ErasedValue, success: ErasedValue) => {
-      if (
-        (layout._tag === "Text" || isOtherwise(success)) &&
-        Predicate.isString(encoded)
-      ) {
+      if (layout.text !== undefined && Predicate.isString(encoded)) {
         return new McpSchema.CallToolResult({
           isError: false,
           content: [{ type: "text", text: encoded }],
         });
       }
 
-      if (layout._tag === "Structured") {
-        return new McpSchema.CallToolResult({
-          isError: false,
-          structuredContent: encoded,
-          content: nativeJsonTextOf(encoded),
-        });
-      }
-
-      const blocks = liftedFrom(fields, success).map(contentBlockOf);
+      const blocks = liftedFrom(layout.fields, success).map(contentBlockOf);
 
       if (structured === undefined) {
         return new McpSchema.CallToolResult({
