@@ -5,7 +5,7 @@ import type * as Action from "./Action.js";
 import { literalValues, members, suspensionChain } from "./ast.js";
 import { Anyone, assertAuthentication } from "./caller.js";
 import type { Called, Proving } from "./caller.js";
-import { builtIns } from "./errors.js";
+import { builtIns, Refusal, Unavailable } from "./errors.js";
 import { httpApiStatusOf } from "./status.js";
 
 export const errorList = (
@@ -89,16 +89,22 @@ export interface Declaring {
   readonly authentication?: { readonly error: Action.Errors } | undefined;
 }
 
+export const gateErrors = (
+  authentication: { readonly error: Action.Errors } | undefined,
+  caller: Called["caller"]
+): Action.Errors => [
+  ...Refusal.members,
+  ...(caller === Anyone ? [] : [Unavailable, ...(authentication?.error ?? [])]),
+];
+
 export const bindingErrors = (
   action: Pick<Action.Any, "error" | "caller">,
   binding: Declaring
 ): Action.Errors =>
-  projectedErrors(
-    action,
-    action.caller === Anyone || binding.authentication === undefined
-      ? binding.error
-      : [...binding.error, ...binding.authentication.error]
-  );
+  projectedErrors(action, [
+    ...binding.error,
+    ...gateErrors(binding.authentication, action.caller),
+  ]);
 
 export const eventErrors = (
   event: Pick<Called, "caller">,

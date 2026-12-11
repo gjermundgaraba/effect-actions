@@ -41,8 +41,8 @@ import type {
   ContractOf,
   RequestOf,
 } from "../contract/implementation.js";
-import { liftedFrom, liftOf } from "../contract/lift.js";
-import type { Lift, Lifted } from "../contract/lift.js";
+import { liftedFrom } from "../contract/lift.js";
+import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import type { Known } from "../contract/options.js";
 import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
@@ -62,13 +62,16 @@ import {
   defaultPath,
   errorKey,
   fieldKey,
+  fieldsOf,
   httpProtocol,
   isMisplaced,
   isObjectSchema,
-  encodesOnlyToString,
+  layoutOf,
   protocols,
+  structuredOf,
   toolJsonSchema,
 } from "./protocol.js";
+import type { Layout } from "./protocol.js";
 
 export { client } from "./client.js";
 
@@ -227,9 +230,9 @@ type ServerError<Apps extends Served, O> =
   | Cause.IllegalArgumentError;
 
 const assertToolsServable = (
-  lifted: ReadonlyArray<readonly [Action.Any, Lift]>
+  laidOut: ReadonlyMap<Action.Any, Layout>
 ): void => {
-  const actions = lifted.map(([action]) => action);
+  const actions = [...laidOut.keys()];
 
   const inputs = actions.flatMap(({ input, name }) =>
     isObjectSchema(toolJsonSchema(Schema.toCodecJson(input), true))
@@ -243,30 +246,18 @@ const assertToolsServable = (
     );
   }
 
-  const misplaced = lifted.flatMap(([action, lift]) =>
-    isMisplaced(action, lift) ? [action.name] : []
-  );
+  const misplaced = actions.flatMap((action) => {
+    const layout = laidOut.get(action);
+
+    return layout !== undefined && isMisplaced(action, layout)
+      ? [action.name]
+      : [];
+  });
 
   if (misplaced.length > 0) {
     throw new Error(
       `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of contracts)`
     );
-  }
-};
-
-const structuredOf = (lift: Lift): Codec | undefined => {
-  switch (lift._tag) {
-    case "Plain": {
-      return lift.success;
-    }
-
-    case "Fields": {
-      return lift.rest;
-    }
-
-    case "Either": {
-      return undefined;
-    }
   }
 };
 
@@ -374,6 +365,7 @@ const encoder = (schema: Codec) => {
 
 const registerTools = Effect.fnUntraced(function* (
   bound: Bound,
+  laidOut: ReadonlyMap<Action.Any, Layout>,
   authentication: Authentication | undefined
 ) {
   const registry = yield* McpServer.McpServer;
@@ -383,17 +375,15 @@ const registerTools = Effect.fnUntraced(function* (
     const toolSuccess = toolSuccessOf(action.success);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const run = wholeOf(dispatched) as ErasedHandler<never>;
-    const lift = liftOf(toolSuccess);
-
-    const structuredSuccess = structuredOf(lift);
-
-    const text = lift._tag === "Plain" && encodesOnlyToString(toolSuccess);
+    const layout = laidOut.get(action) ?? layoutOf(toolSuccess);
 
     const isOtherwise =
-      lift._tag === "Either" ? Schema.is(lift.otherwise) : () => false;
+      layout._tag === "Either" ? Schema.is(layout.otherwise) : () => false;
+
+    const structuredSuccess = structuredOf(layout);
 
     const structured =
-      structuredSuccess === undefined || text
+      structuredSuccess === undefined
         ? undefined
         : Schema.toCodecJson(structuredSuccess);
 
@@ -425,19 +415,22 @@ const registerTools = Effect.fnUntraced(function* (
     const call = (input: ErasedValue) =>
       asCaller(authentication, action, reported(input));
 
-    const liftedFieldNames = new Set(
-      lift._tag === "Plain" ? [] : lift.fields.map(({ name }) => name)
-    );
+    const fields = fieldsOf(layout);
+
+    const liftedFieldNames = new Set(fields.map(({ name }) => name));
 
     const resultOf = (encoded: ErasedValue, success: ErasedValue) => {
-      if ((text || isOtherwise(success)) && Predicate.isString(encoded)) {
+      if (
+        (layout._tag === "Text" || isOtherwise(success)) &&
+        Predicate.isString(encoded)
+      ) {
         return new McpSchema.CallToolResult({
           isError: false,
           content: [{ type: "text", text: encoded }],
         });
       }
 
-      if (lift._tag === "Plain") {
+      if (layout._tag === "Structured") {
         return new McpSchema.CallToolResult({
           isError: false,
           structuredContent: encoded,
@@ -445,7 +438,7 @@ const registerTools = Effect.fnUntraced(function* (
         });
       }
 
-      const blocks = liftedFrom(lift.fields, success).map(contentBlockOf);
+      const blocks = liftedFrom(fields, success).map(contentBlockOf);
 
       if (structured === undefined) {
         return new McpSchema.CallToolResult({
@@ -544,13 +537,15 @@ const server = <Out, E, R>(
 
   assertOnce("MCP tool", actions, heldOnce);
 
-  const lifted = actions.map(
-    (action) => [action, liftOf(toolSuccessOf(action.success))] as const
+  const laidOut = new Map(
+    actions.map(
+      (action) => [action, layoutOf(toolSuccessOf(action.success))] as const
+    )
   );
 
-  assertToolsServable(lifted);
+  assertToolsServable(laidOut);
 
-  const names = new Set(lifted.map(([{ name }]) => name));
+  const names = new Set(actions.map(({ name }) => name));
 
   const register = Effect.gen(function* () {
     const registry = yield* McpServer.McpServer;
@@ -569,7 +564,7 @@ const server = <Out, E, R>(
 
     const { bound, feeds } = yield* servedOf(entries, authentication);
     yield* servingWebhooks(feeds);
-    yield* registerTools(bound, authentication);
+    yield* registerTools(bound, laidOut, authentication);
   });
 
   return Layer.empty.pipe(

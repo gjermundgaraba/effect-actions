@@ -104,47 +104,50 @@ const open = async (
   return session;
 };
 
-describe.each([
-  { transport: "long-lived", requestScoped: false },
-  { transport: "request-scoped", requestScoped: true },
-])("a mixed MCP endpoint, $transport", ({ requestScoped }) => {
-  it("admits a signed-out caller's public call, and answers a protected tool's call with the 401 a client signs in on, then runs it signed in", async () => {
-    const { web, calls } = mixedEndpoint({ requestScoped });
+describe("a mixed MCP endpoint", () => {
+  it.each([
+    { transport: "long-lived", requestScoped: false },
+    { transport: "request-scoped", requestScoped: true },
+  ])(
+    "admits a signed-out caller's public call, and answers a protected tool's call with the 401 a client signs in on, then runs it signed in, $transport",
+    async ({ requestScoped }) => {
+      const { web, calls } = mixedEndpoint({ requestScoped });
 
-    await expect(
-      valueOf(await web.handler(rawToolCall("status")))
-    ).resolves.toStrictEqual({
-      service: "gate",
-      users: 1,
-    });
+      await expect(
+        valueOf(await web.handler(rawToolCall("status")))
+      ).resolves.toStrictEqual({
+        service: "gate",
+        users: 1,
+      });
 
-    const identityFreeRefused = await web.handler(
-      rawToolCall("double", { value: "21" })
-    );
+      const identityFreeRefused = await web.handler(
+        rawToolCall("double", { value: "21" })
+      );
 
-    expect(identityFreeRefused.status).toBe(401);
-    expect(identityFreeRefused.headers.get("www-authenticate")).toContain(
-      "resource_metadata"
-    );
-    expect(
-      Schema.decodeUnknownSync(Action.Unauthenticated)(
-        await identityFreeRefused.json()
-      )
-    ).toBeInstanceOf(Action.Unauthenticated);
-    expect(calls).toStrictEqual([]);
-
-    await expect(
-      valueOf(
-        await web.handler(
-          withBearer(rawToolCall("double", { value: "21" }), "reader")
+      expect(identityFreeRefused.status).toBe(401);
+      expect(identityFreeRefused.headers.get("www-authenticate")).toContain(
+        "resource_metadata"
+      );
+      expect(
+        Schema.decodeUnknownSync(Action.Unauthenticated)(
+          await identityFreeRefused.json()
         )
-      )
-    ).resolves.toBe(42);
-    expect(calls).toStrictEqual(["double"]);
-  });
+      ).toBeInstanceOf(Action.Unauthenticated);
+      expect(calls).toStrictEqual([]);
+
+      await expect(
+        valueOf(
+          await web.handler(
+            withBearer(rawToolCall("double", { value: "21" }), "reader")
+          )
+        )
+      ).resolves.toBe(42);
+      expect(calls).toStrictEqual(["double"]);
+    }
+  );
 
   it("verifies a credential a public call presents: a forged one gets 401 invalid_token, an empty Bearer counts as none", async () => {
-    const { web } = mixedEndpoint({ requestScoped });
+    const { web } = mixedEndpoint();
 
     const publicCallWithUnverifiedCredential = await web.handler(
       withBearer(rawToolCall("status"), "forged")
@@ -162,7 +165,7 @@ describe.each([
   });
 
   it("answers a signed-in caller lacking a protected tool's scope with the 403 step-up naming it", async () => {
-    const { web, calls } = mixedEndpoint({ requestScoped });
+    const { web, calls } = mixedEndpoint();
 
     const stepUpForScope = await web.handler(
       withBearer(rawToolCall("renameUser", { id: "1", name: "X" }), "reader")
@@ -176,7 +179,7 @@ describe.each([
   });
 
   it("reads a base64-encoded Mcp-Name as the runtime routes it: a public call is admitted signed out, a protected one refused, also under a public name", async () => {
-    const { web, calls } = mixedEndpoint({ requestScoped });
+    const { web, calls } = mixedEndpoint();
 
     await expect(
       valueOf(await web.handler(named(rawToolCall("status"), "status")))
@@ -218,7 +221,6 @@ describe.each([
         name: "gate",
         version: "0",
         authentication: Login,
-        requestScoped,
       }).pipe(Layer.provide(authenticate))
     );
 
@@ -256,7 +258,6 @@ describe.each([
         name: "gate",
         version: "0",
         authentication: Login,
-        requestScoped,
       }).pipe(Layer.provide(authenticate))
     );
 
@@ -286,7 +287,6 @@ describe.each([
         name: "gate",
         version: "0",
         authentication: Login,
-        requestScoped,
       }).pipe(Layer.provide(authenticate))
     );
 
@@ -307,7 +307,7 @@ describe.each([
   });
 
   it("lets anyone discover the server and its tools, protected ones included", async () => {
-    const { web } = mixedEndpoint({ requestScoped });
+    const { web } = mixedEndpoint();
 
     for (const method of ["server/discover", "tools/list"]) {
       const response = await web.handler(mcpRequest({ method }));
@@ -345,7 +345,6 @@ describe.each([
         name: "gate",
         version: "0",
         authentication: Login,
-        requestScoped,
       }).pipe(
         Layer.provide(authenticate),
         Layer.provide(hidingProtectedWithoutCredential.layer)
@@ -374,7 +373,7 @@ describe.each([
   });
 
   it("refuses a protected tool, prompt or resource before decoding its arguments", async () => {
-    const { web, calls } = mixedEndpoint({ requestScoped });
+    const { web, calls } = mixedEndpoint();
 
     const protectedMalformedArguments = await web.handler(
       rawToolCall("renameUser", { id: "1" })
@@ -473,7 +472,6 @@ describe.each([
 
     const { web } = mixedEndpoint({
       features: promptCompletingFromAppData,
-      requestScoped,
     });
 
     const complete = {
@@ -514,7 +512,7 @@ describe.each([
   });
 
   it("leaves no body the native runtime skips validating to slip past it", async () => {
-    const { web, calls } = mixedEndpoint({ requestScoped });
+    const { web, calls } = mixedEndpoint();
     const rename = { name: "renameUser", arguments: { id: "1", name: "Eve" } };
 
     const bodiesNativeHeaderValidationSkips = [

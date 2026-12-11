@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { McpSchema } from "effect/ai";
 import { HttpClient } from "effect/http";
 import type { HttpClientError } from "effect/http";
@@ -15,12 +15,9 @@ import {
   sentInput,
 } from "../contract/call.js";
 import type { Call, CheckedMethod } from "../contract/call.js";
-import { Anyone } from "../contract/caller.js";
-import { projectedErrors } from "../contract/declared.js";
-import { Refusal, Unavailable } from "../contract/errors.js";
+import { gateErrors, projectedErrors } from "../contract/declared.js";
 import type { BuiltIn } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
-import { liftOf } from "../contract/lift.js";
 import { split } from "../contract/listed.js";
 import { assertOnce } from "../contract/names.js";
 import type { CallOptions, Reporting } from "../contract/progress.js";
@@ -32,21 +29,20 @@ import { decodedSink } from "./progress.js";
 import {
   defaultPath,
   errorKey,
-  encodesOnlyToString,
+  fieldsOf,
+  layoutOf,
+  structuredOf,
   unliftedFrom,
 } from "./protocol.js";
 import {
-  bodyOf,
   callError,
+  exchange,
   failWith,
-  NoReply,
   UnexpectedContent,
   ProtocolError,
-  StatusError,
   UndeclaredError,
 } from "./reply.js";
-import type { McpCallError } from "./reply.js";
-import { request } from "./request.js";
+import type { Endpoint, McpCallError } from "./reply.js";
 import { transportOf } from "./watch.js";
 
 /**
@@ -138,134 +134,95 @@ type Block = McpSchema.CallToolResult["content"][number];
 const textOf = (block: Block | undefined): string | undefined =>
   block?.type === "text" ? block.text : undefined;
 
-const ToolCallReply = Schema.Union([
-  Schema.Struct({ result: McpSchema.CallToolResult }),
-  Schema.Struct({
-    error: Schema.Struct({ code: Schema.Finite, message: Schema.String }),
-  }),
-]);
-
 const decodeReply = Schema.decodeUnknownOption(
-  Schema.fromJsonString(ToolCallReply)
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({ result: McpSchema.CallToolResult }),
+      Schema.Struct({
+        error: Schema.Struct({ code: Schema.Finite, message: Schema.String }),
+      }),
+    ])
+  )
 );
 
-const callTool = <S extends Action.Any["success"]>(
-  client: Pick<HttpClient.HttpClient.With<unknown, unknown>, "execute">,
-  url: string,
-  action: Action.Any,
-  success: S,
-  refusedWith: Action.Errors,
-  input: Schema.Json,
-  sink: Reporting | undefined
-): Effect.Effect<S["Type"], unknown, unknown> => {
-  const { name } = action;
-  const lift = liftOf(success);
-  const method = "tools/call";
+const method = "tools/call";
 
-  return Effect.gen(function* () {
-    const response = yield* client.execute(
-      request(
+const callTool = <S extends Action.Any["success"]>(
+  endpoint: Endpoint,
+  action: Action.Any,
+  success: S
+) => {
+  const { name } = action;
+  const layout = layoutOf(success);
+  const decodeSuccess = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
+
+  return (
+    input: Schema.Json,
+    sink: Reporting | undefined
+  ): Effect.Effect<S["Type"], unknown, unknown> =>
+    Effect.gen(function* () {
+      const { reply, body } = yield* exchange(
+        endpoint,
         method,
+        name,
         {
-          name,
           arguments: input,
           ...(sink === undefined
             ? {}
             : { _meta: { progressToken: "progress" } }),
         },
-        { url }
-      )
-    );
-
-    const messages = yield* bodyOf(method, name, response, sink);
-    const text = messages.join("\n");
-
-    if (response.status !== 200) {
-      return yield* failWith(
-        refusedWith,
-        text,
-        callError(
-          method,
-          name,
-          new StatusError({ status: response.status, body: text })
-        )
-      );
-    }
-
-    const reply = Option.fromNullishOr(
-      messages.flatMap((message) => Option.toArray(decodeReply(message))).at(-1)
-    );
-
-    if (Option.isNone(reply)) {
-      return yield* callError(method, name, new NoReply({ body: text }));
-    }
-
-    if ("error" in reply.value) {
-      return yield* callError(
-        method,
-        name,
-        new ProtocolError(reply.value.error)
-      );
-    }
-
-    const { result } = reply.value;
-
-    const firstText = textOf(
-      result.content.find((block) => block.type === "text")
-    );
-
-    if (result.isError === true) {
-      const undeclared = callError(
-        method,
-        name,
-        new UndeclaredError({ text: firstText ?? "" })
+        decodeReply,
+        sink
       );
 
-      const declared = result._meta?.[errorKey];
-
-      return yield* declared === undefined
-        ? Effect.fail(undeclared)
-        : failWith(
-            projectedErrors(action),
-            JSON.stringify(declared),
-            undeclared
-          );
-    }
-
-    const answersText =
-      lift._tag === "Plain"
-        ? encodesOnlyToString(success)
-        : lift._tag === "Either" &&
-          result.content.every((block) => block.type === "text");
-
-    if (answersText) {
-      if (firstText === undefined || result.structuredContent !== undefined) {
-        return yield* callError(
-          method,
-          name,
-          new UnexpectedContent({ body: text })
-        );
+      if ("error" in reply) {
+        return yield* callError(method, name, new ProtocolError(reply.error));
       }
 
-      return yield* Schema.decodeEffect(Schema.toCodecJson(success))(firstText);
-    }
+      const { result } = reply;
 
-    const servesStructured =
-      lift._tag === "Plain" ||
-      (lift._tag === "Fields" && lift.rest !== undefined);
-
-    if (servesStructured && result.structuredContent === undefined) {
-      return yield* callError(
-        method,
-        name,
-        new UnexpectedContent({ body: text })
+      const firstText = textOf(
+        result.content.find((block) => block.type === "text")
       );
-    }
 
-    return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(success))(
-      unliftedFrom(lift._tag === "Plain" ? [] : lift.fields, result)
-    );
-  });
+      if (result.isError === true) {
+        const undeclared = callError(
+          method,
+          name,
+          new UndeclaredError({ text: firstText ?? "" })
+        );
+
+        const declared = result._meta?.[errorKey];
+
+        return yield* declared === undefined
+          ? Effect.fail(undeclared)
+          : failWith(
+              projectedErrors(action),
+              JSON.stringify(declared),
+              undeclared
+            );
+      }
+
+      const answersText =
+        layout._tag === "Text" ||
+        (layout._tag === "Either" &&
+          result.content.every((block) => block.type === "text"));
+
+      if (answersText) {
+        return firstText === undefined || result.structuredContent !== undefined
+          ? yield* callError(method, name, new UnexpectedContent({ body }))
+          : yield* decodeSuccess(firstText);
+      }
+
+      if (
+        structuredOf(layout) !== undefined &&
+        result.structuredContent === undefined
+      ) {
+        return yield* callError(method, name, new UnexpectedContent({ body }));
+      }
+
+      return yield* decodeSuccess(unliftedFrom(fieldsOf(layout), result));
+    });
 };
 
 /**
@@ -321,13 +278,6 @@ export function client(
   assertOnce("action", actions);
   assertOnce("event", events);
 
-  const refusedWith = (contract: Pick<Action.Any, "caller">): Action.Errors => [
-    ...Refusal.members,
-    ...(contract.caller === Anyone
-      ? []
-      : [Unavailable, ...(authentication?.error ?? [])]),
-  ];
-
   return Effect.map(HttpClient.HttpClient, (native) => {
     const http =
       transformClient === undefined ? native : transformClient(native);
@@ -341,7 +291,12 @@ export function client(
         Effect.map(sentInput(event, input), ({ json }) =>
           watching(
             transportOf(
-              { http, url, event, refusedWith: refusedWith(event) },
+              {
+                http,
+                url,
+                event,
+                refusedWith: gateErrors(authentication, event.caller),
+              },
               json
             ),
             options
@@ -352,38 +307,35 @@ export function client(
     return {
       ...Object.fromEntries(
         actions.map((action): readonly [string, CheckedMethod<unknown>] => {
-          const call = <S extends Action.Any["success"]>(
-            success: S,
-            input: Schema.Json,
-            onProgress: CallOptions<unknown>["onProgress"]
-          ) =>
-            callTool(
-              http,
-              url,
-              action,
-              success,
-              refusedWith(action),
-              input,
-              decodedSink(action.progress, onProgress)
-            );
+          const endpoint = {
+            http,
+            url,
+            refusedWith: gateErrors(authentication, action.caller),
+          };
+
+          const sinkOf = (onProgress: CallOptions<unknown>["onProgress"]) =>
+            decodedSink(action.progress, onProgress);
 
           const element = elementOf(action.success);
 
           if (element !== undefined) {
             const elements = Schema.Array(element);
+            const call = callTool(endpoint, action, elements);
 
             return [
               action.name,
               checkedStream(action, sendingJson, (input, onProgress) =>
-                Stream.fromIterableEffect(call(elements, input, onProgress))
+                Stream.fromIterableEffect(call(input, sinkOf(onProgress)))
               ),
             ];
           }
 
+          const call = callTool(endpoint, action, action.success);
+
           return [
             action.name,
             checked(action, sendingJson, (input, onProgress) =>
-              call(action.success, input, onProgress)
+              call(input, sinkOf(onProgress))
             ),
           ];
         })

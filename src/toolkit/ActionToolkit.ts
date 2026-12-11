@@ -15,7 +15,7 @@ import type {
   RequestOf,
   Serving,
 } from "../contract/implementation.js";
-import { liftedFrom, liftOf } from "../contract/lift.js";
+import { liftedFrom } from "../contract/lift.js";
 import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import type { Known, OptionalUnless } from "../contract/options.js";
@@ -29,6 +29,7 @@ import type {
 } from "../contract/serving.js";
 import { toolSuccessOf } from "../contract/stream.js";
 import type { ToolSuccess } from "../contract/stream.js";
+import { layoutOf } from "../mcp/protocol.js";
 
 type NativeTool<A extends Action.Any, R> = Tool.Tool<
   A["name"],
@@ -186,37 +187,38 @@ const filePartsOf = (lifted: readonly Lifted[]) =>
   );
 
 const modelOutputOf = (success: Codec) => {
-  const lift = liftOf(success);
+  const layout = layoutOf(success);
 
-  switch (lift._tag) {
-    case "Plain": {
+  switch (layout._tag) {
+    case "Text":
+    case "Structured": {
       return undefined;
     }
 
     case "Either": {
-      const isOtherwise = Schema.is(lift.otherwise);
+      const isOtherwise = Schema.is(layout.otherwise);
 
       const encodeOtherwise = Schema.encodeUnknownSync(
-        Schema.toCodecJson(lift.otherwise)
+        Schema.toCodecJson(layout.otherwise)
       );
 
       return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] =>
         isOtherwise(result)
           ? [jsonTextPartOf(encodeOtherwise(result))]
-          : filePartsOf(liftedFrom(lift.fields, result));
+          : filePartsOf(liftedFrom(layout.fields, result));
     }
 
-    case "Fields": {
+    case "Media": {
       const encodeRest =
-        lift.rest === undefined
+        layout.rest === undefined
           ? undefined
-          : Schema.encodeUnknownSync(Schema.toCodecJson(lift.rest));
+          : Schema.encodeUnknownSync(Schema.toCodecJson(layout.rest));
 
       return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] => [
         ...(encodeRest === undefined
           ? []
           : [Prompt.textPart({ text: JSON.stringify(encodeRest(result)) })]),
-        ...filePartsOf(liftedFrom(lift.fields, result)),
+        ...filePartsOf(liftedFrom(layout.fields, result)),
       ];
     }
   }

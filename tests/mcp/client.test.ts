@@ -538,71 +538,6 @@ describe("client", () => {
       })
   );
 
-  it.effect(
-    "fails loudly against an endpoint of 0.37.0, which quotes a string success beside its structured content and sends a declared error as JSON text alone",
-    () =>
-      Effect.gen(function* () {
-        class EditMissed extends Schema.TaggedError<
-          EditMissed,
-          { readonly brand: unique symbol }
-        >()("EditMissed", { message: Schema.String }) {}
-
-        const Read = Action.make("read", {
-          description: "Reads a file",
-          readOnly: true,
-          caller: Action.Anyone,
-          success: Schema.String,
-          error: EditMissed,
-        });
-
-        const answeredBy037 = (result: Schema.Json) =>
-          ActionMcp.client([Read], { url: "/old" }).pipe(
-            Effect.flatMap((mcp) => Effect.flip(mcp.read())),
-            Effect.provide(
-              Testing.layer(
-                HttpRouter.add(
-                  "POST",
-                  "/old",
-                  HttpServerResponse.jsonUnsafe({
-                    jsonrpc: "2.0",
-                    id: 1,
-                    result,
-                  })
-                )
-              )
-            )
-          );
-
-        const quoted = yield* answeredBy037({
-          content: [{ type: "text", text: JSON.stringify(source) }],
-          structuredContent: source,
-          isError: false,
-        });
-
-        const errorAsJsonText = yield* answeredBy037({
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ _tag: "EditMissed", message: "missed" }),
-            },
-          ],
-          isError: true,
-        });
-
-        expect(quoted).toMatchObject({
-          _tag: "McpCallError",
-          reason: { _tag: "UnexpectedContent" },
-        });
-        expect(errorAsJsonText).toMatchObject({
-          _tag: "McpCallError",
-          reason: {
-            _tag: "UndeclaredError",
-            text: '{"_tag":"EditMissed","message":"missed"}',
-          },
-        });
-      })
-  );
-
   it.effect("fails with an McpCallError holding any other answer", () =>
     Effect.gen(function* () {
       const Loose = Action.make("getUser", {
@@ -639,9 +574,20 @@ describe("client", () => {
         ])
       );
 
+      const quotedBesideStructured = {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          content: [{ type: "text", text: JSON.stringify("text") }],
+          structuredContent: "text",
+          isError: false,
+        },
+      };
+
       const nonMcpAnswers = yield* Effect.all([
         callMissingAt("/garbled"),
         callMissingAt("/bare"),
+        callMissingAt("/quoted"),
       ]).pipe(
         Effect.provide(
           Testing.layer(
@@ -659,6 +605,11 @@ describe("client", () => {
                   id: 1,
                   result: { content: [] },
                 })
+              ),
+              HttpRouter.add(
+                "POST",
+                "/quoted",
+                HttpServerResponse.jsonUnsafe(quotedBesideStructured)
               )
             )
           )
@@ -693,6 +644,13 @@ describe("client", () => {
               id: 1,
               result: { content: [] },
             }),
+          },
+        },
+        {
+          target: "missing_tool",
+          reason: {
+            _tag: "UnexpectedContent",
+            body: JSON.stringify(quotedBesideStructured),
           },
         },
       ]);

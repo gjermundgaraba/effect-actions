@@ -18,11 +18,14 @@ import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
 
 import type { Errors } from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
-import { assertDistinctTags, errorList } from "../contract/declared.js";
+import {
+  assertDistinctTags,
+  errorList,
+  gateErrors,
+} from "../contract/declared.js";
 import type { ErrorsOf } from "../contract/declared.js";
 import {
   builtIns,
-  isUnavailable,
   scopeToken,
   Unauthenticated,
   Unavailable,
@@ -215,11 +218,17 @@ interface Refusing {
 }
 
 const refusingOf = (
-  authentication: Pick<Any, "error" | "name" | "security"> | undefined,
+  authentication:
+    | Pick<Any, "error" | "identity" | "name" | "security">
+    | undefined,
   resource: ProtectedResource | undefined
 ): Refusing => {
   const name = authentication?.name ?? "";
-  const declared = authentication?.error ?? [];
+
+  const declared =
+    authentication === undefined
+      ? []
+      : gateErrors(authentication, authentication.identity);
 
   const schemes = schemesOf({
     name,
@@ -265,9 +274,7 @@ const refusingOf = (
     },
     refused,
     response: (error) =>
-      isRefusal(error) || isUnavailable(error)
-        ? refused(error)
-        : declaredResponse(declared, error),
+      isRefusal(error) ? refused(error) : declaredResponse(declared, error),
     answeringStepUp: (route) =>
       oauth ? answerStepUp(route, metadataUrl) : route,
   };

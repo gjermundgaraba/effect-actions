@@ -7,10 +7,9 @@ import {
   Schema,
   Stream,
 } from "effect";
-import type { HttpClient, HttpClientResponse } from "effect/http";
+import type { HttpClientResponse } from "effect/http";
 import type { RpcGroup } from "effect/rpc";
 
-import type * as Action from "../contract/Action.js";
 import { reasonOf } from "../contract/codes.js";
 import { InvalidInput } from "../contract/errors.js";
 import type { Refusal } from "../contract/errors.js";
@@ -18,15 +17,15 @@ import type * as Event from "../contract/Event.js";
 import { defaultNextPoll } from "../contract/feed.js";
 import { Checked, Gap, untaggedOccurrenceOf } from "../contract/occurrence.js";
 import type { Fed, Page } from "../contract/pages.js";
-import { Failed, readOn } from "../contract/push.js";
+import { Failed } from "../contract/push.js";
 import type { Pushed } from "../contract/push.js";
 import { Receiving, webhookFed } from "../contract/receiving.js";
 import { isTransientStatus } from "../contract/status.js";
 import { WebhookCallback, WebhookTarget } from "../contract/subscribe.js";
 import {
-  failingWhenSilent,
   failingWhenUnanswered,
   isTransient,
+  receivedFrom,
 } from "../contract/transient.js";
 import type { Transport, WebhookTransport } from "../contract/watch.js";
 import {
@@ -43,23 +42,18 @@ import {
 } from "./events.js";
 import type { Notifications, WireOccurrence } from "./events.js";
 import {
-  bodyOf,
   callError,
-  failWith,
+  exchange,
   framesOf,
   isEventStream,
   McpCallError,
-  NoReply,
   ProtocolError,
-  StatusError,
+  sent,
 } from "./reply.js";
-import { request } from "./request.js";
+import type { Endpoint } from "./reply.js";
 
-interface Watched<R = unknown> {
-  readonly http: Pick<HttpClient.HttpClient.With<unknown, R>, "execute">;
-  readonly url: string;
+interface Watched<R = unknown> extends Endpoint<R> {
   readonly event: Event.Any;
-  readonly refusedWith: Action.Errors;
 }
 
 const replyOf = <A, I>(success: Schema.Codec<A, I>) =>
@@ -126,10 +120,11 @@ const transient = Predicate.or(
 );
 
 export const transportOf = <R>(
-  { http, url, event, refusedWith }: Watched<R>,
+  watched: Watched<R>,
   input: Schema.Json
 ): Transport<unknown, R | Receiving> => {
-  const { name } = event;
+  const { name } = watched.event;
+  const { event } = watched;
   const untagged = untaggedOccurrenceOf(event);
 
   const occurrenceOf = (wire: WireOccurrence) =>
@@ -144,29 +139,6 @@ export const transportOf = <R>(
       ? new InvalidInput({ message: error.message })
       : callError(method, name, new ProtocolError(error)));
 
-  const sent = (
-    method: string,
-    params: { readonly [key: string]: Schema.Json }
-  ) =>
-    Effect.filterOrElse(
-      http.execute(
-        request(method, { name, arguments: input, ...params }, { url })
-      ),
-      (response) => response.status === 200,
-      (response) =>
-        Effect.flatMap(response.text, (body) =>
-          failWith(
-            refusedWith,
-            body,
-            callError(
-              method,
-              name,
-              new StatusError({ status: response.status, body })
-            )
-          )
-        )
-    );
-
   const answered = <A>(
     method: string,
     params: { readonly [key: string]: Schema.Json },
@@ -174,27 +146,20 @@ export const transportOf = <R>(
       message: string
     ) => Option.Option<{ readonly result: A } | { readonly error: WireError }>
   ): Effect.Effect<A, unknown, R> =>
-    Effect.gen(function* () {
-      const messages = yield* bodyOf(method, name, yield* sent(method, params));
-
-      const reply = messages
-        .flatMap((message) => Option.toArray(decodeReply(message)))
-        .at(-1);
-
-      if (reply === undefined) {
-        return yield* callError(
-          method,
-          name,
-          new NoReply({ body: messages.join("\n") })
-        );
-      }
-
-      if ("error" in reply) {
-        return yield* failed(method, reply.error);
-      }
-
-      return reply.result;
-    }).pipe(failingWhenUnanswered);
+    exchange(
+      watched,
+      method,
+      name,
+      { arguments: input, ...params },
+      decodeReply
+    ).pipe(
+      Effect.flatMap(({ reply }) =>
+        "error" in reply
+          ? Effect.fail(failed(method, reply.error))
+          : Effect.succeed(reply.result)
+      ),
+      failingWhenUnanswered
+    );
 
   const poll = (cursor: string | null): Effect.Effect<Page, unknown, R> =>
     Effect.gen(function* () {
@@ -265,7 +230,6 @@ export const transportOf = <R>(
 
   const read = (response: HttpClientResponse.HttpClientResponse) =>
     framesOf("events/stream", name, response).pipe(
-      failingWhenSilent,
       Stream.mapEffect(framed),
       Stream.flattenIterable
     );
@@ -273,7 +237,9 @@ export const transportOf = <R>(
   const stream = (cursor: string | null): Stream.Stream<Fed, unknown, R> =>
     Stream.unwrap(
       Effect.map(
-        failingWhenUnanswered(sent("events/stream", { cursor })),
+        failingWhenUnanswered(
+          sent(watched, "events/stream", name, { arguments: input, cursor })
+        ),
         (response) =>
           isEventStream(response)
             ? read(response)
@@ -281,7 +247,7 @@ export const transportOf = <R>(
                 failingWhenUnanswered(Effect.flatMap(response.text, framed))
               )
       )
-    ).pipe(readOn("MCP", name));
+    ).pipe(receivedFrom("MCP", name));
 
   const webhook: WebhookTransport<unknown, R | Receiving> = {
     receiver: Effect.service(Receiving),
