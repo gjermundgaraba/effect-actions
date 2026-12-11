@@ -87,7 +87,7 @@ export const answering = (feed: Feed) => {
       const request = yield* HttpServerRequest.HttpServerRequest;
 
       if (acceptsEventStream(request)) {
-        const open = yield* feed.stream(input);
+        const { stream: open } = yield* feed.open(input);
 
         return Stream.fromQueue(
           yield* queuedPush(open, cursor, encode, {

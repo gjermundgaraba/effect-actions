@@ -568,7 +568,7 @@ const server = <Out, E, R>(
     }
 
     const { bound, feeds } = yield* servedOf(entries, authentication);
-    yield* servingWebhooks(feeds, authentication);
+    yield* servingWebhooks(feeds);
     yield* registerTools(bound, authentication);
   });
 

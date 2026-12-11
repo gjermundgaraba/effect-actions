@@ -346,7 +346,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
       const deliveryOf = (feed: Feed): EventDescriptor["delivery"] => [
         "poll",
         ...(send === undefined ? [] : ["push" as const]),
-        ...(Option.isSome(webhookSubscriber(feed, authentication, webhooks))
+        ...(Option.isSome(webhookSubscriber(feed, webhooks))
           ? ["webhook" as const]
           : []),
       ];
@@ -377,7 +377,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
           asCaller(
             authentication,
             feed.event,
-            Effect.flatMap(subscriberOf(feed, authentication, webhooks), run)
+            Effect.flatMap(subscriberOf(feed, webhooks), run)
           ),
           (cause) => Effect.flatMap(wireErrorOf(cause), Effect.fail)
         );
@@ -456,10 +456,12 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
                 asCaller(
                   authentication,
                   feed.event,
-                  Effect.flatMap(feed.stream(input), (open) =>
-                    pushed(open, cursor ?? null, deliver, {
-                      positions: "heartbeat",
-                    })
+                  Effect.scoped(
+                    Effect.flatMap(feed.open(input), ({ stream: open }) =>
+                      pushed(open, cursor ?? null, deliver, {
+                        positions: "heartbeat",
+                      })
+                    )
                   )
                 )
             );

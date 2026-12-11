@@ -18,7 +18,6 @@ import type * as Event from "./Event.js";
 import { attachmentsOf, Events, reaches } from "./hub.js";
 import type { Checking } from "./hub.js";
 import { makeLeases } from "./lease.js";
-import type { Leases } from "./lease.js";
 import type { Entry, Log, Logged, Read } from "./log.js";
 import { memoized, projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
@@ -31,39 +30,55 @@ import type { WebhookHolder } from "./webhooks.js";
 
 type ErasedOccurrence = Event.Occurrence<Event.Any>;
 
+type Poll = (
+  input: ErasedValue,
+  cursor: string | null,
+  options: PollOptions
+) => Effect.Effect<Page, unknown, unknown>;
+
 export interface Feed {
   readonly event: Event.Any;
+  readonly keyed: Keyed | undefined;
   readonly polls: boolean;
-  readonly release?:
-    | ((input: ErasedValue, subscriber: string) => Effect.Effect<void>)
-    | undefined;
   readonly reachedEntityWebhooks?: WebhookHolder | undefined;
   readonly admit: Effect.Effect<void, unknown, unknown>;
+  readonly poll: Poll;
+  readonly open: (
+    input: ErasedValue
+  ) => Effect.Effect<Opened, unknown, unknown>;
+}
+
+export interface Opened {
   readonly poll: (
-    input: ErasedValue,
-    cursor: string | null,
-    options: PollOptions
+    cursor: string | null
   ) => Effect.Effect<Page, unknown, unknown>;
   readonly stream: (
-    input: ErasedValue
-  ) => Effect.Effect<
-    (cursor: string | null) => Stream.Stream<Fed, unknown, unknown>,
-    unknown,
-    unknown
-  >;
+    cursor: string | null
+  ) => Stream.Stream<Fed, unknown, unknown>;
 }
 
 export interface PollOptions {
-  readonly subscriber?: string | undefined;
   readonly maxEvents?: number | undefined;
 }
 
-export interface Run extends Omit<Feed, "event" | "stream" | "admit"> {
+interface Hook {
+  readonly hold: (input: ErasedValue) => Effect.Effect<void, never, unknown>;
+  readonly lease: (
+    principal: string | undefined,
+    input: ErasedValue
+  ) => Effect.Effect<void, never, unknown>;
+}
+
+export interface Run extends Pick<Feed, "polls" | "reachedEntityWebhooks"> {
+  readonly poll: Poll;
   readonly stream: (
     input: ErasedValue,
     cursor: string | null
   ) => Stream.Stream<Fed, unknown, unknown>;
+  readonly hook?: Hook | undefined;
 }
+
+const unhooked: Hook = { hold: () => Effect.void, lease: () => Effect.void };
 
 type ErasedSource = Event.Source<Event.Any, unknown>;
 
@@ -130,12 +145,12 @@ const keyOf = (source: ErasedSource, input: ErasedValue) =>
 
 const leaseKey = (
   event: Event.Any,
-  subscriber: string | undefined,
+  principal: string | undefined,
   input: ErasedValue
 ) =>
   Effect.map(
     canonicalInput(event.input, input),
-    (encoded) => `${subscriber ?? ""}\u0000${encoded}`
+    (encoded) => `${principal ?? ""}\u0000${encoded}`
   );
 
 const answeredPage = ({
@@ -369,27 +384,6 @@ const logRun = (
   };
 };
 
-const hooked = (
-  event: Event.Any,
-  run: Run,
-  subscription: NonNullable<ErasedSource["subscription"]>,
-  leases: Leases
-): Run => ({
-  ...run,
-  poll: (input, cursor, options) =>
-    Effect.flatMap(leaseKey(event, options.subscriber, input), (key) =>
-      Effect.andThen(leases.hold(key, input), () =>
-        run.poll(input, cursor, options)
-      )
-    ),
-  release: (input, subscriber) =>
-    Effect.flatMap(leaseKey(event, subscriber, input), leases.release),
-  stream: (input, cursor) =>
-    Stream.unwrap(
-      Effect.map(subscription(input), () => run.stream(input, cursor))
-    ),
-});
-
 const isCheck = (
   source: ErasedSource
 ): source is Event.Check<Event.Any, unknown> =>
@@ -436,12 +430,18 @@ const runOf = (
       return run;
     }
 
-    return hooked(
-      event,
-      run,
-      source.subscription,
-      yield* makeLeases(source.subscription, source.lease)
-    );
+    const leases = yield* makeLeases(source.subscription, source.lease);
+
+    return {
+      ...run,
+      hook: {
+        hold: source.subscription,
+        lease: (principal, input) =>
+          Effect.flatMap(leaseKey(event, principal, input), (key) =>
+            leases.hold(key, input)
+          ),
+      },
+    };
   });
 
 export const guarded = (
@@ -451,35 +451,44 @@ export const guarded = (
   keyed: Keyed | undefined
 ): Feed => {
   const attributes = { "event.name": event.name };
+  const { hold, lease } = run.hook ?? unhooked;
+
+  const polled = (
+    input: ErasedValue,
+    cursor: string | null,
+    options: PollOptions,
+    admitted: Effect.Effect<void, unknown, unknown>
+  ) =>
+    admitted.pipe(
+      Effect.andThen(run.poll(input, cursor, options)),
+      Effect.annotateLogs(attributes),
+      Effect.withSpan(event.name, { attributes }, { captureStackTrace: false })
+    );
 
   return {
     event,
+    keyed,
     polls: run.polls,
-    release: run.release,
     reachedEntityWebhooks: run.reachedEntityWebhooks,
     admit,
     poll: (input, cursor, options) =>
-      admit.pipe(
-        Effect.andThen(principalOf(event, keyed)),
-        Effect.flatMap((principal) =>
-          run.poll(input, cursor, {
-            ...options,
-            subscriber: options.subscriber ?? principal,
-          })
-        ),
-        Effect.annotateLogs(attributes),
-        Effect.withSpan(
-          event.name,
-          { attributes },
-          { captureStackTrace: false }
+      polled(
+        input,
+        cursor,
+        options,
+        admit.pipe(
+          Effect.andThen(principalOf(event, keyed)),
+          Effect.flatMap((principal) => lease(principal, input))
         )
       ),
-    stream: (input) =>
-      Effect.as(admit, (cursor: string | null) =>
-        run
-          .stream(input, cursor)
-          .pipe(Stream.withSpan(event.name, { attributes }))
-      ),
+    open: (input) =>
+      Effect.as(Effect.andThen(admit, hold(input)), {
+        poll: (cursor) => polled(input, cursor, {}, Effect.void),
+        stream: (cursor) =>
+          run
+            .stream(input, cursor)
+            .pipe(Stream.withSpan(event.name, { attributes })),
+      }),
   };
 };
 

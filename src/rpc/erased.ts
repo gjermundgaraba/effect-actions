@@ -742,7 +742,7 @@ const subscriptionHandlerOf = (
   return servedCall(steps, boundary, (payload) =>
     Effect.gen(function* () {
       const { input, cursor } = yield* decode(payload);
-      const open = yield* feed.stream(input);
+      const { stream: open } = yield* feed.open(input);
 
       return yield* queuedPush(open, cursor, encode, {
         ending: boundary,
@@ -872,11 +872,11 @@ export const handlersOf = Effect.fnUntraced(function* (
   const { bound, feeds } = yield* servedOf(entries, authentication);
 
   const webhooks = holdsWebhooks
-    ? yield* servingWebhooks(feeds, authentication, ({ polls }) => !polls)
+    ? yield* servingWebhooks(feeds, ({ polls }) => !polls)
     : Option.none();
 
   const heldAnswers = (feed: Feed) => {
-    const answers = webhookAnswers(feed, authentication, webhooks);
+    const answers = webhookAnswers(feed, webhooks);
 
     if (!feed.polls || Option.isNone(webhooks)) {
       return answers;
