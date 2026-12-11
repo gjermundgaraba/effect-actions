@@ -5,6 +5,7 @@ import { Base64 } from "effect/encoding";
 
 import type * as Action from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
+import { liftOf } from "../contract/lift.js";
 import type { Field, Lift } from "../contract/lift.js";
 import { isMarked } from "../contract/media.js";
 
@@ -79,8 +80,45 @@ export const fieldKey = "io.github.gjermundgaraba.effect-actions/field";
 
 export const errorKey = "io.github.gjermundgaraba.effect-actions/error";
 
-export const encodesOnlyToString = (success: Codec): boolean =>
+const encodesOnlyToString = (success: Codec): boolean =>
   toolJsonSchema(Schema.toCodecJson(success), false)?.["type"] === "string";
+
+export type Layout =
+  | { readonly _tag: "Text"; readonly success: Codec }
+  | { readonly _tag: "Structured"; readonly success: Codec }
+  | Lift;
+
+export const layoutOf = (success: Codec): Layout => {
+  const lift = liftOf(success);
+
+  if (lift !== undefined) {
+    return lift;
+  }
+
+  return encodesOnlyToString(success)
+    ? { _tag: "Text", success }
+    : { _tag: "Structured", success };
+};
+
+export const fieldsOf = (layout: Layout): readonly Field[] =>
+  layout._tag === "Media" || layout._tag === "Either" ? layout.fields : [];
+
+export const structuredOf = (layout: Layout): Codec | undefined => {
+  switch (layout._tag) {
+    case "Structured": {
+      return layout.success;
+    }
+
+    case "Media": {
+      return layout.rest;
+    }
+
+    case "Text":
+    case "Either": {
+      return undefined;
+    }
+  }
+};
 
 const partsAndEncodedSideOf = (
   ast: SchemaAST.AST
@@ -118,24 +156,25 @@ const holdsMediaAnywhere = (ast: SchemaAST.AST): boolean => {
   return false;
 };
 
-const servedBeside = (lift: Lift): Codec | undefined => {
-  switch (lift._tag) {
-    case "Plain": {
-      return lift.success;
+const servedBeside = (layout: Layout): Codec | undefined => {
+  switch (layout._tag) {
+    case "Text":
+    case "Structured": {
+      return layout.success;
     }
 
-    case "Fields": {
-      return lift.rest;
+    case "Media": {
+      return layout.rest;
     }
 
     case "Either": {
-      return lift.otherwise;
+      return layout.otherwise;
     }
   }
 };
 
-export const isMisplaced = (action: Action.Any, lift: Lift): boolean => {
-  const served = servedBeside(lift);
+export const isMisplaced = (action: Action.Any, layout: Layout): boolean => {
+  const served = servedBeside(layout);
 
   return (
     [
@@ -143,7 +182,7 @@ export const isMisplaced = (action: Action.Any, lift: Lift): boolean => {
       ...action.error,
       ...(served === undefined ? [] : [served]),
     ].some(({ ast }) => holdsMediaAnywhere(ast)) ||
-    (lift._tag === "Either" && !encodesOnlyToString(lift.otherwise))
+    (layout._tag === "Either" && !encodesOnlyToString(layout.otherwise))
   );
 };
 

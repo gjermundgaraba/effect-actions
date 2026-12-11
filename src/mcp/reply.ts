@@ -1,10 +1,15 @@
 import { Effect, Match, Option, Predicate, Schema, Stream } from "effect";
 import { Sse } from "effect/encoding";
-import type { HttpClientError, HttpClientResponse } from "effect/http";
+import type {
+  HttpClient,
+  HttpClientError,
+  HttpClientResponse,
+} from "effect/http";
 
 import type * as Action from "../contract/Action.js";
 import type { Reporting } from "../contract/progress.js";
 import { progressOf } from "./progress.js";
+import { request } from "./request.js";
 
 export class StatusError extends Schema.TaggedError<
   StatusError,
@@ -175,3 +180,59 @@ export const failWith = (
     Effect.mapError(() => otherwise),
     Effect.flatMap(Effect.fail)
   );
+
+export interface Endpoint<R = unknown> {
+  readonly http: Pick<HttpClient.HttpClient.With<unknown, R>, "execute">;
+  readonly url: string;
+  readonly refusedWith: Action.Errors;
+}
+
+export const sent = <R>(
+  { http, url, refusedWith }: Endpoint<R>,
+  method: string,
+  name: string,
+  params: { readonly [key: string]: Schema.Json }
+): Effect.Effect<HttpClientResponse.HttpClientResponse, unknown, R> =>
+  Effect.filterOrElse(
+    http.execute(request(method, { name, ...params }, { url })),
+    (response) => response.status === 200,
+    (response) =>
+      Effect.flatMap(response.text, (body) =>
+        failWith(
+          refusedWith,
+          body,
+          callError(
+            method,
+            name,
+            new StatusError({ status: response.status, body })
+          )
+        )
+      )
+  );
+
+export const exchange = <A, R>(
+  endpoint: Endpoint<R>,
+  method: string,
+  name: string,
+  params: { readonly [key: string]: Schema.Json },
+  decodeReply: (message: string) => Option.Option<A>,
+  sink?: Reporting
+): Effect.Effect<{ readonly reply: A; readonly body: string }, unknown, R> =>
+  Effect.gen(function* () {
+    const messages = yield* bodyOf(
+      method,
+      name,
+      yield* sent(endpoint, method, name, params),
+      sink
+    );
+
+    const body = messages.join("\n");
+
+    const reply = messages
+      .flatMap((message) => Option.toArray(decodeReply(message)))
+      .at(-1);
+
+    return reply === undefined
+      ? yield* callError(method, name, new NoReply({ body }))
+      : { reply, body };
+  });

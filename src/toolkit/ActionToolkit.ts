@@ -186,37 +186,37 @@ const filePartsOf = (lifted: readonly Lifted[]) =>
   );
 
 const modelOutputOf = (success: Codec) => {
-  const lift = liftOf(success);
+  const layout = liftOf(success);
 
-  switch (lift._tag) {
-    case "Plain": {
+  switch (layout?._tag) {
+    case undefined: {
       return undefined;
     }
 
     case "Either": {
-      const isOtherwise = Schema.is(lift.otherwise);
+      const isOtherwise = Schema.is(layout.otherwise);
 
       const encodeOtherwise = Schema.encodeUnknownSync(
-        Schema.toCodecJson(lift.otherwise)
+        Schema.toCodecJson(layout.otherwise)
       );
 
       return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] =>
         isOtherwise(result)
           ? [jsonTextPartOf(encodeOtherwise(result))]
-          : filePartsOf(liftedFrom(lift.fields, result));
+          : filePartsOf(liftedFrom(layout.fields, result));
     }
 
-    case "Fields": {
+    case "Media": {
       const encodeRest =
-        lift.rest === undefined
+        layout.rest === undefined
           ? undefined
-          : Schema.encodeUnknownSync(Schema.toCodecJson(lift.rest));
+          : Schema.encodeUnknownSync(Schema.toCodecJson(layout.rest));
 
       return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] => [
         ...(encodeRest === undefined
           ? []
           : [Prompt.textPart({ text: JSON.stringify(encodeRest(result)) })]),
-        ...filePartsOf(liftedFrom(lift.fields, result)),
+        ...filePartsOf(liftedFrom(layout.fields, result)),
       ];
     }
   }

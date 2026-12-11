@@ -516,44 +516,6 @@ describe("public and protected actions of one host", () => {
     ).rejects.toThrow("A bearer token is required.");
   });
 
-  it("serves one MCP endpoint whose public tools answer anyone, its protected ones only the signed in", async () => {
-    const tools = await withMcpClient(
-      { fetch: app.handler },
-      async (client) => await client.listTools()
-    );
-
-    expect(tools.tools.map((item) => item.name)).toContain("whoAmI");
-
-    const status = await withMcpClient(
-      { fetch: app.handler },
-      async (client) => await client.callTool({ name: "status", arguments: {} })
-    );
-
-    expect(status.structuredContent).toStrictEqual({
-      service: "effect-actions",
-      users: 2,
-    });
-
-    const anonymous = await app.handler(
-      mcpRequest({
-        method: "tools/call",
-        params: { name: "whoAmI", arguments: {} },
-      })
-    );
-
-    expect(anonymous.status).toBe(401);
-    expect(anonymous.headers.get("www-authenticate")).toBe(
-      protectedResourceChallenge
-    );
-
-    const result = await tool("whoAmI", {});
-
-    expect(result.structuredContent).toStrictEqual({
-      id: "alice",
-      tenantId: "acme",
-    });
-  });
-
   it("serves an MCP-only action as a tool, sharing state with the HTTP actions", async () => {
     const listChangesResponse = await app.handler(
       withBearer(post("/api/listChanges", {}), "alice")

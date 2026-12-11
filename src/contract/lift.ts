@@ -16,9 +16,8 @@ export interface Field {
 }
 
 export type Lift =
-  | { readonly _tag: "Plain"; readonly success: Codec }
   | {
-      readonly _tag: "Fields";
+      readonly _tag: "Media";
       readonly fields: readonly Field[];
       readonly rest: Codec | undefined;
     }
@@ -73,13 +72,13 @@ const mediaFieldOf = (field: SchemaAST.AST) => {
   return whole === undefined || (optional && whole.many) ? undefined : whole;
 };
 
-export const liftOf = (success: Codec): Lift => {
+export const liftOf = (success: Codec): Lift | undefined => {
   const ast = unsuspended(success.ast);
   const whole = wholeSuccessMediaOf(ast);
 
   if (whole !== undefined) {
     return {
-      _tag: "Fields",
+      _tag: "Media",
       fields: [{ name: undefined, ...whole }],
       rest: undefined,
     };
@@ -102,7 +101,7 @@ export const liftOf = (success: Codec): Lift => {
 
     if (media.length > 0) {
       return only === undefined
-        ? { _tag: "Fields", fields: media, rest: undefined }
+        ? { _tag: "Media", fields: media, rest: undefined }
         : {
             _tag: "Either",
             fields: media,
@@ -112,7 +111,7 @@ export const liftOf = (success: Codec): Lift => {
   }
 
   if (!SchemaAST.isObjects(ast) || ast.encoding !== undefined) {
-    return { _tag: "Plain", success };
+    return undefined;
   }
 
   const fields = ast.propertySignatures.flatMap(({ name, type }) => {
@@ -122,7 +121,7 @@ export const liftOf = (success: Codec): Lift => {
   });
 
   if (fields.length === 0) {
-    return { _tag: "Plain", success };
+    return undefined;
   }
 
   const names = new Set<PropertyKey>(fields.map(({ name }) => name));
@@ -132,7 +131,7 @@ export const liftOf = (success: Codec): Lift => {
     ast.annotations ?? {};
 
   return {
-    _tag: "Fields",
+    _tag: "Media",
     fields,
     rest:
       rest.length === 0 && ast.indexSignatures.length === 0

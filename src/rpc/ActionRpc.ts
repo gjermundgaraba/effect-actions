@@ -37,10 +37,14 @@ import type {
 import type * as Action from "../contract/Action.js";
 import type { Call } from "../contract/call.js";
 import type { Anyone } from "../contract/caller.js";
-import { bindingOf } from "../contract/declared.js";
+import { bindingOf, gateErrors } from "../contract/declared.js";
 import type { Certain, ErrorsOf } from "../contract/declared.js";
-import { Forbidden, Unauthenticated, Unavailable } from "../contract/errors.js";
-import type { BuiltIn, BuiltIns } from "../contract/errors.js";
+import type {
+  Forbidden,
+  Unauthenticated,
+  BuiltIn,
+  BuiltIns,
+} from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import type { BuildError, Contract } from "../contract/implementation.js";
 import { listed } from "../contract/listed.js";
@@ -186,12 +190,7 @@ const authenticatedOf = (authentication: Authentication) =>
   RpcMiddleware.Service<Authenticated<unknown>, { provides: unknown }>()(
     authenticatedKey,
     {
-      error: Schema.Union([
-        Unauthenticated,
-        Forbidden,
-        Unavailable,
-        ...authentication.error,
-      ]),
+      error: Schema.Union(gateErrors(authentication, authentication.identity)),
     }
   );
 
