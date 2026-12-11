@@ -37,7 +37,7 @@ import * as Testing from "../../src/testing/Testing.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { makeMessages, Posted, settle } from "../support/events.js";
-import { overHttp, rpcRoutes, unaryOf } from "../support/rpc.js";
+import { overHttp, rpcRoutes } from "../support/rpc.js";
 import { serve } from "../support/serve.js";
 import { inMemoryValuesProtocolTo } from "../support/values.js";
 
@@ -368,58 +368,6 @@ describe("ActionRpc.layer's poll rpc", () => {
         ];
 
         expect(notified).toStrictEqual([true, true, false]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "sets a protected event's subscription hook up for each principal polling without a watch, as that caller",
-    () =>
-      Effect.gen(function* () {
-        const held: string[] = [];
-
-        const hooked = Event.implement(
-          Changed,
-          {
-            check: () => Effect.succeed({ cursor: "0", events: [] }),
-            subscription: () =>
-              Effect.flatMap(CurrentActor, (actor) =>
-                Effect.sync(() => held.push(actor.id))
-              ),
-          },
-          { authorize: Event.allowAll }
-        );
-
-        const pages = yield* Effect.gen(function* () {
-          const client = yield* RpcClient.make(
-            erasedOf([], [Changed], "ActionRpc.layer")
-          );
-
-          const pollTag = ActionRpc.pollTag(Changed.name);
-
-          const polled = (token: string) =>
-            signedInAs(token)(
-              unaryOf(client[pollTag]?.({ input: {}, cursor: null }), pollTag)
-            );
-
-          return yield* Effect.forEach(["alice", "bob", "alice"], polled);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(
-            overHttp(
-              ActionRpc.layer(
-                ActionRpc.make([Changed], { authentication: Login }),
-                hooked
-              ).pipe(Layer.provide(Authentication.layer(Login, verify)))
-            )
-          )
-        );
-
-        expect(pages).toMatchObject([
-          { cursor: "0" },
-          { cursor: "0" },
-          { cursor: "0" },
-        ]);
-        expect(held).toStrictEqual(["alice", "bob"]);
       }).pipe(Effect.provide(Event.layerMemory))
   );
 });

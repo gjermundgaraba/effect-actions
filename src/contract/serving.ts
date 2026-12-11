@@ -209,7 +209,7 @@ export const servedOf = (
 
     const feeds = yield* Effect.forEach(events, ({ contract, prepared }) =>
       Effect.map(prepared.key, ({ built, admit }) =>
-        guarded(contract, built, admit)
+        guarded(contract, built, admit, keyed)
       )
     );
 

@@ -702,10 +702,7 @@ export function layer(
           })
         ),
         ...Object.fromEntries(
-          feeds.map(
-            (feed) =>
-              [feed.event.name, answering(feed, authentication)] as const
-          )
+          feeds.map((feed) => [feed.event.name, answering(feed)] as const)
         ),
         ...Object.fromEntries(
           webhookAnswered.map(

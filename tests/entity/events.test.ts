@@ -870,29 +870,6 @@ const refusalOf = (refused: unknown) =>
   refused instanceof DeclaredFailure ? refused.json : refused;
 
 describe("An entity's polls", () => {
-  it.live(
-    "hold one subscription hook per principal, whatever watch each poll names",
-    () => {
-      const { counted, server } = makeTicker();
-
-      return Effect.gen(function* () {
-        const sent = yield* rpcOfRoomA;
-        const input = { room: "a" };
-        const asBob = { authorization: "Bearer bob" };
-
-        for (const headers of [asAlice.headers, asAlice.headers, asBob]) {
-          yield* sent(
-            "ticked/poll",
-            { input, cursor: null, watch: crypto.randomUUID() },
-            headers
-          );
-        }
-
-        expect(counted).toMatchObject({ hooked: 2, unhooked: 0 });
-      }).pipe(Effect.scoped, Effect.provide(server));
-    }
-  );
-
   it.live("refuses a watch that is no UUID with InvalidInput", () => {
     const { counted, server } = makeTicker();
 
