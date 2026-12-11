@@ -457,7 +457,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
                   authentication,
                   feed.event,
                   Effect.scoped(
-                    Effect.flatMap(feed.held(input), ({ stream: open }) =>
+                    Effect.flatMap(feed.open(input), ({ stream: open }) =>
                       pushed(open, cursor ?? null, deliver, {
                         positions: "heartbeat",
                       })

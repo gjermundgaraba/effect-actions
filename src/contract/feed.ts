@@ -43,10 +43,12 @@ export interface Feed {
   readonly reachedEntityWebhooks?: WebhookHolder | undefined;
   readonly admit: Effect.Effect<void, unknown, unknown>;
   readonly poll: Poll;
-  readonly held: (input: ErasedValue) => Effect.Effect<Held, unknown, unknown>;
+  readonly open: (
+    input: ErasedValue
+  ) => Effect.Effect<Opened, unknown, unknown>;
 }
 
-export interface Held {
+export interface Opened {
   readonly poll: (
     cursor: string | null
   ) => Effect.Effect<Page, unknown, unknown>;
@@ -479,7 +481,7 @@ export const guarded = (
           Effect.flatMap((principal) => lease(principal, input))
         )
       ),
-    held: (input) =>
+    open: (input) =>
       Effect.as(Effect.andThen(admit, hold(input)), {
         poll: (cursor) => polled(input, cursor, {}, Effect.void),
         stream: (cursor) =>

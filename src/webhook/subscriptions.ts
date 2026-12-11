@@ -476,7 +476,7 @@ export const makeWebhooks = (
         pushed(
           (from) =>
             Stream.unwrap(
-              Effect.map(subscription.feed.held(input), (opened) =>
+              Effect.map(subscription.feed.open(input), (opened) =>
                 opened.stream(from)
               )
             ),

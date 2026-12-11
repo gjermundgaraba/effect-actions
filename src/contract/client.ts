@@ -164,9 +164,9 @@ const watcherOf =
     return Elements.unwrap(
       Effect.map(
         Effect.flatMap(sentInput(event, input), ({ value }) =>
-          feed.held(value)
+          feed.open(value)
         ),
-        (held) =>
+        (opened) =>
           watching(
             {
               name: event.name,
@@ -174,11 +174,11 @@ const watcherOf =
               poll: polledOn(
                 "In process",
                 event.name
-              )((cursor) => held.poll(cursor)),
+              )((cursor) => opened.poll(cursor)),
               stream: (cursor) =>
                 Elements.unwrap(
                   Effect.map(
-                    queuedPush(held.stream, cursor, Effect.succeed, {
+                    queuedPush(opened.stream, cursor, Effect.succeed, {
                       ending: Function.identity,
                       positions: "watermark",
                       capacity: 1,

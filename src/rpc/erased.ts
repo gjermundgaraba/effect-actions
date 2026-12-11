@@ -742,7 +742,7 @@ const subscriptionHandlerOf = (
   return servedCall(steps, boundary, (payload) =>
     Effect.gen(function* () {
       const { input, cursor } = yield* decode(payload);
-      const { stream: open } = yield* feed.held(input);
+      const { stream: open } = yield* feed.open(input);
 
       return yield* queuedPush(open, cursor, encode, {
         ending: boundary,
