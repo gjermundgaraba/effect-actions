@@ -1,3 +1,4 @@
+import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { Effect } from "effect";
 
@@ -40,5 +41,5 @@ export const buildEvents = Event.implement(
         }),
     };
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );

@@ -356,7 +356,7 @@ const watched = Event.implement(
   Effect.as(Store, {
     check: () => Effect.as(Region, { cursor: "0", events: [] }),
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 const PrincipalLogin = Authentication.make("mcp-types.PrincipalLogin", Caller, {

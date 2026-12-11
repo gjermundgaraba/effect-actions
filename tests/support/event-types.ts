@@ -49,7 +49,7 @@ export const watched = Event.implement(
   Effect.as(Store, {
     check: () => Effect.as(Region, { cursor: "0", events: [] }),
   }),
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 export const readingBoth = Event.implement(
@@ -61,13 +61,13 @@ export const readingBoth = Event.implement(
       ),
     key: () => Region,
   },
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 export const watchedPlainly = Event.implement(
   Watched,
   { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-  { authorize: Event.allowAll }
+  { authorize: Action.allowAll }
 );
 
 export const ticks = Event.implement(Ticked, { log: { emit: Stream.never } });

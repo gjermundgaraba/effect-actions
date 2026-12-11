@@ -32,7 +32,7 @@ import type { Call } from "../contract/call.js";
 import type { ErasedValue } from "../contract/codec.js";
 import type { Handling, WrittenHandler } from "../contract/dispatch.js";
 import type { BuiltIns } from "../contract/errors.js";
-import * as Event from "../contract/Event.js";
+import type * as Event from "../contract/Event.js";
 import type { Run } from "../contract/feed.js";
 import {
   actionEntry,
@@ -1114,13 +1114,7 @@ export const reaching = <
 
   const reach = memoized(reaches);
 
-  const actionsAllowed = memoized(
-    Effect.succeed<ErasedAuthorize<Action.Any>>(Action.allowAll)
-  );
-
-  const eventsAllowed = memoized(
-    Effect.succeed<ErasedAuthorize<Event.Any>>(Event.allowAll)
-  );
+  const allowed = memoized(Effect.succeed<ErasedAuthorize>(Action.allowAll));
 
   return new Implementation([
     ...binding.actions.map((action) =>
@@ -1129,14 +1123,14 @@ export const reaching = <
         projected(reach, (reached) =>
           Effect.sync((): Handling => [handlerOf(action, reached)])
         ),
-        actionsAllowed
+        allowed
       )
     ),
     ...binding.events.map((event) =>
       eventEntry(
         event,
         projected(reach, (reached) => Effect.sync(() => runOf(event, reached))),
-        eventsAllowed
+        allowed
       )
     ),
   ]);

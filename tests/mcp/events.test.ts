@@ -1778,7 +1778,7 @@ describe("a protected MCP event", () => {
                 )
               ),
           },
-          { authorize: Event.allowAll }
+          { authorize: Action.allowAll }
         );
 
         yield* Effect.gen(function* () {
@@ -1825,7 +1825,7 @@ describe("a protected MCP event", () => {
                   : Effect.succeed({ cursor: "0", events: [] });
               }),
           },
-          { authorize: Event.allowAll }
+          { authorize: Action.allowAll }
         );
 
         const [frames, failure] = yield* Effect.gen(function* () {

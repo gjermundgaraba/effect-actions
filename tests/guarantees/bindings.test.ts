@@ -1050,7 +1050,7 @@ describe("a binding's errors", () => {
     const changes = Event.implement(
       Changed,
       { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-      { authorize: Event.allowAll }
+      { authorize: Action.allowAll }
     );
 
     const refusal =

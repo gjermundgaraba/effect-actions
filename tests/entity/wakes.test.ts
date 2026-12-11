@@ -101,7 +101,7 @@ const makeWorld = ({
           })),
       }
     ),
-    { authorize: Event.allowAll }
+    { authorize: Action.allowAll }
   );
 
   const receiver = async (request: Request) => {
@@ -424,7 +424,7 @@ describe("Webhook.layer with persist in an entity's services", () => {
             check: () => Effect.succeed({ cursor: "0", events: [] }),
           }
         ),
-        { authorize: Event.allowAll }
+        { authorize: Action.allowAll }
       );
 
       const server = ActionEntity.layer(UnkeptTicker, ticking, {

@@ -580,7 +580,7 @@ describe("HTTP events", () => {
                 )
               ),
           },
-          { authorize: Event.allowAll }
+          { authorize: Action.allowAll }
         );
 
         yield* Effect.gen(function* () {

@@ -22,8 +22,8 @@ export type Authorize<C extends Contract, R = never> = (
   contract: C
 ) => Effect.Effect<void, Refusal, R>;
 
-export type ErasedAuthorize<C = Contract> = (
-  contract: C
+export type ErasedAuthorize = (
+  contract: Contract
 ) => Effect.Effect<void, unknown, unknown>;
 
 interface Admitted<B> {
@@ -47,12 +47,12 @@ interface EventEntry {
 
 export type Entry = ActionEntry | EventEntry;
 
-type Authorizer<C> = Memoized<ErasedAuthorize<C>, unknown, unknown>;
+type Authorizer = Memoized<ErasedAuthorize, unknown, unknown>;
 
-const preparedOf = <C extends Contract, B>(
-  contract: C,
+const preparedOf = <B>(
+  contract: Contract,
   built: Memoized<B, unknown, unknown>,
-  authorizer: Authorizer<C>
+  authorizer: Authorizer
 ): Prepared<B> => {
   const { caller } = contract;
 
@@ -82,7 +82,7 @@ const preparedOf = <C extends Contract, B>(
 export const actionEntry = (
   action: Action.Any,
   handling: Memoized<Handling, unknown, unknown>,
-  authorizer: Authorizer<Action.Any>
+  authorizer: Authorizer
 ): ActionEntry => ({
   _tag: "Action",
   contract: action,
@@ -92,7 +92,7 @@ export const actionEntry = (
 export const eventEntry = (
   event: Event.Any,
   run: Memoized<Run, unknown, unknown>,
-  authorizer: Authorizer<Event.Any>
+  authorizer: Authorizer
 ): EventEntry => ({
   _tag: "Event",
   contract: event,
