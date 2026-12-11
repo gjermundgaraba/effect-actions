@@ -22,11 +22,11 @@ import type { Scope } from "effect";
 import {
   Cookies,
   HttpEffect,
-  HttpServerError,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import type { HttpServerError } from "effect/http";
 import type { HttpApiSecurity } from "effect/http-api";
 
 import { callerOf, withCaller } from "./caller.js";
@@ -103,11 +103,10 @@ const reasonOf = (cause: unknown): Reason => {
 const failed = (cause: unknown) =>
   new BetterAuthError({ reason: reasonOf(cause) });
 
-const entered = <A>(call: (signal: AbortSignal) => Promise<A>) =>
+const entered = <A>(call: () => Promise<A>) =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.tryPromise({
-      try: async (signal) =>
-        await withCaller(context, async () => await call(signal)),
+      try: async () => await withCaller(context, call),
       catch: failed,
     })
   );
@@ -116,62 +115,70 @@ type PendingHooks = Parameters<
   Awaited<ReturnType<typeof getCurrentDBAdapterAsyncLocalStorage>>["run"]
 >[0]["pendingHooks"];
 
+const sqlOf = ({ options: { database } }: AuthContext) =>
+  Predicate.hasProperty(database, "dialect") &&
+  database.dialect instanceof SqlDialect
+    ? database.dialect.sql
+    : undefined;
+
 const called = <A>(
   context: AuthContext,
-  call: (signal: AbortSignal) => Promise<A>
-): Effect.Effect<A, BetterAuthError> => {
-  const { database } = context.options;
+  sql: SqlDialect["sql"] | undefined,
+  call: () => Promise<A>
+): Effect.Effect<A, BetterAuthError> =>
+  Effect.gen(function* () {
+    if (
+      sql === undefined ||
+      Option.isNone(yield* Effect.serviceOption(sql.transactionService))
+    ) {
+      return yield* entered(call);
+    }
 
-  const sql =
-    Predicate.hasProperty(database, "dialect") &&
-    database.dialect instanceof SqlDialect
-      ? database.dialect.sql
-      : undefined;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const pendingHooks: PendingHooks = [];
 
-  if (sql === undefined) {
-    return entered(call);
-  }
+          const result = yield* entered(async () => {
+            const storage = await getCurrentDBAdapterAsyncLocalStorage();
 
-  return Effect.flatMap(
-    Effect.serviceOption(sql.transactionService),
-    Option.match({
-      onNone: () => entered(call),
-      onSome: () =>
-        sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const pendingHooks: PendingHooks = [];
+            return await storage.run(
+              {
+                adapter: context.adapter,
+                pendingHooks,
+                isTransactionActive: true,
+              },
+              call
+            );
+          });
 
-              const result = yield* entered(async (signal) => {
-                const storage = await getCurrentDBAdapterAsyncLocalStorage();
+          if (result instanceof Response && result.status >= 400) {
+            return yield* Effect.fail({
+              _tag: "FailedResponse" as const,
+              result,
+            });
+          }
 
-                return await storage.run(
-                  {
-                    adapter: context.adapter,
-                    pendingHooks,
-                    isTransactionActive: true,
-                  },
-                  async () => await call(signal)
-                );
-              });
+          for (const hook of pendingHooks) {
+            yield* sql.afterCommit(
+              Effect.orDie(
+                entered(async () => {
+                  await (Predicate.isFunction(hook) ? hook() : hook.run());
+                })
+              )
+            );
+          }
 
-              for (const hook of pendingHooks) {
-                yield* sql.afterCommit(
-                  Effect.orDie(
-                    entered(async () => {
-                      await (Predicate.isFunction(hook) ? hook() : hook.run());
-                    })
-                  )
-                );
-              }
-
-              return result;
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", failed)),
-    })
-  );
-};
+          return result;
+        })
+      )
+      .pipe(
+        Effect.catchTags({
+          SqlError: failed,
+          FailedResponse: ({ result }) => Effect.succeed(result),
+        })
+      );
+  });
 
 const lookedUpKeys = new WeakMap<Request, string>();
 
@@ -191,26 +198,58 @@ export const apiKeyGetter = (context: {
 /** The session `getSession` resolves for the instance `A`, its plugins' fields included. */
 export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
-/** What a `Service` holds: the instance, its context and its `api` calls as Effects. */
+const http = Symbol("effect-actions-better-auth/http");
+
+type Handler<R = never> = Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  HttpServerError.HttpServerError,
+  HttpServerRequest.HttpServerRequest | R
+>;
+
+/** The instance and its calls in the context of the calling Effect. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
+  readonly [http]: {
+    readonly handler: Handler;
+    readonly basePath: string;
+    readonly sessionCookie: string;
+  };
   /**
-   * The instance's awaited `$context`, Better Auth's `AuthContext`, such as its `internalAdapter` or `authCookies`.
+   * Calls the instance's endpoints or adapter in the caller's context and transaction, as in
+   * `api((endpoints) => endpoints.getSession({ headers }))` or
+   * `api((_, context) => context.internalAdapter.deleteUserSessions(id))`.
    *
    * **Gotchas**
    *
-   * - A call through it, such as `internalAdapter.findUserById`, has no Effect wrapper as `api` has, so it runs outside the caller's context and transaction, as a call on `instance.api` does: `database`'s gotchas say what that does.
-   */
-  readonly context: AuthContext;
-  /**
-   * Calls the instance's `api` as an Effect in the caller's context and transaction, such as
-   * `api((endpoints) => endpoints.getSession({ headers }))`, typed as Better Auth types the call.
+   * - Return the endpoint result directly. A rejected promise or a returned `Response` with status 400 or above rolls back the call's savepoint and discards its hooks. The response is returned intact. Catching the rejection or consuming the response inside the callback hides the failure.
    */
   readonly api: <B>(
-    call: (endpoints: A["api"]) => Promise<B>
+    call: (endpoints: A["api"], context: AuthContext) => Promise<B>
   ) => Effect.Effect<B, BetterAuthError>;
 }
+
+const handlerOf = (
+  instance: Instance,
+  sql: SqlDialect["sql"] | undefined
+): Handler =>
+  Effect.contextWith((caller) => {
+    if (
+      sql !== undefined &&
+      Context.getOrUndefined(caller, sql.transactionService) !== undefined
+    ) {
+      return Effect.die(
+        new Error(
+          "Better Auth's HTTP handler runs after hooks before an outer transaction commits. Mount it outside sql.withTransaction or call the endpoint through api."
+        )
+      );
+    }
+
+    return HttpEffect.fromWebHandler(
+      async (request) =>
+        await withCaller(caller, async () => await instance.handler(request))
+    );
+  });
 
 const make = <A extends Instance>(instance: A) =>
   Effect.gen(function* () {
@@ -220,20 +259,30 @@ const make = <A extends Instance>(instance: A) =>
       catch: failed,
     });
 
+    const sql = sqlOf(context);
+
+    const basePath =
+      URL.parse(context.baseURL)?.pathname ??
+      context.options.basePath ??
+      "/api/auth";
+
     return {
       instance,
-      context,
-      api: <B>(call: (endpoints: A["api"]) => Promise<B>) =>
-        called(context, async () => await call(instance.api)),
+      [http]: {
+        handler: handlerOf(instance, sql),
+        basePath,
+        sessionCookie: context.authCookies.sessionToken.name,
+      },
+      api: <B>(
+        call: (endpoints: A["api"], context: AuthContext) => Promise<B>
+      ) => called(context, sql, async () => await call(instance.api, context)),
     } satisfies Auth<A>;
   });
 
-interface Held {
-  readonly instance: Instance;
-  readonly context: AuthContext;
-}
-
-const planned = Effect.fnUntraced(function* ({ instance, context }: Held) {
+const planned = Effect.fnUntraced(function* ({
+  instance,
+  api,
+}: Auth<Instance>) {
   const { options } = instance;
 
   if (
@@ -247,8 +296,7 @@ const planned = Effect.fnUntraced(function* ({ instance, context }: Held) {
     );
   }
 
-  const migrations = yield* called(
-    context,
+  const migrations = yield* api(
     async () => await getMigrations(options, { throwOnUnsafe: false })
   );
 
@@ -261,17 +309,17 @@ const planned = Effect.fnUntraced(function* ({ instance, context }: Held) {
   return migrations;
 });
 
-const migrate = (auth: Held) =>
+const migrate = (auth: Auth<Instance>) =>
   Effect.flatMap(planned(auth), (migrations) =>
-    called(auth.context, async () => {
+    auth.api(async () => {
       await migrations.runMigrations();
     })
   );
 
-const pending = (auth: Held) =>
+const pending = (auth: Auth<Instance>) =>
   Effect.flatMap(planned(auth), (migrations) =>
     Effect.map(
-      called(auth.context, async () => await migrations.compileMigrations()),
+      auth.api(async () => await migrations.compileMigrations()),
       Option.liftPredicate((sql) => sql !== ";")
     )
   );
@@ -320,14 +368,24 @@ export type ServiceClass<
     Self
   >;
   /**
-   * Native routes serving Better Auth's own endpoints, everything under its `basePath`, `/api/auth`
-   * when left out, and the OAuth authorization server's metadata at the root,
-   * `/.well-known/oauth-authorization-server` followed by the issuer's path, where an MCP client
-   * looks for it, which `@better-auth/oauth-provider` answers and an instance without it answers 404.
+   * Serves one request through Better Auth, for mounting only the endpoints an application uses
+   * with `HttpRouter.add("POST", "/api/auth/sign-out", Auth.handler)`. Provide `Auth.layer` around the server.
    *
    * **Gotchas**
    *
-   * - It serves every endpoint of the instance and its plugins, such as `update-user`, `unlink-account` or `get-access-token`, whether the application uses it or not, and `disabledPaths` blocks only the paths it lists: to serve an allow list, add a plugin whose `onRequest` answers every other path `{ response: new Response(null, { status: 404 }) }`, which these routes run and `api` and `layer` never do; one listed before `oauthProvider()` that leaves out `/.well-known/oauth-authorization-server` breaks an MCP client's discovery.
+   * - With `BetterAuth.database`, serving HTTP inside a transaction on the same client dies before dispatch. Better Auth's HTTP handler runs after hooks independently of that transaction. Use `api` inside a transaction.
+   * - An OAuth server also needs its metadata route at `/.well-known/oauth-authorization-server` followed by the issuer's path.
+   */
+  readonly handler: Handler<Self>;
+  /**
+   * Mounts `handler` for every endpoint of the instance and its plugins under Better Auth's
+   * resolved base URL path, plus the OAuth authorization server's metadata at the root.
+   * A request-dependent host uses `basePath`, which defaults to `/api/auth`.
+   *
+   * **Gotchas**
+   *
+   * - This includes endpoints such as `update-user`, `unlink-account` and `get-access-token`. To serve only selected endpoints, mount `handler` on each instead.
+   * - The same transaction restriction as `handler` applies.
    */
   readonly routes: Layer.Layer<
     never,
@@ -361,38 +419,17 @@ export const Service =
       layer: Layer.effect(Tag, built),
       migrate: Tag.use(migrate),
       pending: Tag.use(pending),
+      handler: Tag.use((auth) => auth[http].handler),
       routes: Layer.unwrap(
-        Tag.useSync(({ instance: auth, context }) => {
-          const base = (auth.options.basePath ?? "/api/auth").replace(
-            /^\/+/u,
-            ""
-          );
-
-          const handle = HttpServerRequest.HttpServerRequest.pipe(
-            Effect.flatMap((request) =>
-              Effect.mapError(
-                HttpServerRequest.toWeb(request),
-                (reason) => new HttpServerError.HttpServerError({ reason })
-              )
-            ),
-            Effect.flatMap((request) =>
-              Effect.orDie(
-                called(
-                  context,
-                  async (signal) =>
-                    await auth.handler(new Request(request, { signal }))
-                )
-              )
-            ),
-            Effect.map((response) => HttpServerResponse.fromWeb(response))
-          );
+        Tag.useSync(({ [http]: { basePath, handler } }) => {
+          const base = basePath.replaceAll(/^\/+|\/+$/gu, "");
 
           return Layer.mergeAll(
-            HttpRouter.add("*", `/${base}/*`, handle),
+            HttpRouter.add("*", base === "" ? "/*" : `/${base}/*`, handler),
             HttpRouter.add(
               "*",
               "/.well-known/oauth-authorization-server/*",
-              handle
+              handler
             )
           );
         })
@@ -495,6 +532,7 @@ export interface LayerOptions<Ls> {
    * scheme with no entry keeps the one calling
    * `getSession({ request, headers: request.headers, asResponse: false, returnHeaders: true })`.
    * The layer publishes the protected resource of the first entry that builds one.
+   * When the map or an entry is optional, `found` includes the session type for that scheme.
    */
   readonly lookup?: Ls;
 }
@@ -507,32 +545,36 @@ type Lookups<A extends Instance, S> = {
   >;
 };
 
-type EntryOf<Ls, K> = K extends keyof Ls
-  ? Exclude<Ls[K], undefined> extends (
-      auth: never
-    ) => Effect.Effect<
-      Resolver<
-        infer L,
-        infer Q extends Authentication.ProtectedResource | undefined
-      >
-    >
-    ? { readonly found: L; readonly published: Q }
-    : never
+type LookupOf<Ls, K> = Ls extends unknown
+  ? K extends keyof Ls
+    ? Ls[K]
+    : undefined
   : never;
 
-type FoundOf<A extends Instance, Ls, K> = [EntryOf<Ls, K>] extends [never]
-  ? SessionOf<A>
-  : EntryOf<Ls, K>["found"];
+type EntryOf<F> = F extends (
+  auth: never
+) => Effect.Effect<
+  Resolver<
+    infer L,
+    infer Q extends Authentication.ProtectedResource | undefined
+  >
+>
+  ? { readonly found: L; readonly published: Q }
+  : never;
+
+type FoundOf<A extends Instance, F> =
+  | EntryOf<F>["found"]
+  | (undefined extends F ? SessionOf<A> : never);
 
 type PublishedOf<Ls> = {
-  [K in keyof Ls]-?: EntryOf<Ls, K>["published"];
+  [K in keyof Ls]-?: EntryOf<Ls[K]>["published"];
 }[keyof Ls];
 
 /** What `identity` takes: the name of the scheme the request chose, and what its lookup found. */
 export type Resolved<A extends Instance, S, Ls> = {
   readonly [K in keyof S & string]: {
     readonly scheme: K;
-    readonly found: FoundOf<A, Ls, K>;
+    readonly found: FoundOf<A, LookupOf<Ls, K>>;
   };
 }[keyof S & string];
 
@@ -641,22 +683,28 @@ export const layer = <
   SE,
   SR,
   R,
-  Ls extends Lookups<A, S> | undefined = undefined,
+  const O extends LayerOptions<Lookups<A, S>> & Authentication.LayerOptions<S> =
+    LayerOptions<never>,
   P extends Authentication.ProtectedResource | undefined = undefined,
 >(
   descriptor: Authentication.Descriptor<I, Id, S, Name, E>,
   service: ServiceClass<Self, SId, A, SE, SR>,
   identity: (
-    resolved: NoInfer<Resolved<A, S, Ls>>
+    resolved: NoInfer<Resolved<A, S, O["lookup"]>>
   ) => Effect.Effect<
     NoInfer<Id>,
     Action.Refusal | Action.Unavailable | E[number]["Type"],
     R
   >,
-  options?: LayerOptions<
-    Ls & { readonly [K in Exclude<keyof Ls, keyof S>]: never }
-  > &
-    Authentication.LayerOptions<S, P> & { readonly keys?: never }
+  options?: O &
+    LayerOptions<
+      Lookups<A, S> & {
+        readonly [K in Exclude<keyof NonNullable<O["lookup"]>, keyof S>]: never;
+      }
+    > &
+    Authentication.LayerOptions<S, P> & {
+      readonly [K in Exclude<keyof O, "lookup" | "protectedResource">]: never;
+    } & { readonly keys?: never }
 ) => {
   const lookups: Lookups<A, S> = options?.lookup ?? {};
 
@@ -674,7 +722,11 @@ export const layer = <
   return Authentication.layer(
     descriptor,
     Effect.gen(function* () {
-      const { instance, context } = yield* service;
+      const {
+        instance,
+        api,
+        [http]: { sessionCookie },
+      } = yield* service;
 
       const resolvers = new Map<
         string,
@@ -707,8 +759,7 @@ export const layer = <
             Effect.mapError(() => new Action.Unauthenticated())
           );
 
-          const found = yield* called(
-            context,
+          const found = yield* api(
             async () =>
               await (resolvers.get(scheme) ?? fallback).resolve(
                 withChosenAlone(carriers[scheme], credential, web)
@@ -735,10 +786,10 @@ export const layer = <
         S,
         R | HttpServerRequest.HttpServerRequest,
         E[number]["Type"],
-        PublishedOf<Ls>
+        PublishedOf<NonNullable<O["lookup"]>>
       > = {
         verify,
-        keys: Record.map(sessions, () => context.authCookies.sessionToken.name),
+        keys: Record.map(sessions, () => sessionCookie),
         protectedResource,
       };
 

@@ -4,7 +4,12 @@ import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Cause, Context, Effect, ErrorReporter, Layer, Option } from "effect";
-import { HttpClient, HttpClientRequest, HttpServerRequest } from "effect/http";
+import {
+  HttpClient,
+  HttpClientRequest,
+  HttpRouter,
+  HttpServerRequest,
+} from "effect/http";
 
 class Seen extends Context.Service<Seen, string[]>()("test/Seen") {}
 
@@ -61,7 +66,9 @@ class Auth extends BetterAuth.Service<Auth>()(
 
 const reported: Array<Cause.Cause<unknown>> = [];
 
-const served = CoreTesting.layer(Auth.routes).pipe(
+const served = CoreTesting.layer(
+  HttpRouter.add("POST", "/api/auth/sign-up/email", Auth.handler)
+).pipe(
   Layer.provideMerge(Auth.layer),
   Layer.provideMerge(Layer.succeed(Seen, [])),
   Layer.provide(
@@ -89,9 +96,9 @@ const signUp = (email: string) =>
   );
 
 const userOf = (email: string) =>
-  Auth.use(({ context }) =>
-    Effect.promise(
-      async () => await context.internalAdapter.findUserByEmail(email)
+  Auth.use(({ api }) =>
+    api(
+      async (_, context) => await context.internalAdapter.findUserByEmail(email)
     )
   );
 

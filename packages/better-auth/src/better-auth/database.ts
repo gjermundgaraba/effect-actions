@@ -217,16 +217,14 @@ export class SqlDialect implements Dialect {
 /**
  * A Better Auth adapter on the application's own `SqlClient`, SQLite or Postgres, the one
  * `Stored` and the application's tables use: `betterAuth({ database: yield* BetterAuth.database, … })`.
- * Every call the package makes runs its queries on the caller's context, so inside `sql.withTransaction` they
- * join that transaction and roll back with it, and a `callback` Better Auth runs inside its own
- * transaction, such as `databaseHooks.user.create.before`, joins that one. Such a call inside the
- * caller's transaction runs in a savepoint of it, and the hooks
- * Better Auth runs once its writes commit, such as `databaseHooks.*.after` and the verification
- * email at sign-up, run once the caller's transaction commits, and never when it rolls back.
+ * Inside `sql.withTransaction`, the service's `api` runs in a savepoint. Its after hooks and
+ * verification email wait for the outer commit and are discarded on rollback. A `callback`
+ * such as `databaseHooks.user.create.before` joins the transaction Better Auth runs it in.
  *
  * **Gotchas**
  *
- * - A call on `instance.api` directly, rather than `Service`'s `api`, runs its queries on the context `database` was built in, outside the caller's transaction: on SQLite, one called inside `sql.withTransaction` waits forever for the connection that transaction holds.
+ * - Mount `routes` and `handler` outside transactions on this client. The HTTP handler dies before dispatch inside one.
+ * - Direct calls through `instance.api` or `instance.$context` use the build context. On SQLite, a call inside `sql.withTransaction` waits forever for the connection that transaction holds.
  * - It carries the caller through Better Auth's `AsyncLocalStorage`: on a runtime without one, every query runs on the context `database` was built in, outside the caller's transaction.
  * - The `SqlClient`'s name transforms do not apply: Better Auth names its own columns.
  * - An `after` hook that fails once the caller's transaction commits is logged, and fails no call: Better Auth's own transaction would fail the call with it, but this call has already answered, and the next hook still runs.

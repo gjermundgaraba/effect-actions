@@ -2,10 +2,11 @@ import { PgliteClient } from "@effect/sql-pglite";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
+import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
 import { Effect, Exit, Layer, Option } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { sqliteApp } from "../support/app.js";
@@ -239,7 +240,7 @@ class Audited extends BetterAuth.Service<Audited>()(
     const database = yield* BetterAuth.database;
 
     return betterAuth({
-      baseURL: "http://localhost",
+      baseURL: "http://localhost/login",
       secret: "a-test-secret-of-at-least-32-characters",
       emailAndPassword: { enabled: true },
       logger: { disabled: true },
@@ -288,7 +289,7 @@ class Audited extends BetterAuth.Service<Audited>()(
 
 const signUp = (email: string) =>
   HttpClient.execute(
-    HttpClientRequest.post("/api/auth/sign-up/email").pipe(
+    HttpClientRequest.post("/login/sign-up/email").pipe(
       HttpClientRequest.setHeader("origin", "http://localhost"),
       HttpClientRequest.bodyJsonUnsafe({
         email,
@@ -318,7 +319,7 @@ describe("hooks on BetterAuth.database", () => {
   );
 
   it.effect(
-    "writes in Better Auth's transaction through its route, rolled back with a sign-up a later hook refuses",
+    "serves the base URL path and rolls back a sign-up a later hook refuses",
     () =>
       Effect.gen(function* () {
         expect((yield* signUp("ada@example.com")).status).toBe(200);
@@ -412,6 +413,89 @@ describe("hooks on BetterAuth.database", () => {
 
         expect(yield* audited).toStrictEqual([]);
         expect(yield* sql`SELECT id FROM user`).toStrictEqual([]);
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "rolls back a refused sign-up returned as a Response when the outer transaction commits",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { api } = yield* Audited;
+        const email = "refused-response@example.com";
+
+        const response = yield* sql.withTransaction(
+          api(
+            async (endpoints) =>
+              await endpoints.signUpEmail({
+                asResponse: true,
+                body: { email, password: "a-long-password", name: "Ada" },
+              })
+          )
+        );
+
+        expect(response.status).toBe(403);
+        expect({
+          users: yield* sql`SELECT email FROM user`,
+          audit: yield* audited,
+          welcomed: welcomed.includes(email),
+        }).toStrictEqual({ users: [], audit: [], welcomed: false });
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "refuses to serve an HTTP sign-up in an outer transaction before writing or sending a welcome",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const email = "nested-route@example.com";
+
+        const transaction = HttpRouter.middleware((run) =>
+          sql.withTransaction(run)
+        );
+
+        const response = yield* signUp(email).pipe(
+          Effect.provide(
+            CoreTesting.layer(
+              Audited.routes.pipe(Layer.provide(transaction.layer))
+            )
+          )
+        );
+
+        expect(response.status).toBe(500);
+        expect(yield* audited).toStrictEqual([]);
+        expect(yield* sql`SELECT email FROM user`).toStrictEqual([]);
+        expect(welcomed).not.toContain(email);
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "signs in a test user and reads it through the adapter in the caller's transaction",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { api } = yield* Audited;
+        const email = "rollback@example.com";
+
+        const result = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const { user } = yield* Testing.signedIn(Audited, { email });
+
+              const found = yield* api(
+                async (_, context) =>
+                  await context.internalAdapter.findUserById(user.id)
+              );
+
+              expect(found?.email).toBe(email);
+
+              return yield* Effect.fail("rollback");
+            })
+          )
+          .pipe(Effect.flip);
+
+        expect(result).toBe("rollback");
+        expect(yield* sql`SELECT email FROM user`).toStrictEqual([]);
       }).pipe(Effect.provide(served))
   );
 });

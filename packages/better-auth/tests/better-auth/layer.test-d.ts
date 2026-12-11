@@ -118,3 +118,49 @@ export const lookupTypes = () => {
     }
   );
 };
+
+interface Custom {
+  readonly identifier: string;
+}
+
+interface Lookup {
+  readonly bearer: () => Effect.Effect<BetterAuth.Resolver<Custom>>;
+}
+
+export const optionalLookupTypes = (
+  lookup: Partial<Lookup>,
+  options: BetterAuth.LayerOptions<Lookup>
+) => {
+  const login = Authentication.make("test.Optional", CurrentUser, {
+    principal,
+  });
+
+  type Found = Custom | BetterAuth.SessionOf<typeof Auth.Service.instance>;
+
+  const identity = (found: Found) =>
+    Effect.succeed(
+      "identifier" in found ? { id: found.identifier, email: "" } : found.user
+    );
+
+  BetterAuth.layer(
+    login,
+    Auth,
+    ({ found }) => {
+      expectTypeOf(found).toEqualTypeOf<Found>();
+
+      return identity(found);
+    },
+    { lookup }
+  );
+
+  BetterAuth.layer(
+    login,
+    Auth,
+    ({ found }) => {
+      expectTypeOf(found).toEqualTypeOf<Found>();
+
+      return identity(found);
+    },
+    options
+  );
+};
