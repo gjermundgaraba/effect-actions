@@ -12,7 +12,7 @@ import type { DateTime, Duration, Schedule, Scope, Stream } from "effect";
 import type * as Action from "./Action.js";
 import { authorizerOf } from "./authorizer.js";
 import type { Deferred, ErasedAuthorizer } from "./authorizer.js";
-import { Anyone, assertCaller } from "./caller.js";
+import { assertCaller } from "./caller.js";
 import { codecOf } from "./codec.js";
 import type { Codec, CodecOf, Fields, NoInput, ErasedValue } from "./codec.js";
 import type { Refusal, Unavailable } from "./errors.js";
@@ -745,11 +745,7 @@ export function implement(
 
   assertOnce("event", listed);
 
-  const authorizer = authorizerOf(
-    "event",
-    listed.some((event) => event.caller !== Anyone),
-    options?.authorize
-  );
+  const authorizer = authorizerOf("event", listed, options?.authorize);
 
   const sourceOf = sourcesOf(!Array.isArray(events), sources);
 

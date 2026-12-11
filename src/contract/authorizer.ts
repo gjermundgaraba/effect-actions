@@ -1,6 +1,7 @@
 import { Effect, Predicate } from "effect";
 
-import type { ErasedAuthorize } from "./implementation.js";
+import { Anyone } from "./caller.js";
+import type { Contract, ErasedAuthorize } from "./implementation.js";
 import { memoized } from "./memo.js";
 
 export type Deferred<T> = [T][T extends unknown ? 0 : never];
@@ -21,9 +22,11 @@ const checked = (rule: ErasedAuthorize): ErasedAuthorize => {
 
 export const authorizerOf = (
   singular: "action" | "event",
-  holdsProtected: boolean,
+  listed: readonly Contract[],
   authorize: ErasedAuthorizer | undefined
 ) => {
+  const holdsProtected = listed.some(({ caller }) => caller !== Anyone);
+
   if (holdsProtected && authorize === undefined) {
     throw new Error(
       `Protected ${singular}s require authorize, or Action.allowAll`

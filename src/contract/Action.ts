@@ -10,7 +10,8 @@ import type { Scope, Context } from "effect";
 
 import { authorizerOf } from "./authorizer.js";
 import type { Deferred, ErasedAuthorizer } from "./authorizer.js";
-import { Anyone, assertCaller } from "./caller.js";
+import { assertCaller } from "./caller.js";
+import type { Anyone } from "./caller.js";
 import { codecOf } from "./codec.js";
 import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
 import { assertDistinctTags, errorList, projectedErrors } from "./declared.js";
@@ -25,8 +26,8 @@ import { actionEntry, Implementation } from "./implementation.js";
 import type {
   Authorize,
   BuildError,
-  Contract,
   BuildServices,
+  Contract,
   Protected,
 } from "./implementation.js";
 import { memoized, projected } from "./memo.js";
@@ -608,11 +609,7 @@ export function implement(
 
   assertOnce("action", listed);
 
-  const authorizer = authorizerOf(
-    "action",
-    listed.some((action) => action.caller !== Anyone),
-    options?.authorize
-  );
+  const authorizer = authorizerOf("action", listed, options?.authorize);
 
   const handlesOf = (built: Built): ReadonlyArray<WrittenHandler<unknown>> => {
     const handlersByName: ErasedHandlers<unknown> = Predicate.isFunction(built)
