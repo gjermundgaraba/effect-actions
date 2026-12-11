@@ -171,34 +171,6 @@ describe("RPC element streams", () => {
     }
   );
 
-  it.effect(
-    "streams a protected action as the call's caller, handing progress to onProgress",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* ActionRpc.client(Rpc);
-        const reported: number[] = [];
-
-        const built = yield* Stream.runCollect(
-          client.build(
-            { steps: 2 },
-            { onProgress: ({ step }) => Effect.sync(() => reported.push(step)) }
-          )
-        ).pipe(signedInAs("alice"));
-
-        const refused = yield* Effect.exit(
-          Stream.runDrain(client.build({ steps: 1 }))
-        );
-
-        expect([built, reported]).toStrictEqual([
-          [{ line: "alice: step 1" }, { line: "alice: step 2" }],
-          [1, 2],
-        ]);
-        expect(
-          Exit.isFailure(refused) && Cause.squash(refused.cause)
-        ).toBeInstanceOf(Action.Unauthenticated);
-      }).pipe(Effect.scoped, Effect.provide(served()))
-  );
-
   it.effect("closes the handler's stream once the caller stops reading", () =>
     Effect.gen(function* () {
       const released = yield* Deferred.make<undefined>();

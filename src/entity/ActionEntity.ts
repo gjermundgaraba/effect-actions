@@ -57,20 +57,23 @@ import type { WebhookHolder } from "../contract/webhooks.js";
 import * as ActionRpc from "../rpc/ActionRpc.js";
 import {
   actionMethodOf,
-  erasedCallOf,
-  erasedOf,
-  handlersOf,
   methodsOf,
-  nativeOf,
   polledTransport,
   pollOf,
-  watchedOf,
   webhookCallsOf,
+} from "../rpc/client.js";
+import type { Reach } from "../rpc/client.js";
+import { handlersOf } from "../rpc/server.js";
+import type { InputCheck } from "../rpc/server.js";
+import {
+  erasedCallOf,
+  erasedOf,
+  nativeOf,
   webhookRpcsOf,
-} from "../rpc/erased.js";
-import type { InputCheck, Reach } from "../rpc/erased.js";
+} from "../rpc/wire.js";
 import { forwarded } from "./forwarded.js";
 import { makeWake, wakeTag, WakeRpc } from "./wakes.js";
+import { heldWebhooks } from "./webhooks.js";
 
 export { forwardedHeaders } from "./forwarded.js";
 
@@ -165,7 +168,7 @@ const bindingOf: (
 ) => ActionRpc.Any = ActionRpc.make;
 
 const libraryRpcsOf = (binding: ActionRpc.Any) =>
-  erasedOf(binding.actions, binding.events, "ActionEntity.layer")
+  erasedOf(binding.actions, binding.events)
     .merge(webhookRpcsOf(binding.events))
     .add(WakeRpc);
 
@@ -331,7 +334,7 @@ export function make(
  * rpc.
  */
 export const bindingRpcs = (entity: Any): RpcGroup.RpcGroup<ErasedRpc> =>
-  erasedOf(entity.binding.actions, entity.binding.events, "ActionEntity.layer");
+  erasedOf(entity.binding.actions, entity.binding.events);
 
 /**
  * `layer`'s options: `Entity.toLayer`'s, which the entity's registration takes, but
@@ -668,7 +671,8 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
       handlersOf(binding, {
         entries,
         authentication,
-        server: { _tag: "ActionEntity.layer", check },
+        check,
+        webhookAnswers: heldWebhooks,
       }),
       built
     );
@@ -1067,7 +1071,6 @@ export const reaching = <
   const runOf = (event: Event.Any, reach: Reach): Run => {
     const encode = Schema.encodeUnknownEffect(Schema.toCodecJson(event.input));
     const poll = pollOf(event, binding);
-    const watched = watchedOf(event, binding);
     const webhookCalls = webhookCallsOf(event, binding);
 
     const reached = (input: ErasedValue) =>
@@ -1079,9 +1082,18 @@ export const reaching = <
     ) =>
       Effect.flatMap(reach(event, input), (call) => sent(webhookCalls(call)));
 
+    const polled: Run["poll"] = (input, cursor, { maxEvents }) =>
+      Effect.flatMap(reached(input), ([call, json]) =>
+        poll(call)({
+          input: json,
+          cursor,
+          ...(maxEvents === undefined ? {} : { maxEvents }),
+        })
+      );
+
     return {
       polls: true,
-      reachedEntityWebhooks: offersWebhook(event)
+      webhooks: offersWebhook(event)
         ? {
             subscribe: (subscribing) =>
               inEntity(subscribing.input, (held) =>
@@ -1093,22 +1105,12 @@ export const reaching = <
               ),
           }
         : undefined,
-      poll: (input, cursor, { maxEvents }) =>
-        Effect.flatMap(reached(input), ([call, json]) =>
-          poll(call)({
-            input: json,
-            cursor,
-            ...(maxEvents === undefined ? {} : { maxEvents }),
-          })
-        ),
+      poll: polled,
       stream: (input, cursor) =>
-        Stream.unwrap(
-          Effect.map(reached(input), ([call, json]) => {
-            const transport = watched(call)(json);
-
-            return polling(transport, Function.constFalse)(cursor);
-          })
-        ),
+        polling(
+          { poll: (at) => polled(input, at, {}) },
+          Function.constFalse
+        )(cursor),
     };
   };
 

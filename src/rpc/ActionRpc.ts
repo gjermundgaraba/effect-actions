@@ -56,23 +56,21 @@ import type {
 } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
 import type { WatchArgs } from "../contract/watch.js";
-import {
-  erasedCallOf,
-  erasedOf,
-  handlersOf,
-  methodsOf,
-  nativeOf,
-  polledTransport,
-  streamedTransport,
-  verifyingNative,
-} from "./erased.js";
+import { methodsOf, polledTransport, streamedTransport } from "./client.js";
+import { handlersOf, verifyingNative } from "./server.js";
 import { isApplicationCode, isRpcTransient } from "./watch.js";
+import { erasedCallOf, erasedOf, eventStreamRpcsOf, nativeOf } from "./wire.js";
 
 export { AnyPage as Page } from "../contract/pages.js";
 
-export { Poll, pollTag } from "./erased.js";
+export { Poll, pollTag } from "./wire.js";
 
 type BindingError = Action.Errors[number];
+
+const servedRpcsOf = (
+  actions: readonly Action.Any[],
+  events: readonly Event.Any[]
+) => erasedOf(actions, events).merge(eventStreamRpcsOf(events));
 
 const authenticatedKey = "effect-actions/ActionRpc/Authenticated";
 
@@ -272,7 +270,7 @@ export function make(
   const given =
     options.rpcs === undefined ? RpcGroup.make() : nativeOf(options.rpcs);
 
-  const served = erasedOf(actions, events, "ActionRpc.layer").requests;
+  const served = servedRpcsOf(actions, events).requests;
 
   for (const tag of given.requests.keys()) {
     if (reservedNames.includes(tag) || served.has(tag)) {
@@ -454,7 +452,7 @@ export function layer(
 
   const middleware = options.middleware ?? [];
 
-  const jsonGroup = erasedOf(actions, events, "ActionRpc.layer");
+  const jsonGroup = servedRpcsOf(actions, events);
 
   const natives = [...nativeOf(binding.rpcs).requests.values()];
 
@@ -479,7 +477,7 @@ export function layer(
       const { handlers: byName, authenticating } = yield* handlersOf(binding, {
         entries,
         authentication,
-        server: { _tag: "ActionRpc.layer", middleware },
+        middleware,
       });
 
       const servedActions = jsonGroup.toLayer(byName);
@@ -523,7 +521,8 @@ type Method<A extends Action.Any, E extends BindingError> = Call<
 /**
  * What a watch of `W` over the binding `B` may fail with: a refusal, when it starts or later,
  * `InvalidInput`, the binding's errors, an `Event.SubscriptionError` (`Unsupported` for a
- * webhook `mode`, `NotServed` for an event the server does not serve), or
+ * webhook `mode` or a forced stream the server does not answer, `NotServed` for an event the
+ * server does not serve), or
  * Effect's own `RpcClientError` that no reconnect outlasts. An element that does not decode is a defect, as for a call.
  */
 export type WatchError<W extends Event.Any, B extends Any> =
@@ -592,7 +591,7 @@ export const pollResentAfter = Duration.minutes(4);
  * - The socket belongs to the Layer providing the protocol, not to the `Scope` around the client: provided around one call, it opens a socket for that call alone.
  * - `watch(event, input, options)` with no `mode` holds the event's stream rpc open, as `Action.client`'s does, and polls instead, for that watch, where the server answers the stream rpc `Unknown request tag`, as an `ActionEntity` and a socket host forwarding into one do: one round trip more per watch, which `mode: "poll"` skips.
  * - `mode: "poll"` calls the event's `<event>/poll` for each page, a poll unanswered for `pollResentAfter` sent again from the same cursor, the first interrupted, so a server that holds a poll until something changes, such as a socket host, reads it again at least that often.
- * - A watch of an event the server does not serve fails with `Event.SubscriptionError`, reason `NotServed`, as over HTTP, whatever its `mode`; a webhook `mode` fails with reason `Unsupported`.
+ * - A watch of an event the server does not serve fails with `Event.SubscriptionError`, reason `NotServed`, as over HTTP; with `mode: "stream"` it fails with reason `Unsupported` for push delivery, since an unanswered stream rpc does not tell an unserved event from a server that serves events by poll alone, and a webhook `mode` fails with reason `Unsupported`.
  * - A watch reconnects after the protocol's socket or HTTP transport fails, a response ends before its stream does, as a server's restart ends it, a status a server sends while it recovers, or, over Effect's HTTP protocol, 60 seconds without an element, a socket's own pings telling a dead one, a second later and doubling to 30 seconds, each reconnect logged as a warning, and after `Action.Unavailable`; another declared error, a refusal included, or a socket's close with an application's code, 4000 to 4999, ends it.
  * - A native rpc of the binding's `rpcs` is the native client's method: a stream rpc's is a `Stream`, its headers given as its options' `headers`, since `RpcClient.withHeaders` wraps an Effect.
  */
@@ -613,7 +612,7 @@ export function client(
   return Effect.map(
     Effect.all([
       RpcClient.make(
-        erasedOf(binding.actions, binding.events, "ActionRpc.layer").merge(
+        servedRpcsOf(binding.actions, binding.events).merge(
           nativeOf(binding.rpcs)
         ),
         { ...options, flatten: true }

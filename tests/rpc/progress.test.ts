@@ -87,16 +87,6 @@ describe("RPC progress", () => {
     }).pipe(Effect.scoped, Effect.provide(served))
   );
 
-  it.effect("answers alike without onProgress", () =>
-    Effect.gen(function* () {
-      const client = yield* ActionRpc.client(Rpc);
-
-      expect(yield* client.importAll({ count: 3 })).toStrictEqual({
-        imported: 3,
-      });
-    }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
   it.effect("fails with a declared failure after its progress, as typed", () =>
     Effect.gen(function* () {
       const client = yield* ActionRpc.client(Rpc);

@@ -57,7 +57,7 @@ const offeredByWebhook = (feed: Feed): feed is WebhookFeed =>
   offersWebhook(feed.event) && feed.keyed !== undefined;
 
 const deliversByWebhook = (feed: Feed): feed is WebhookFeed =>
-  feed.reachedEntityWebhooks === undefined && offeredByWebhook(feed);
+  feed.webhooks === undefined && offeredByWebhook(feed);
 
 export interface Subscriber extends Pick<Subscribing, "feed" | "principal"> {
   readonly webhooks: WebhookHolder;
@@ -69,9 +69,7 @@ export const webhookSubscriber = (
 ): Option.Option<Effect.Effect<Subscriber, never, unknown>> =>
   offeredByWebhook(feed)
     ? Option.map(
-        feed.reachedEntityWebhooks === undefined
-          ? webhooks
-          : Option.some(feed.reachedEntityWebhooks),
+        feed.webhooks === undefined ? webhooks : Option.some(feed.webhooks),
         (holder) =>
           Effect.map(Effect.service(feed.event.caller), (identity) => ({
             webhooks: holder,
@@ -109,12 +107,13 @@ export const webhookAnswers = (
   };
 };
 
+export type WebhookAnswers = ReturnType<typeof webhookAnswers>;
+
 export const servingWebhooks = Effect.fnUntraced(function* (
-  feeds: readonly Feed[],
-  holds: (feed: Feed) => boolean = () => true
+  feeds: readonly Feed[]
 ) {
   const webhooks = yield* Effect.serviceOption(Webhooks);
-  const delivered = feeds.filter(deliversByWebhook).filter(holds);
+  const delivered = feeds.filter(deliversByWebhook);
 
   if (Option.isSome(webhooks) && delivered.length > 0) {
     yield* webhooks.value.serve(delivered);

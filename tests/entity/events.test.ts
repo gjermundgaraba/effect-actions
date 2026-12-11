@@ -22,7 +22,7 @@ import { PushedOf } from "../../src/contract/push.js";
 import * as ActionEntity from "../../src/entity/ActionEntity.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
-import { DeclaredFailure } from "../../src/rpc/erased.js";
+import { DeclaredFailure } from "../../src/rpc/wire.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as Webhook from "../../src/webhook/Webhook.js";
 import { verify } from "../support/app/authentication.js";

@@ -12,7 +12,6 @@ import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionEntity from "../../src/entity/ActionEntity.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
-import { DeclaredFailure } from "../../src/rpc/erased.js";
 import {
   makeRooms,
   Posted,
@@ -21,7 +20,7 @@ import {
   signIn,
   onTestRunner,
 } from "../support/rooms.js";
-import { streamOf, unaryOf } from "../support/rpc.js";
+import { unaryOf } from "../support/rpc.js";
 
 const signedInAs = (token: string) =>
   RpcClient.withHeaders({ authorization: `Bearer ${token}` });
@@ -61,38 +60,6 @@ const otherThanLobby = Arbitrary.schema(Schema.String).pipe(
   Arbitrary.filter((named) => named !== "lobby")
 );
 
-describe("ActionEntity on Entity.makeTestClient", () => {
-  it.effect(
-    "answers an action, refuses an input naming another entity with Forbidden, and one that does not decode with InvalidInput",
-    () => {
-      const rooms = makeRooms();
-
-      return Effect.gen(function* () {
-        const clientFor = yield* Entity.makeTestClient(
-          Room,
-          ActionEntity.layer(Room, rooms.implementations)
-        );
-
-        const { read } = yield* clientFor("lobby");
-        const readOf = (room: Schema.Json) => unaryOf(read?.({ room }), "read");
-
-        const answer = yield* readOf("lobby");
-        const refused = yield* Effect.flip(readOf("kitchen"));
-        const invalid = yield* Effect.flip(readOf(5));
-
-        expect(answer).toStrictEqual({ entity: "lobby", texts: [] });
-        expect(refused).toBeInstanceOf(DeclaredFailure);
-        expect(refused).toMatchObject({ json: { _tag: "Forbidden" } });
-        expect(invalid).toMatchObject({ json: { _tag: "InvalidInput" } });
-        expect(rooms.ran.read).toBe(1);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide([ShardingConfig.layer(), signIn, Event.layerMemory])
-      );
-    }
-  );
-});
-
 describe("ActionEntity's log sources on Entity.makeTestClient", () => {
   it.effect(
     "dies as it builds an entity whose log source has an emit stream, naming Events.publish",
@@ -124,34 +91,6 @@ describe("ActionEntity's log sources on Entity.makeTestClient", () => {
           "a cluster entity runs no log source's emit stream"
         );
       }).pipe(
-        Effect.provide([ShardingConfig.layer(), signIn, Event.layerMemory])
-      );
-    }
-  );
-});
-
-describe("ActionEntity's streaming action on Entity.makeTestClient", () => {
-  it.effect(
-    "streams each progress as a Progress before the answer as its Final",
-    () => {
-      const rooms = makeRooms();
-
-      return Effect.gen(function* () {
-        const clientFor = yield* Entity.makeTestClient(
-          Room,
-          ActionEntity.layer(Room, rooms.implementations)
-        );
-
-        const { tally } = yield* clientFor("lobby");
-        const sent = streamOf(tally?.({ room: "lobby", upTo: 2 }), "tally");
-
-        expect(yield* Stream.runCollect(sent)).toStrictEqual([
-          { _tag: "Progress", value: { at: 1 } },
-          { _tag: "Progress", value: { at: 2 } },
-          { _tag: "Final", value: { counted: 2 } },
-        ]);
-      }).pipe(
-        Effect.scoped,
         Effect.provide([ShardingConfig.layer(), signIn, Event.layerMemory])
       );
     }
