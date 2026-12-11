@@ -41,7 +41,7 @@ metadata:
 
 # No comments
 
-Use an independent reviewer. Check its edits against the comment rule in AGENTS.md.
+Delegate the comment edits to an independent agent. Check its edits against the comment rule in AGENTS.md.
 
 ## Scope
 
@@ -49,7 +49,7 @@ Use the caller's files or diff. Otherwise use the branch's committed diff agains
 
 ## Steps
 
-1. Use a clean working tree so you can isolate the reviewer's edits. If the tree is dirty, work in an isolated copy with the relevant uncommitted changes as its baseline. Apply only accepted edits back to the original files, preserving concurrent work. Spawn an editing subagent without this conversation's history. Give it the absolute path to `references/comment-sicko.md` and the scope above, including the diff base and repository-relative paths. Ask it to read and follow that file. If you cannot run this independent pass, follow [Independent reviews](../../handoff.md#independent-reviews) and leave the pass pending.
+1. Use a clean working tree so you can isolate the editing agent's changes. If the tree is dirty, work in an isolated copy with the relevant uncommitted changes as its baseline. Apply only accepted edits back to the original files, preserving concurrent work. Spawn an editing subagent without this conversation's history. Give it the absolute path to `references/comment-sicko.md` and the scope above, including the diff base and repository-relative paths. Ask it to read and follow that file. If you cannot run this independent pass, follow [Independent reviews](../../handoff.md#independent-reviews) and leave the pass pending.
 2. Inspect the report and `git diff`. Reject out-of-scope edits, changes to application code and deletions protected by AGENTS.md. Check lint and type suppressions against the allowed exceptions. Trace disputed claims through the code and [rationale](references/rationale.md) before accepting a deletion. Undo only the agent's rejected edits.
 3. Check each `MUST KILL` flag against the evidence. Fix the root cause in scope with the `architecture` skill. Report any work that would exceed the scope.
 4. For a real constraint that code can enforce, offer the cheapest in-scope type, runtime check, test or lint rule. Use existing approval when it covers that change. Otherwise ask before encoding it. Keep the constraint comment until the replacement is verified.

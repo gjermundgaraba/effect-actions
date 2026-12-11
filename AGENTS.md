@@ -52,7 +52,7 @@ Vite+ (`vp`) selects the pinned Node and pnpm toolchain; `.agents/setup` install
 - `vp test` runs the tests, and `vp run test:package` builds and packs every workspace package, installs them together in a fresh consumer with each peer at its range's lowest version, and type-checks and runs them there.
 - `vp run ready` runs all three, as CI's `check` job does.
 
-For code changes, check the affected surfaces by hand with the `verify-effect-actions` skill. effect-actions has no deployed service (it releases on `v*` tags to npm), so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-effect-actions` true to the library.
+For code changes, check the affected surfaces by hand with the `verify-effect-actions` skill. effect-actions releases to npm on `v*` tags and has no deployed service to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-effect-actions` true to the library.
 
 A PR's screenshots and recordings upload with the classic token in `$GH_ATTACH_TOKEN`, as `landing-a-change` says.
 
@@ -60,7 +60,7 @@ A PR's screenshots and recordings upload with the classic token in `$GH_ATTACH_T
 
 These rules override the regenerated Vite+ block above; do not edit that block.
 
-- Preserve other agents' work. Reviewers leave the worktree untouched: installs, builds, tests that write and scratch work run in an isolated copy including relevant uncommitted changes. Clean up only your own artifacts. Never use bare `git stash` or `git stash pop`.
+- Preserve other agents' work. Read-only reviewers leave the worktree untouched: installs, builds, tests that write and scratch work run in an isolated copy including relevant uncommitted changes. Clean up only your own artifacts. Never use bare `git stash` or `git stash pop`.
 - Keep changes local unless the request, task brief or a standing rule authorizes more. Commit only when asked or as needed for an authorized push or PR. The staged hook runs `vp check --fix` and may rewrite files or encounter others' unfinished changes.
 - “Ship” means open or update a PR. Leave it open unless you have explicit authority to merge. A passing review or green CI alone grants no such authority. Nothing reaches main except through a merged PR.
 - Code/tooling changes, including executable examples: run focused checks, then `vp run ready`. Coordinate one final run after concurrent edits settle. Prose-only changes need relevant formatting, docs and skill-sync checks. Reviews run checks needed for their assessment, under the isolation rule.
