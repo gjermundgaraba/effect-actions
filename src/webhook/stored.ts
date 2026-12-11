@@ -12,7 +12,7 @@ import { KeyValueStore } from "effect/persistence";
 
 import { CallbackUrl, WebhookSecret } from "../contract/callback.js";
 import { reported } from "../contract/reported.js";
-import { DeliveryStatus } from "../contract/subscribe.js";
+import { Health } from "./health.js";
 
 export const Stored = Schema.Struct({
   url: CallbackUrl,
@@ -22,7 +22,7 @@ export const Stored = Schema.Struct({
   secret: WebhookSecret,
   expiresAt: Schema.Finite,
   watermark: Schema.NullOr(Schema.String),
-  status: DeliveryStatus,
+  health: Health,
   retryingAt: Schema.optional(Schema.Finite),
 });
 

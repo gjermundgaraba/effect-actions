@@ -25,7 +25,7 @@ const record: Stored = {
   secret: Schema.decodeSync(WebhookSecret)(secretOf(1)),
   expiresAt: 60 * 60 * 1000,
   watermark: "3",
-  status: { active: true, lastDeliveryAt: null, lastError: null },
+  health: { _tag: "Delivering", lastDeliveryAt: null, lastError: null },
 };
 
 it.effect(

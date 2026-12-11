@@ -1,12 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 
 import { CallbackCategory } from "../../src/contract/Event.js";
 import type { DeliveryStatus } from "../../src/contract/subscribe.js";
 import {
   delivering,
   failingForMs,
-  healthOf,
   healthTransition,
   statusOf,
 } from "../../src/webhook/health.js";
@@ -37,9 +36,6 @@ const failed = (
 const delivered = (at: number): HealthEvent => ({ _tag: "Delivered", at });
 
 const refreshed: HealthEvent = { _tag: "Refreshed" };
-
-const restored = (status: DeliveryStatus) =>
-  Option.getOrThrow(healthOf(status));
 
 describe("a subscription's delivery health", () => {
   it("starts its retry budget at a first failure, keeps that start through repeat failures, and clears it at a delivery", () => {
@@ -99,31 +95,6 @@ describe("a subscription's delivery health", () => {
     expect(after(suspended, failed(retryForMs + 1, "http_4xx", true))).toBe(
       suspended
     );
-  });
-
-  it("restores no status a subscription never reaches", () => {
-    for (const status of [
-      { active: false, lastDeliveryAt: null, lastError: "http_5xx" },
-      {
-        active: true,
-        lastDeliveryAt: null,
-        lastError: null,
-        failedSince: iso(0),
-      },
-      {
-        active: false,
-        lastDeliveryAt: null,
-        lastError: null,
-        failedSince: iso(0),
-      },
-      {
-        active: true,
-        lastDeliveryAt: "yesterday",
-        lastError: null,
-      },
-    ] satisfies readonly DeliveryStatus[]) {
-      expect(healthOf(status)).toStrictEqual(Option.none());
-    }
   });
 });
 
@@ -221,7 +192,7 @@ const expectedOf = ({
 });
 
 it.prop(
-  "answers the status an independent model of active, lastError and failedSince reaches through any sequence of deliveries, outages, final failures and refreshes, and goes on alike from that status restored at any step",
+  "answers the status an independent model of active, lastError and failedSince reaches through any sequence of deliveries, outages, final failures and refreshes",
   { steps: Steps },
   ({ steps }) => {
     let health = delivering;
@@ -234,13 +205,10 @@ it.prop(
     };
 
     for (const event of eventsOf(steps)) {
-      const fromRestored = after(restored(statusOf(health)), event);
-
       health = after(health, event);
       model = modeled(model, event);
 
       expect(statusOf(health)).toStrictEqual(expectedOf(model));
-      expect(statusOf(fromRestored)).toStrictEqual(statusOf(health));
     }
   }
 );

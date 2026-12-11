@@ -1,22 +1,26 @@
-import { DateTime, Option } from "effect";
+import { DateTime, Schema } from "effect";
 
-import type { CallbackCategory } from "../contract/Event.js";
+import { CallbackCategory } from "../contract/Event.js";
 import type { DeliveryStatus } from "../contract/subscribe.js";
 
-interface Failed {
-  readonly lastDeliveryAt: number | null;
-  readonly lastError: CallbackCategory;
-  readonly failedSince: number;
-}
+const LastDeliveryAt = Schema.NullOr(Schema.Finite);
 
-export type Health =
-  | {
-      readonly _tag: "Delivering";
-      readonly lastDeliveryAt: number | null;
-      readonly lastError: CallbackCategory | null;
-    }
-  | (Failed & { readonly _tag: "Failing" })
-  | (Failed & { readonly _tag: "Suspended" });
+const Failed = {
+  lastDeliveryAt: LastDeliveryAt,
+  lastError: CallbackCategory,
+  failedSince: Schema.Finite,
+};
+
+export const Health = Schema.Union([
+  Schema.TaggedStruct("Delivering", {
+    lastDeliveryAt: LastDeliveryAt,
+    lastError: Schema.NullOr(CallbackCategory),
+  }),
+  Schema.TaggedStruct("Failing", Failed),
+  Schema.TaggedStruct("Suspended", Failed),
+]);
+
+export type Health = typeof Health.Type;
 
 export type HealthEvent =
   | { readonly _tag: "Delivered"; readonly at: number }
@@ -111,12 +115,6 @@ export const healthTransition = (retryForMs: number) => {
 export const iso = (millis: number) =>
   DateTime.formatIso(DateTime.makeUnsafe(millis));
 
-const millisOf = (text: string) => {
-  const millis = Date.parse(text);
-
-  return Number.isNaN(millis) ? Option.none() : Option.some(millis);
-};
-
 export const statusOf = (health: Health): DeliveryStatus => {
   const lastDeliveryAt =
     health.lastDeliveryAt === null ? null : iso(health.lastDeliveryAt);
@@ -132,33 +130,6 @@ export const statusOf = (health: Health): DeliveryStatus => {
     failedSince: iso(health.failedSince),
   };
 };
-
-export const healthOf = (status: DeliveryStatus): Option.Option<Health> =>
-  Option.gen(function* () {
-    const lastDeliveryAt =
-      status.lastDeliveryAt === null
-        ? null
-        : yield* millisOf(status.lastDeliveryAt);
-
-    if (status.failedSince === undefined) {
-      if (!status.active) {
-        return yield* Option.none();
-      }
-
-      return {
-        _tag: "Delivering",
-        lastDeliveryAt,
-        lastError: status.lastError,
-      } satisfies Health;
-    }
-
-    return {
-      _tag: status.active ? "Failing" : "Suspended",
-      lastDeliveryAt,
-      lastError: yield* Option.fromNullOr(status.lastError),
-      failedSince: yield* millisOf(status.failedSince),
-    } satisfies Health;
-  });
 
 export const failingForMs = (health: Health, now: number) =>
   health._tag === "Failing" ? now - health.failedSince : 0;

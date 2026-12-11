@@ -42,7 +42,6 @@ import { attempt, challenged } from "./attempt.js";
 import {
   delivering,
   failingForMs,
-  healthOf,
   healthTransition,
   iso,
   statusOf,
@@ -199,7 +198,7 @@ export const makeWebhooks = (
             secret: subscription.secret,
             expiresAt: subscription.expiresAt,
             watermark: subscription.watermark,
-            status: statusOf(subscription.health),
+            health: subscription.health,
             retryingAt: subscription.retryingAt,
           });
         }
@@ -691,16 +690,6 @@ export const makeWebhooks = (
           record.identity
         );
 
-        const restoredHealth = yield* Option.match(healthOf(record.status), {
-          onNone: () =>
-            Effect.die(
-              new Error(
-                `The kept webhook subscription ${id} has a delivery status no subscription reaches, ${JSON.stringify(record.status)} (unsubscribe it to remove the record, then subscribe again)`
-              )
-            ),
-          onSome: Effect.succeed,
-        });
-
         const principal = feed.keyed.principal(identity);
 
         const current = yield* idOf({
@@ -735,7 +724,7 @@ export const makeWebhooks = (
               identity
             ),
             expiresAt,
-            health: restoredHealth,
+            health: record.health,
             watermark: record.watermark,
           }),
           retryingAt: record.retryingAt,
@@ -746,7 +735,7 @@ export const makeWebhooks = (
         yield* swapHeldWorker(
           current,
           subscription,
-          restoredHealth._tag === "Suspended"
+          record.health._tag === "Suspended"
             ? Effect.andThen(expiryTimer(subscription), finished(subscription))
             : workerOf(subscription, input, record.watermark, confirmation)
         );
