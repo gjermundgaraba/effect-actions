@@ -23,7 +23,6 @@ import type { Dns } from "effect/net";
 import type { SigningSecret } from "../contract/callback.js";
 import type { Keyed } from "../contract/caller.js";
 import { canonicalInput } from "../contract/canonical.js";
-import type { Codec } from "../contract/codec.js";
 import { sentError } from "../contract/codes.js";
 import * as Event from "../contract/Event.js";
 import { encodeUntaggedOf } from "../contract/occurrence.js";
@@ -477,7 +476,9 @@ export const makeWebhooks = (
         pushed(
           (from) =>
             Stream.unwrap(
-              Effect.map(subscription.feed.stream(input), (read) => read(from))
+              Effect.map(subscription.feed.open(input), (opened) =>
+                opened.stream(from)
+              )
             ),
           cursor,
           deliverTo(subscription, confirmation),
@@ -634,9 +635,9 @@ export const makeWebhooks = (
       retryingAt: undefined,
     });
 
-    const keptOf = ({ feed, keyed, input }: Subscribing) =>
+    const keptOf = ({ feed, input }: Subscribing) =>
       Effect.gen(function* () {
-        const { schema } = keyed;
+        const { schema } = feed.keyed;
 
         if (storage === undefined || schema === undefined) {
           return { input: null, identity: null };
@@ -660,8 +661,6 @@ export const makeWebhooks = (
     const restoredFrom = (
       store: Storage,
       feeds: readonly WebhookFeed[],
-      keyed: Keyed,
-      schema: Codec,
       id: string
     ) =>
       Effect.gen(function* () {
@@ -672,8 +671,9 @@ export const makeWebhooks = (
         }
 
         const feed = feeds.find(({ event }) => event.name === record.event);
+        const schema = feed?.keyed.schema;
 
-        if (feed === undefined) {
+        if (feed === undefined || schema === undefined) {
           return;
         }
 
@@ -701,7 +701,7 @@ export const makeWebhooks = (
           onSome: Effect.succeed,
         });
 
-        const principal = keyed.principal(identity);
+        const principal = feed.keyed.principal(identity);
 
         const current = yield* idOf({
           feed,
@@ -756,10 +756,8 @@ export const makeWebhooks = (
         }
       }).pipe(Effect.catchCause(reported));
 
-    const serve = (feeds: readonly WebhookFeed[], keyed: Keyed) =>
+    const serve = (feeds: readonly WebhookFeed[]) =>
       Effect.gen(function* () {
-        const { schema } = keyed;
-
         const namesake = feeds.filter(
           ({ event }) =>
             served.has(event.name) && served.get(event.name)?.event !== event
@@ -773,17 +771,20 @@ export const makeWebhooks = (
           );
         }
 
-        if (storage !== undefined && feeds.length > 0 && schema === undefined) {
+        const unkept = feeds.filter(({ keyed }) => keyed.schema === undefined);
+
+        if (storage !== undefined && unkept.length > 0) {
           return yield* Effect.die(
             new Error(
-              `Webhook.layer persists webhook subscriptions, but the authentication of ${named(feeds)} has no schema to keep a subscriber's identity by (give its Authentication.make a schema)`
+              `Webhook.layer persists webhook subscriptions, but the authentication of ${named(unkept)} has no schema to keep a subscriber's identity by (give its Authentication.make a schema)`
             )
           );
         }
 
         const twice = feeds.filter(
-          ({ event }) =>
-            served.has(event.name) && served.get(event.name)?.schema !== schema
+          ({ event, keyed }) =>
+            served.has(event.name) &&
+            served.get(event.name)?.schema !== keyed.schema
         );
 
         if (storage !== undefined && twice.length > 0) {
@@ -794,20 +795,18 @@ export const makeWebhooks = (
           );
         }
 
-        for (const { event } of feeds) {
-          served.set(event.name, { event, schema });
+        for (const { event, keyed } of feeds) {
+          served.set(event.name, { event, schema: keyed.schema });
         }
 
-        if (storage === undefined || schema === undefined) {
+        if (storage === undefined) {
           return;
         }
 
         for (const id of storage.ids()) {
           yield* locked(id)(
             Effect.suspend(() =>
-              held.has(id)
-                ? Effect.void
-                : restoredFrom(storage, feeds, keyed, schema, id)
+              held.has(id) ? Effect.void : restoredFrom(storage, feeds, id)
             )
           );
         }

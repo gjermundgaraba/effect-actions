@@ -657,7 +657,7 @@ export function layer(
     Effect.gen(function* () {
       const { bound, feeds } = yield* servedOf(entries, authentication);
 
-      const webhooks = yield* servingWebhooks(feeds, authentication);
+      const webhooks = yield* servingWebhooks(feeds);
 
       const provider =
         authentication === undefined
@@ -683,11 +683,7 @@ export function layer(
       const webhookAnswered = feeds
         .filter(({ event }) => offersWebhook(event))
         .map(
-          (feed) =>
-            [
-              feed.event.name,
-              webhookAnswers(feed, authentication, webhooks),
-            ] as const
+          (feed) => [feed.event.name, webhookAnswers(feed, webhooks)] as const
         );
 
       const byName = {
