@@ -5,6 +5,7 @@ import {
   ErrorReporter,
   Exit,
   Fiber,
+  HashMap,
   Layer,
   Predicate,
   Schema,
@@ -235,10 +236,10 @@ interface ServableTool {
 
 const servableToolsOf = (
   actions: readonly Action.Any[]
-): ReadonlyMap<string, ServableTool> => {
+): HashMap.HashMap<string, ServableTool> => {
   const invalidInputs: string[] = [];
   const misplaced: string[] = [];
-  const servable = new Map<string, ServableTool>();
+  let servable = HashMap.empty<string, ServableTool>();
 
   for (const action of actions) {
     const inputSchema = toolJsonSchema(action.input, true);
@@ -256,7 +257,11 @@ const servableToolsOf = (
       continue;
     }
 
-    servable.set(action.name, { inputSchema, toolSuccess, layout });
+    servable = HashMap.set(servable, action.name, {
+      inputSchema,
+      toolSuccess,
+      layout,
+    });
   }
 
   if (invalidInputs.length > 0) {
@@ -370,20 +375,18 @@ const encoder = (schema: Codec) => {
 
 const registerTools = Effect.fnUntraced(function* (
   bound: Bound,
-  servable: ReadonlyMap<string, ServableTool>,
+  servable: HashMap.HashMap<string, ServableTool>,
   authentication: Authentication | undefined
 ) {
   const registry = yield* McpServer.McpServer;
   const built = yield* Effect.context<unknown>();
 
   for (const [action, dispatched] of bound) {
-    const validated = servable.get(action.name);
+    const { inputSchema, toolSuccess, layout } = HashMap.getUnsafe(
+      servable,
+      action.name
+    );
 
-    if (validated === undefined) {
-      continue;
-    }
-
-    const { inputSchema, toolSuccess, layout } = validated;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const run = wholeOf(dispatched) as ErasedHandler<never>;
 
@@ -492,7 +495,7 @@ const registerTools = Effect.fnUntraced(function* (
 
 const servableEventsOf = (
   events: readonly Event.Any[]
-): ReadonlyMap<string, EventSchemas> => {
+): HashMap.HashMap<string, EventSchemas> => {
   assertOnce("MCP event", events);
 
   const reserved = events.find(({ name }) => name.startsWith("mcp."));
@@ -503,7 +506,9 @@ const servableEventsOf = (
     );
   }
 
-  return new Map(events.map((event) => [event.name, eventSchemasOf(event)]));
+  return HashMap.fromIterable(
+    events.map((event) => [event.name, eventSchemasOf(event)] as const)
+  );
 };
 
 const servingEvents = <P extends readonly McpProtocol.AnyProtocolAdapter[]>(
@@ -537,7 +542,7 @@ const server = <Out, E, R>(
     const registry = yield* McpServer.McpServer;
 
     const namesClaimedByFeatures = registry.tools.flatMap(({ tool }) =>
-      servable.has(tool.name) ? [tool.name] : []
+      HashMap.has(servable, tool.name) ? [tool.name] : []
     );
 
     if (namesClaimedByFeatures.length > 0) {

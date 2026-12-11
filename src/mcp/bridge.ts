@@ -4,6 +4,7 @@ import {
   Duration,
   Effect,
   Exit,
+  HashMap,
   Match,
   Option,
   Predicate,
@@ -111,7 +112,7 @@ export type EventSchemas = Pick<
 
 export interface Serving extends Picked {
   readonly authentication: Authentication | undefined;
-  readonly eventSchemas?: ReadonlyMap<string, EventSchemas> | undefined;
+  readonly eventSchemas: HashMap.HashMap<string, EventSchemas>;
 }
 
 export const eventSchemasOf = (event: Event.Any): EventSchemas => {
@@ -358,8 +359,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
           listedOf(
             feed,
             deliveryOf(feed),
-            serving.eventSchemas?.get(feed.event.name) ??
-              eventSchemasOf(feed.event)
+            HashMap.getUnsafe(serving.eventSchemas, feed.event.name)
           ),
         ])
       );
