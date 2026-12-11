@@ -101,10 +101,4 @@ export const adminRoutes = Layer.mergeAll(
   health
 );
 
-export const builders = Action.layer([
-  status,
-  identity,
-  issues,
-  attachments,
-  admin,
-]);
+export const builders = Action.layer([status, issues, attachments]);

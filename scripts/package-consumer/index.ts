@@ -56,23 +56,22 @@ export const checkTypes = (client: HttpApiClient.ForApi<typeof Http.api>) => {
   return wrong;
 };
 
+export const checkClientTypes = (client: ActionHttp.Client<typeof Http>) => {
+  // @ts-expect-error -- Published declarations must type the client's input.
+  void client.greet({ name: 123 });
+
+  type Greeting = ReturnType<typeof client.greet>;
+
+  // @ts-expect-error -- Published declarations must retain the client's result type.
+  const wrong: Effect.Effect<number, Effect.Error<Greeting>> = client.greet({
+    name: "Ada",
+  });
+
+  return wrong;
+};
+
 const served = await Effect.gen(function* () {
   const client = yield* ActionHttp.client(Http);
-
-  const checkClientTypes = () => {
-    // @ts-expect-error -- Published declarations must type the client's input.
-    void client.greet({ name: 123 });
-
-    type Greeting = ReturnType<typeof client.greet>;
-
-    // @ts-expect-error -- Published declarations must retain the client's result type.
-    const wrong: Effect.Effect<number, Effect.Error<Greeting>> = client.greet({
-      name: "Ada",
-    });
-
-    return wrong;
-  };
-
   const greeting = yield* client.greet({ name: "Ada" });
   const mcp = yield* ActionMcp.client([Greet]);
   const called = yield* mcp.greet({ name: "Ada" });
@@ -90,7 +89,6 @@ const served = await Effect.gen(function* () {
     called,
     listed: listed.status,
     raw: yield* raw.text,
-    checkClientTypes,
   };
 }).pipe(Effect.provide(Testing.layer(routes)), Effect.runPromise);
 
@@ -243,6 +241,19 @@ const guardedRoutes = ActionHttp.layer(GuardedHttp, guarded).pipe(
   Layer.provide(authenticate)
 );
 
+export const checkErrorTypes = (
+  client: ActionHttp.Client<typeof GuardedHttp>
+) =>
+  client.read().pipe(
+    Effect.catchTags({
+      Unauthenticated: () => Effect.succeed(""),
+      Forbidden: () => Effect.succeed(""),
+      InvalidInput: () => Effect.succeed(""),
+    }),
+    // @ts-expect-error -- Published clients must type their failures precisely.
+    Effect.catchTag("Denied", () => Effect.succeed(""))
+  );
+
 const refusals = await Effect.gen(function* () {
   const anonymous = yield* ActionHttp.client(GuardedHttp);
 
@@ -252,21 +263,9 @@ const refusals = await Effect.gen(function* () {
     ),
   });
 
-  const checkErrorTypes = () =>
-    client.read().pipe(
-      Effect.catchTags({
-        Unauthenticated: () => Effect.succeed(""),
-        Forbidden: () => Effect.succeed(""),
-        InvalidInput: () => Effect.succeed(""),
-      }),
-      // @ts-expect-error -- Published clients must type their failures precisely.
-      Effect.catchTag("Denied", () => Effect.succeed(""))
-    );
-
   return {
     unauthenticated: yield* Effect.flip(anonymous.read()),
     forbidden: yield* Effect.flip(client.write()),
-    checkErrorTypes,
   };
 }).pipe(Effect.provide(Testing.layer(guardedRoutes)), Effect.runPromise);
 

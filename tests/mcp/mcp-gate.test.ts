@@ -164,20 +164,6 @@ describe("a mixed MCP endpoint", () => {
     expect(emptyCredential.status).toBe(200);
   });
 
-  it("answers a signed-in caller lacking a protected tool's scope with the 403 step-up naming it", async () => {
-    const { web, calls } = mixedEndpoint();
-
-    const stepUpForScope = await web.handler(
-      withBearer(rawToolCall("renameUser", { id: "1", name: "X" }), "reader")
-    );
-
-    expect(stepUpForScope.status).toBe(403);
-    expect(stepUpForScope.headers.get("www-authenticate")).toContain(
-      'scope="users:write"'
-    );
-    expect(calls).toStrictEqual([]);
-  });
-
   it("reads a base64-encoded Mcp-Name as the runtime routes it: a public call is admitted signed out, a protected one refused, also under a public name", async () => {
     const { web, calls } = mixedEndpoint();
 

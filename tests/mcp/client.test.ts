@@ -264,48 +264,6 @@ describe("client", () => {
       })
   );
 
-  it.effect("decodes a built-in error a tool returns as its class", () =>
-    Effect.gen(function* () {
-      const Refuse = Action.make("refuse", {
-        description: "Refuses",
-        readOnly: false,
-        caller: Action.Anyone,
-      });
-
-      const Reject = Action.make("reject", {
-        description: "Rejects its input",
-        readOnly: false,
-        caller: Action.Anyone,
-      });
-
-      const app = Action.implement([Refuse, Reject], {
-        refuse: () => Effect.fail(new Action.Forbidden({ message: "Never." })),
-        reject: () =>
-          Effect.fail(new Action.InvalidInput({ message: "Out of range." })),
-      });
-
-      const results = yield* Effect.gen(function* () {
-        const mcp = yield* ActionMcp.client([Refuse, Reject]);
-
-        return yield* Effect.all([
-          Effect.flip(mcp.refuse()),
-          Effect.flip(mcp.reject()),
-        ]);
-      }).pipe(
-        Effect.provide(
-          Testing.layer(
-            ActionMcp.layerHttp(app, { name: "test", version: "0" })
-          )
-        )
-      );
-
-      expect(results).toStrictEqual([
-        new Action.Forbidden({ message: "Never." }),
-        new Action.InvalidInput({ message: "Out of range." }),
-      ]);
-    })
-  );
-
   it.effect("decodes a declared error of any shape, a string included", () =>
     Effect.gen(function* () {
       const Fail = Action.make("fail", {

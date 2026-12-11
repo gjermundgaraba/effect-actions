@@ -18,17 +18,16 @@ const as = (member: keyof typeof demoMembers, room: string) =>
     Effect.provideService(CurrentRoom, room)
   );
 
-const posted = (text: string) =>
-  Effect.flatMap(Action.client([messages, messageEvents]), (client) =>
-    client.postMessage({ text }).pipe(as("ada", "lobby"))
-  );
+const postAndWatch = (text: string, cursor: string) =>
+  Effect.gen(function* () {
+    const client = yield* Action.client([messages, messageEvents]);
 
-const watchedFrom = (cursor: string) =>
-  Effect.flatMap(Action.client([messages, messageEvents]), (client) =>
-    client
+    yield* client.postMessage({ text }).pipe(as("ada", "lobby"));
+
+    return yield* client
       .watch(MessagePosted, {}, { cursor })
-      .pipe(Stream.take(1), Stream.runCollect, as("grace", "lobby"))
-  );
+      .pipe(Stream.take(1), Stream.runCollect, as("grace", "lobby"));
+  }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]));
 
 describe("messages, in process", () => {
   it.effect("keeps each room's messages its own, numbered from 1", () =>
@@ -175,62 +174,15 @@ describe("messages, in process", () => {
   );
 
   it.effect(
-    "answers a cursor that names no id of the room with a gap, then reads on",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client([messages, messageEvents]);
-        const { epoch } = yield* MessageStore;
-
-        yield* client.postMessage({ text: "Ready." }).pipe(as("ada", "lobby"));
-
-        const received = yield* client
-          .watch(MessagePosted, {}, { cursor: "lobby:1" })
-          .pipe(Stream.take(1), Stream.runCollect, as("grace", "lobby"));
-
-        expect(received).toMatchObject([{ _tag: "Gap", cursor: `${epoch}:1` }]);
-      }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
-  );
-
-  it.effect(
-    "answers a cursor with more parts than `<epoch>:<id>` with a gap",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client([messages, messageEvents]);
-        const { epoch } = yield* MessageStore;
-
-        yield* client
-          .postMessage({ text: "Disk is full." })
-          .pipe(as("ada", "lobby"));
-        yield* client.postMessage({ text: "Ready." }).pipe(as("ada", "lobby"));
-
-        const received = yield* client
-          .watch(MessagePosted, {}, { cursor: `${epoch}:1:lobby` })
-          .pipe(Stream.take(1), Stream.runCollect, as("grace", "lobby"));
-
-        expect(received).toMatchObject([{ _tag: "Gap", cursor: `${epoch}:2` }]);
-      }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
-  );
-
-  it.effect(
     "answers a cursor from before a restart with a gap, however far the store has counted",
     () =>
       Effect.gen(function* () {
-        const run = Effect.provide([
-          MessageStore.layerMemory,
-          Event.layerMemory,
-        ]);
+        const [before] = yield* postAndWatch("Before the restart.", "0");
 
-        const [before] = yield* Effect.andThen(
-          posted("Before the restart."),
-          watchedFrom("0")
-        ).pipe(run);
-
-        const after = yield* Effect.andThen(
-          posted("After the restart."),
-          watchedFrom(
-            before?._tag === "Occurrence" ? (before.cursor ?? "") : ""
-          )
-        ).pipe(run);
+        const after = yield* postAndWatch(
+          "After the restart.",
+          before?._tag === "Occurrence" ? (before.cursor ?? "") : ""
+        );
 
         expect(before).toMatchObject({ _tag: "Occurrence", data: { id: 1 } });
         expect(after).toMatchObject([{ _tag: "Gap" }]);

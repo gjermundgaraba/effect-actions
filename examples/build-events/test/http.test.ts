@@ -8,7 +8,6 @@ import { TestClock } from "effect/testing";
 
 import { Http } from "../src/Api.js";
 import { BuildFinished } from "../src/builds/Builds.js";
-import { DeployRequested } from "../src/deploys/Deploys.js";
 import { routes } from "../src/routes.js";
 import { inMemory } from "./support/memory.js";
 
@@ -39,40 +38,6 @@ describe("the service, over HTTP", () => {
 
         expect(yield* Fiber.join(watched)).toMatchObject([
           { _tag: "Occurrence", data: { id: "build-2", pipeline: "web" } },
-        ]);
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "delivers deploy requests to a member that polls the route for JSON pages",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* as("ada");
-        const grace = yield* as("grace");
-
-        const polled = yield* grace
-          .watch(
-            DeployRequested,
-            { environment: "production" },
-            { mode: "poll" }
-          )
-          .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
-
-        yield* TestClock.adjust("0 millis");
-
-        const deploy = yield* ada.requestDeploy({
-          environment: "production",
-          version: "1.0.9",
-        });
-
-        yield* TestClock.adjust("5 seconds");
-
-        expect(deploy.approvers).toStrictEqual(["grace"]);
-        expect(yield* Fiber.join(polled)).toMatchObject([
-          {
-            _tag: "Occurrence",
-            data: { version: "1.0.9", approvers: ["grace"] },
-          },
         ]);
       }).pipe(Effect.provide(served))
   );

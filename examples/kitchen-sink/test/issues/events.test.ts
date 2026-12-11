@@ -4,7 +4,6 @@ import * as Event from "@gjermundgaraba/effect-actions/Event";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Fiber, Layer, Queue, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import { RateLimiter } from "effect/persistence";
 import { TestClock } from "effect/testing";
 
 import type { demoMembers } from "../../src/identity/members.js";
@@ -12,13 +11,14 @@ import { issueEvents } from "../../src/issues/events.js";
 import { issues } from "../../src/issues/handlers.js";
 import { IssueChanged } from "../../src/issues/Issues.js";
 import { IssueStore } from "../../src/issues/store.js";
+import { limiter } from "../../src/memory.js";
 import { publicRoutes } from "../../src/routes.js";
 import { as } from "../support/as.js";
 import { services } from "../support/services.js";
 
 const inProcess = Layer.mergeAll(
   IssueStore.layerMemory,
-  RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory)),
+  limiter,
   Event.layerMemory
 );
 

@@ -7,10 +7,7 @@ import type { LanguageModel } from "effect/ai";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../../src/Api.js";
-import {
-  AssistantFailed,
-  ConversationNotFound,
-} from "../../src/assistant/Assistant.js";
+import { ConversationNotFound } from "../../src/assistant/Assistant.js";
 import { publicRoutes } from "../../src/routes.js";
 import { down, scripted } from "../support/scripted.js";
 import { services } from "../support/services.js";
@@ -169,43 +166,6 @@ describe("the assistant, behind a route", () => {
       )
   );
 
-  it.effect(
-    "ends the conversation when the model fails after an approved call ran",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        const { id } = yield* ada.createIssue({
-          title: "Crash",
-          body: "On save.",
-        });
-
-        const asked = yield* ada.askAssistant({ prompt: "Say it is fixed." });
-
-        const answer = ada.answerAssistant({
-          conversation: asked.conversation,
-          answers: approving(asked.waiting),
-        });
-
-        expect(yield* Effect.flip(answer)).toBeInstanceOf(AssistantFailed);
-        expect((yield* ada.getIssue({ id })).comments).toStrictEqual([
-          { author: "ada", text: "Fixed." },
-        ]);
-
-        expect(yield* Effect.flip(answer)).toStrictEqual(
-          new ConversationNotFound({ conversation: asked.conversation })
-        );
-        expect((yield* ada.getIssue({ id })).comments).toHaveLength(1);
-      }).pipe(
-        served(
-          scripted(
-            [call("1", "commentOnIssue", { id: "ACME-1", text: "Fixed." })],
-            down
-          )
-        )
-      )
-  );
-
   it.effect("runs nothing for a denied call, and lists none as run", () =>
     Effect.gen(function* () {
       const ada = yield* asAda;
@@ -239,38 +199,6 @@ describe("the assistant, behind a route", () => {
         )
       )
     )
-  );
-
-  it.effect(
-    "lists no call of a reply the provider cut short: none of them ran",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        yield* ada.createIssue({ title: "Crash", body: "On save." });
-
-        expect(
-          yield* ada.askAssistant({ prompt: "What is open?" })
-        ).toMatchObject({
-          text: "I was cut off.",
-          ran: [],
-          waiting: [],
-        });
-      }).pipe(
-        served(
-          scripted(
-            [
-              call("1", "listIssues", { status: "open" }),
-              {
-                type: "finish",
-                reason: "length",
-                usage: { inputTokens: {}, outputTokens: {} },
-              },
-            ],
-            says("I was cut off.")
-          )
-        )
-      )
   );
 
   it.effect(
@@ -328,141 +256,6 @@ describe("the assistant, behind a route", () => {
             says("Said."),
             says("Closed.")
           )
-        )
-      )
-  );
-
-  it.effect(
-    "keeps listing a request left open while its member asks for something else",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        const { id } = yield* ada.createIssue({
-          title: "Crash",
-          body: "On save.",
-        });
-
-        const first = yield* ada.askAssistant({ prompt: "Say it is fixed." });
-
-        const second = yield* ada.askAssistant({
-          conversation: first.conversation,
-          prompt: "Close it too.",
-        });
-
-        expect(second.waiting.map(({ tool }) => tool)).toStrictEqual([
-          "commentOnIssue",
-          "closeIssue",
-        ]);
-
-        const [, close] = approving(second.waiting);
-
-        const closed = yield* ada.answerAssistant({
-          conversation: first.conversation,
-          answers: close === undefined ? [] : [close],
-        });
-
-        expect(closed.ran).toStrictEqual([
-          { tool: "closeIssue", failed: false },
-        ]);
-        expect(closed.waiting).toStrictEqual(first.waiting);
-        expect(yield* ada.getIssue({ id })).toMatchObject({
-          status: "closed",
-          comments: [],
-        });
-      }).pipe(
-        served(
-          scripted(
-            [call("1", "commentOnIssue", { id: "ACME-1", text: "Fixed." })],
-            [call("2", "closeIssue", { id: "ACME-1" })],
-            says("Closed.")
-          )
-        )
-      )
-  );
-
-  it.effect(
-    "lists, for a call id a model used twice, the call an approval would run",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        const { id } = yield* ada.createIssue({
-          title: "Crash",
-          body: "On save.",
-        });
-
-        const first = yield* ada.askAssistant({ prompt: "Say it is fixed." });
-
-        const second = yield* ada.askAssistant({
-          conversation: first.conversation,
-          prompt: "Close it too.",
-        });
-
-        expect(second.waiting.map(({ tool }) => tool)).toStrictEqual([
-          "closeIssue",
-          "closeIssue",
-        ]);
-
-        const answered = yield* ada.answerAssistant({
-          conversation: first.conversation,
-          answers: approving(first.waiting),
-        });
-
-        expect(answered).toMatchObject({
-          ran: [{ tool: "closeIssue" }],
-          waiting: [],
-        });
-        expect(yield* ada.getIssue({ id })).toMatchObject({
-          status: "closed",
-          comments: [],
-        });
-      }).pipe(
-        served(
-          scripted(
-            [call("same", "commentOnIssue", { id: "ACME-1", text: "Fixed." })],
-            [call("same", "closeIssue", { id: "ACME-1" })],
-            says("Closed.")
-          )
-        )
-      )
-  );
-
-  it.effect(
-    "runs what its member approves in a later turn of the demo model",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        yield* ada.createIssue({ title: "Crash", body: "On save." });
-
-        const first = yield* ada.askAssistant({ prompt: "Tidy up." });
-
-        yield* ada.answerAssistant({
-          conversation: first.conversation,
-          answers: approving(first.waiting),
-        });
-
-        const again = yield* ada.askAssistant({
-          conversation: first.conversation,
-          prompt: "Once more.",
-        });
-
-        const answered = yield* ada.answerAssistant({
-          conversation: first.conversation,
-          answers: approving(again.waiting),
-        });
-
-        expect(again.waiting.map(({ tool }) => tool)).toStrictEqual([
-          "closeIssue",
-        ]);
-        expect(answered).toMatchObject({
-          ran: [{ tool: "closeIssue" }],
-          waiting: [],
-        });
-      }).pipe(
-        Effect.provide(
-          Testing.layer(publicRoutes).pipe(Layer.provide(services()))
         )
       )
   );

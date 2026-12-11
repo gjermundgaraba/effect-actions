@@ -4,7 +4,6 @@ import { Effect, Layer } from "effect";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
-import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { authenticate } from "../support/app/authentication.js";
 import { authorize, CurrentActor } from "../support/app/authorization.js";
 import { Http, Login } from "../support/app/binding.js";
@@ -68,11 +67,7 @@ const makeApp = () => {
     })
   ).pipe(Layer.provide(authenticate));
 
-  const tools = ActionToolkit.make(app, {
-    contracts: [GetUser, RenameUser, Double],
-  });
-
-  return { routes, tools, builds: () => builds };
+  return { routes, builds: () => builds };
 };
 
 describe("overlapping surfaces", () => {

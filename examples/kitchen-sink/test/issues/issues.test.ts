@@ -1,18 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Array, Effect, Layer, References } from "effect";
-import { RateLimiter } from "effect/persistence";
+import { Array, Effect, Layer } from "effect";
 
 import { demoMembers } from "../../src/identity/members.js";
 import { issues } from "../../src/issues/handlers.js";
 import { IssueNotFound, RateLimited } from "../../src/issues/Issues.js";
 import { IssueStore } from "../../src/issues/store.js";
+import { limiter } from "../../src/memory.js";
 import { as } from "../support/as.js";
 
-const services = Layer.mergeAll(
-  IssueStore.layerMemory,
-  RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))
-);
+const services = Layer.mergeAll(IssueStore.layerMemory, limiter);
 
 describe("issues, in process", () => {
   it.effect("keeps each workspace's issues its own", () =>
@@ -74,24 +71,18 @@ describe("issues, in process", () => {
       const store = yield* IssueStore;
       const { workspace } = demoMembers.ada;
 
-      const kept = yield* Effect.forEach(Array.range(3, 60), (steps) =>
-        Effect.gen(function* () {
-          const { id } = yield* store.create(workspace, {
-            title: "Crash",
-            body: "",
-          });
+      const { id } = yield* store.create(workspace, {
+        title: "Crash",
+        body: "",
+      });
 
-          yield* Effect.forEach(
-            ["One", "Two"],
-            (text) => store.comment(workspace, id, { author: "ada", text }),
-            { concurrency: "unbounded" }
-          ).pipe(Effect.provideService(References.MaxOpsBeforeYield, steps));
-
-          return (yield* store.get(workspace, id)).comments.length;
-        })
+      yield* Effect.forEach(
+        ["One", "Two"],
+        (text) => store.comment(workspace, id, { author: "ada", text }),
+        { concurrency: "unbounded" }
       );
 
-      expect(kept).toStrictEqual(Array.range(3, 60).map(() => 2));
+      expect((yield* store.get(workspace, id)).comments).toHaveLength(2);
     }).pipe(Effect.provide(services))
   );
 

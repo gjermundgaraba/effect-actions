@@ -83,17 +83,17 @@ export class IssueStore extends Context.Service<
         return issue;
       });
 
-      const changedAtomically = (
+      const change = Effect.fn("IssueStore.change")(function* (
         workspace: string,
         id: string,
         to: (issue: Issue) => Issue,
         kind: (typeof IssueChange.Type)["change"],
         comment?: typeof Comment.Type
-      ): Issue | undefined => {
+      ) {
         const issue = of(workspace).find((candidate) => candidate.id === id);
 
         if (issue === undefined) {
-          return undefined;
+          return yield* new IssueNotFound({ id });
         }
 
         const changed = to(issue);
@@ -110,22 +110,6 @@ export class IssueStore extends Context.Service<
         );
 
         publish(workspace, changed, kind, comment);
-
-        return changed;
-      };
-
-      const change = Effect.fn("IssueStore.change")(function* (
-        workspace: string,
-        id: string,
-        to: (issue: Issue) => Issue,
-        kind: (typeof IssueChange.Type)["change"],
-        comment?: typeof Comment.Type
-      ) {
-        const changed = changedAtomically(workspace, id, to, kind, comment);
-
-        if (changed === undefined) {
-          return yield* new IssueNotFound({ id });
-        }
 
         return changed;
       });

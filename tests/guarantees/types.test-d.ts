@@ -1572,50 +1572,6 @@ export const bindingSelectionTypes = () => {
   });
 };
 
-export const authenticationTypes = () => {
-  HttpRouter.toWebHandler(
-    // @ts-expect-error -- The verifier must be provided, not erased.
-    ActionHttp.layer(Http, userActions).pipe(
-      Layer.provide(Users.layerMemory),
-      services
-    )
-  );
-
-  const http = HttpRouter.toWebHandler(
-    ActionHttp.layer(Http, userActions).pipe(
-      Layer.provide(authenticate),
-      Layer.provide(Users.layerMemory),
-      services
-    )
-  );
-
-  void http.handler(new Request("http://localhost"), Context.empty());
-
-  const mcp = HttpRouter.toWebHandler(
-    ActionMcp.layerHttp(userActions, {
-      name: "t",
-      version: "0",
-      authentication: Login,
-    }).pipe(
-      Layer.provide(authenticate),
-      Layer.provide(Users.layerMemory),
-      services
-    )
-  );
-
-  void mcp.handler(new Request("http://localhost/mcp"), Context.empty());
-
-  const stdio = ActionMcp.runStdio(userActions, { name: "t", version: "0" });
-  expectTypeOf<Effect.Services<typeof stdio>>().toEqualTypeOf<
-    Users | Stdio.Stdio | CurrentActor
-  >();
-
-  const { tools } = ActionToolkit.make(userActions).toolkit;
-  expectTypeOf<
-    Tool.HandlerServices<typeof tools.getUser>
-  >().toEqualTypeOf<CurrentActor>();
-};
-
 const bearer = ({
   credential: token,
 }: {

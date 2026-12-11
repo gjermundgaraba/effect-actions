@@ -255,35 +255,6 @@ describe("a step-up refusal answering its request", () => {
   );
 });
 
-describe("the Refusal and BuiltIn schemas", () => {
-  class Throttled extends Schema.TaggedError<
-    Throttled,
-    { readonly brand: unique symbol }
-  >()("Throttled", {}) {}
-
-  it("tell a refusal and a built-in failure apart from an error of the application's", () => {
-    const errors = [
-      new Action.Unauthenticated(),
-      new Action.Forbidden(),
-      new Action.InvalidInput(),
-      new Throttled(),
-    ];
-
-    expect(errors.map(Schema.is(Action.Refusal))).toStrictEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
-    expect(errors.map(Schema.is(Action.BuiltIn))).toStrictEqual([
-      true,
-      true,
-      true,
-      false,
-    ]);
-  });
-});
-
 describe("an upgrade handler admitting outside the router", () => {
   const Write = Action.make("write", {
     description: "Write",

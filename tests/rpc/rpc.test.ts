@@ -49,7 +49,7 @@ import { double, status, userActions } from "../support/app/handlers.js";
 import { Users } from "../support/app/users.js";
 import { recorder } from "../support/reporter.js";
 import { sendRawNdjson, valueOrSquashedCause } from "../support/requests.js";
-import { signedInAs } from "../support/rpc.js";
+import { rpcRoutes, signedInAs } from "../support/rpc.js";
 import { recordSpans } from "../support/tracing.js";
 import { inMemoryValuesProtocolTo } from "../support/values.js";
 
@@ -57,16 +57,7 @@ const Rpc = ActionRpc.make([Status, GetUser, RenameUser, Double, WhoAmI], {
   authentication: Login,
 });
 
-const servedAtRpcOverHttp = <A, E, R>(
-  server: Layer.Layer<A, E, R>,
-  serialization: Layer.Layer<RpcSerialization.RpcSerialization> = RpcSerialization.layerNdjson
-) =>
-  server.pipe(
-    Layer.provide(RpcServer.layerProtocolHttp({ path: "/rpc" })),
-    Layer.provide(serialization)
-  );
-
-const routes = servedAtRpcOverHttp(
+const routes = rpcRoutes(
   ActionRpc.layer(Rpc, [status, userActions, double])
 ).pipe(Layer.provide(authenticate));
 
@@ -188,7 +179,7 @@ describe("ActionRpc refusals, in order", () => {
         }
       );
 
-      const server = servedAtRpcOverHttp(
+      const server = rpcRoutes(
         ActionRpc.layer(
           ActionRpc.make([Greet], { authentication: Login }),
           greet
@@ -223,7 +214,7 @@ describe("ActionRpc refusals, in order", () => {
 const serving = (
   serialization: Layer.Layer<RpcSerialization.RpcSerialization>
 ) =>
-  servedAtRpcOverHttp(
+  rpcRoutes(
     ActionRpc.layer(Rpc, [status, userActions, double]),
     serialization
   ).pipe(Layer.provide(authenticate));
@@ -345,7 +336,7 @@ const twice = Action.implement(Twice, () =>
 
 const Faulty = ActionRpc.make([Twice, Status]);
 
-const faulty = servedAtRpcOverHttp(ActionRpc.layer(Faulty, [twice, status]));
+const faulty = rpcRoutes(ActionRpc.layer(Faulty, [twice, status]));
 
 describe("ActionRpc internal errors", () => {
   it.effect(
@@ -378,7 +369,7 @@ describe("ActionRpc internal errors", () => {
         authentication: Login,
       });
 
-      const server = servedAtRpcOverHttp(
+      const server = rpcRoutes(
         ActionRpc.layer(Guarded, [userActions, status], { middleware: [Boom] })
       ).pipe(
         Layer.provide([
@@ -448,10 +439,7 @@ describe("ActionRpc internal errors", () => {
     authentication: Login,
   });
 
-  const callReported = <E, R>(
-    server: Layer.Layer<never, E, R>,
-    outer: Layer.Layer<never> = Layer.empty
-  ) =>
+  const callReported = <E, R>(server: Layer.Layer<never, E, R>) =>
     Effect.gen(function* () {
       const client = yield* ActionRpc.client(Reported);
 
@@ -474,7 +462,7 @@ describe("ActionRpc internal errors", () => {
         Layer.provideMerge(
           RpcClient.layerProtocolHttp({ url: "/rpc" }).pipe(
             Layer.provide(RpcSerialization.layerNdjson),
-            Layer.provideMerge(Testing.layer(server).pipe(Layer.provide(outer)))
+            Layer.provideMerge(Testing.layer(server))
           ),
           Users.layerMemory
         )
@@ -488,9 +476,7 @@ describe("ActionRpc internal errors", () => {
         const reported: string[] = [];
 
         const [undecoded] = yield* callReported(
-          servedAtRpcOverHttp(
-            ActionRpc.layer(Reported, [crashy, userActions])
-          ).pipe(
+          rpcRoutes(ActionRpc.layer(Reported, [crashy, userActions])).pipe(
             Layer.provide(authenticate),
             Layer.provide(ErrorReporter.layer([recorder(reported)]))
           )
@@ -570,7 +556,7 @@ it.effect(
       Effect.scoped,
       Effect.provide(
         inMemoryProtocolTo(
-          servedAtRpcOverHttp(ActionRpc.layer(Refusing, refuse)).pipe(
+          rpcRoutes(ActionRpc.layer(Refusing, refuse)).pipe(
             Layer.provide(ErrorReporter.layer([recorder(reported)])),
             Layer.provide(Layer.succeed(Tracer.Tracer, tracer))
           )
@@ -622,7 +608,7 @@ it.effect(
       Action.implement(Open, () => Effect.succeed("open")),
     ];
 
-    const server = servedAtRpcOverHttp(ActionRpc.layer(Guarded, apps)).pipe(
+    const server = rpcRoutes(ActionRpc.layer(Guarded, apps)).pipe(
       Layer.provide(
         Authentication.layer(Checked, () =>
           Effect.fail(new Offline({ retryAfter: 30 }))
@@ -646,7 +632,7 @@ describe("ActionRpc selection", () => {
     "serves the listed actions only, owing no provider when none is protected",
     () =>
       Effect.gen(function* () {
-        const selected = servedAtRpcOverHttp(
+        const selected = rpcRoutes(
           ActionRpc.layer(Rpc, [status, userActions, double], {
             contracts: [Status],
           })
@@ -695,9 +681,9 @@ describe("ActionRpc selection", () => {
           principal: (actor) => actor.id,
         });
 
-        const server = servedAtRpcOverHttp(
-          ActionRpc.layer(Rpc, userActions)
-        ).pipe(Layer.provide(Authentication.layer(Impostor, verify)));
+        const server = rpcRoutes(ActionRpc.layer(Rpc, userActions)).pipe(
+          Layer.provide(Authentication.layer(Impostor, verify))
+        );
 
         const built = yield* Effect.exit(
           Effect.void.pipe(Effect.provide(Testing.layer(server)))
@@ -761,7 +747,7 @@ describe("ActionRpc layer middleware", () => {
     "provides a request service, and fails with the binding's error, which the client decodes",
     () =>
       Effect.gen(function* () {
-        const server = servedAtRpcOverHttp(
+        const server = rpcRoutes(
           ActionRpc.layer(Limited, tenantName, {
             middleware: [ResolveTenant, LimitOnXLimitHeader],
           })
@@ -793,9 +779,9 @@ describe("ActionRpc layer middleware", () => {
     "takes a request service from the router's request context, as an HTTP route does",
     () =>
       Effect.gen(function* () {
-        const server = servedAtRpcOverHttp(
-          ActionRpc.layer(Limited, tenantName)
-        ).pipe(HttpRouter.provideRequest(Layer.succeed(Tenant, "router")));
+        const server = rpcRoutes(ActionRpc.layer(Limited, tenantName)).pipe(
+          HttpRouter.provideRequest(Layer.succeed(Tenant, "router"))
+        );
 
         const answer = yield* Effect.flatMap(
           ActionRpc.client(Limited),
@@ -837,7 +823,7 @@ describe("ActionRpc layer middleware", () => {
 
         class Outer extends RpcMiddleware.Service<Outer>()("rpc-test/Outer") {}
 
-        const server = servedAtRpcOverHttp(
+        const server = rpcRoutes(
           ActionRpc.layer(
             ActionRpc.make([Noted], { authentication: Login }),
             noted,

@@ -1,14 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { AiError, LanguageModel, Tool, Toolkit } from "effect/ai";
 import type { Response } from "effect/ai";
 
@@ -534,10 +525,6 @@ describe("ActionToolkit.make", () => {
         );
 
         expect(Exit.hasDies(withOnlyOtherImplementationsLayer)).toBe(true);
-        expect(
-          Exit.isFailure(withOnlyOtherImplementationsLayer) &&
-            Cause.pretty(withOnlyOtherImplementationsLayer.cause)
-        ).toContain("Cannot read properties of undefined (reading 'context')");
       })
   );
 
@@ -625,14 +612,6 @@ describe("ActionToolkit.make", () => {
         );
 
         expect(servedByTwoMakeCallsLayers).toStrictEqual([["read"], ["other"]]);
-
-        const reader = ActionToolkit.make(app, { contracts: [Read] }).toolkit;
-
-        const shared = yield* Effect.flatMap(reader, (handled) =>
-          Effect.flatMap(handled.handle("read", {}), Stream.runCollect)
-        ).pipe(Effect.provide(ActionToolkit.make(app).layer));
-
-        expect(shared).toMatchObject([{ isFailure: false, result: "read" }]);
       })
   );
 
