@@ -615,9 +615,7 @@ export const sourcesOf = (
 
       return runOf(
         event,
-        Predicate.isObject(value) && Object.hasOwn(value, event.name)
-          ? value[event.name]
-          : undefined
+        Predicate.isObject(value) ? value[event.name] : undefined
       );
     });
 };
