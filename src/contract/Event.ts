@@ -182,14 +182,15 @@ export interface Page<E extends Any> {
 export interface Check<E extends Any, R = never> {
   /**
    * What a subscription sets up upstream while it lasts, such as joining the channel it watches:
-   * a scoped Effect, run as the subscriber, whose finalizer tears it down. A stream on any surface
-   * and an `Action.client` watch hold it from when they open until they end; webhook delivery
-   * sets it up again at each read; a remote poll holds it until `lease` lapses.
+   * a scoped Effect, run as the subscriber, whose finalizer tears it down. A stream, a webhook
+   * delivery and an `Action.client` watch hold it from when they open until they end; a remote
+   * caller's poll, and a stream `ActionEntity.reaching` serves by polling the entity, hold it one
+   * per principal and input, run as the first of that principal's callers, until `lease` lapses.
    *
    * **Gotchas**
    *
-   * - A remote poll's hook is one per principal and input, run as the first of that principal's callers to poll, and stays up until `lease` lapses after that principal's last poll, so a subscriber that stops polling keeps it that long.
-   * - Webhook delivery tears it down as each read ends, a failure included, and sets it up again as it reads again, so a hook that joins a channel leaves it between those reads.
+   * - A webhook delivery releases it when a read fails or the subscription is refreshed, and sets it up again as delivery resumes, so a hook that joins a channel leaves it meanwhile.
+   * - A subscriber that stops polling keeps its hook up until `lease` lapses after its principal's last poll.
    */
   readonly subscription?:
     | ((
@@ -197,8 +198,8 @@ export interface Check<E extends Any, R = never> {
       ) => Effect.Effect<void, never, R | Scope.Scope>)
     | undefined;
   /**
-   * How long a remote poll's `subscription` stays up after that principal's last poll of that
-   * input; defaults to 5 minutes. Only polls served to a remote caller read it.
+   * How long a remote poll keeps `subscription` up after its principal's last poll of that input;
+   * defaults to 5 minutes.
    */
   readonly lease?: Duration.Input | undefined;
   readonly key?:
