@@ -1,4 +1,12 @@
-import { Context, Effect, Layer, Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  ErrorReporter,
+  Layer,
+  Predicate,
+  Scope,
+} from "effect";
 import type { FileSystem, Path, Schema, Types } from "effect";
 import type {
   Etag,
@@ -21,6 +29,7 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
+import type { HttpApiError } from "effect/http-api";
 
 import { providerOf, schemesOf } from "../authentication/provider.js";
 import type {
@@ -35,6 +44,7 @@ import type {
   ServerBuildServices,
   VerifierError,
 } from "../authentication/provider.js";
+import { isRefusal, plain, responseOf } from "../authentication/refusal.js";
 import type * as Action from "../contract/Action.js";
 import { inputParseOptions } from "../contract/call.js";
 import { Anyone } from "../contract/caller.js";
@@ -43,6 +53,11 @@ import type { ErasedValue } from "../contract/codec.js";
 import { bindingErrors, bindingOf, eventErrors } from "../contract/declared.js";
 import type { Certain, Declaring, ErrorsOf } from "../contract/declared.js";
 import { Dispatched } from "../contract/dispatch.js";
+import {
+  InvalidInput,
+  isUnavailable,
+  Unavailable,
+} from "../contract/errors.js";
 import type { BuiltIn, BuiltIns } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import type { BuildError, Contract } from "../contract/implementation.js";
@@ -78,8 +93,6 @@ import {
   webhookEndpointsOf,
 } from "./events.js";
 import type { sentOf } from "./events.js";
-import { credentialNames } from "./redacted.js";
-import { SchemaErrors, schemaErrors } from "./schema-errors.js";
 import {
   answeredWithProgress,
   answeringElements,
@@ -88,7 +101,6 @@ import {
   progressStreamOf,
 } from "./streamed.js";
 import type { SuccessOf } from "./streamed.js";
-import { RetryAfter, retryAfter } from "./unavailable.js";
 
 export type { Client } from "./client.js";
 
@@ -324,9 +336,53 @@ export interface Binding<
   readonly api: Api<Actions, E, D, Events>;
 }
 
-interface Request {
-  readonly payload: ErasedValue;
-}
+const credentialNames = (
+  authentication: Pick<Authentication, "security"> | undefined
+): HttpApi.RedactedNames["Service"] => {
+  const keys = Object.values(authentication?.security ?? {}).filter(
+    (security) => Predicate.isTagged(security, "ApiKey")
+  );
+
+  return {
+    query: keys.filter(({ in: at }) => at === "query").map(({ key }) => key),
+    headers: keys.filter(({ in: at }) => at === "header").map(({ key }) => key),
+  };
+};
+
+const responseEncodingKinds: ReadonlySet<
+  HttpApiError.HttpApiSchemaError["kind"]
+> = new Set(["Body", "ResponseHeaders"]);
+
+class SchemaErrors extends HttpApiMiddleware.Service<SchemaErrors>()(
+  "effect-actions/http/SchemaErrors",
+  { error: [InvalidInput] }
+) {}
+
+const schemaErrors = HttpApiMiddleware.layerSchemaErrorTransform(
+  SchemaErrors,
+  (failure) =>
+    Effect.fail(
+      responseEncodingKinds.has(failure.kind)
+        ? failure
+        : InvalidInput.fromSchemaError(failure.cause)
+    )
+);
+
+class RetryAfter extends HttpApiMiddleware.Service<RetryAfter>()(
+  "effect-actions/http/RetryAfter"
+) {}
+
+const retryAfter = Layer.succeed(RetryAfter, (route) =>
+  route.pipe(
+    Effect.catchIf(isRefusal, (error) => Effect.succeed(plain(error))),
+    Effect.catchIf(isUnavailable, (error) =>
+      Effect.as(
+        ErrorReporter.report(Cause.fail(error)),
+        responseOf(Unavailable, error)
+      )
+    )
+  )
+);
 
 const mountSegments = (prefix: `/${string}` | undefined): readonly string[] =>
   (prefix ?? "/api").split("/").filter((segment) => segment !== "");
@@ -556,18 +612,17 @@ class JsonContentType extends HttpApiMiddleware.Service<JsonContentType>()(
   "effect-actions/ActionHttp/JsonContentType"
 ) {}
 
-const jsonContentType = () =>
-  Layer.succeed(JsonContentType, (route) =>
-    Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-      request.headers["content-type"] === undefined
-        ? Effect.succeed(
-            HttpServerResponse.text("Unsupported content-type: none", {
-              status: 415,
-            })
-          )
-        : route
-    )
-  );
+const jsonContentType = Layer.succeed(JsonContentType, (route) =>
+  Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+    request.headers["content-type"] === undefined
+      ? Effect.succeed(
+          HttpServerResponse.text("Unsupported content-type: none", {
+            status: 415,
+          })
+        )
+      : route
+  )
+);
 
 /**
  * Serve the binding's actions and event types among `implementations` in one layer, or those its
@@ -682,47 +737,41 @@ export function layer(
           )
       );
 
-      const webhookAnswered = feeds
-        .filter(({ event }) => offersWebhook(event))
-        .map(
-          (feed) => [feed.event.name, webhookAnswers(feed, webhooks)] as const
-        );
+      const byName = Object.fromEntries([
+        ...bound.map(([action, dispatched]) => {
+          const answer = answerOf(dispatched);
 
-      const byName = {
-        ...Object.fromEntries(
-          bound.map(([action, dispatched]) => {
-            const answer = answerOf(dispatched);
+          return [
+            action.name,
+            (request: { readonly payload: ErasedValue }) =>
+              answer(request.payload),
+          ] as const;
+        }),
+        ...feeds.flatMap((feed) => {
+          const routes: Array<readonly [string, unknown]> = [
+            [feed.event.name, answering(feed)],
+          ];
 
-            return [
-              action.name,
-              (request: Request) => answer(request.payload),
-            ] as const;
-          })
-        ),
-        ...Object.fromEntries(
-          feeds.map((feed) => [feed.event.name, answering(feed)] as const)
-        ),
-        ...Object.fromEntries(
-          webhookAnswered.map(
-            ([eventName, { subscribe }]) =>
+          if (offersWebhook(feed.event)) {
+            const { subscribe, unsubscribe } = webhookAnswers(feed, webhooks);
+
+            routes.push(
               [
-                `${eventName}/subscribe`,
+                `${feed.event.name}/subscribe`,
                 ({ payload }: { readonly payload: AnyWebhookSubscription }) =>
                   subscribe(payload),
-              ] as const
-          )
-        ),
-        ...Object.fromEntries(
-          webhookAnswered.map(
-            ([eventName, { unsubscribe }]) =>
+              ],
               [
-                `${eventName}/unsubscribe`,
+                `${feed.event.name}/unsubscribe`,
                 ({ payload }: { readonly payload: AnyWebhookCancellation }) =>
                   unsubscribe(payload),
-              ] as const
-          )
-        ),
-      };
+              ]
+            );
+          }
+
+          return routes;
+        }),
+      ]);
 
       return HttpApiBuilder.group(
         api.annotate(
@@ -739,7 +788,7 @@ export function layer(
         Layer.provide([
           schemaErrors,
           retryAfter,
-          jsonContentType(),
+          jsonContentType,
           protecting,
           ...hostProvidedMiddleware,
         ]),

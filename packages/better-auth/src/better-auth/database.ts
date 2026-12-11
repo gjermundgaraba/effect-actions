@@ -81,19 +81,17 @@ const end = async (open: Open | undefined, commit: boolean) => {
   }
 };
 
+const noop = async () => {
+  await Promise.resolve();
+};
+
 const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
   const opened = new WeakMap<DatabaseConnection, Open>();
 
   return {
-    init: async () => {
-      await Promise.resolve();
-    },
-    destroy: async () => {
-      await Promise.resolve();
-    },
-    releaseConnection: async () => {
-      await Promise.resolve();
-    },
+    init: noop,
+    destroy: noop,
+    releaseConnection: noop,
     acquireConnection: async () => {
       const caller = await callerOf();
 

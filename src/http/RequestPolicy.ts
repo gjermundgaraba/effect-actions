@@ -22,19 +22,6 @@ interface Seen {
   readonly origin: string | undefined;
 }
 
-const authorityOf = (target: string): string | undefined => {
-  const authority = target.indexOf("://");
-
-  if (authority === -1) {
-    return undefined;
-  }
-
-  const rest = target.slice(authority + 3);
-  const stop = rest.search(/[/?#]/u);
-
-  return stop === -1 ? rest : rest.slice(0, stop);
-};
-
 const forbidden = HttpServerResponse.text("Forbidden", { status: 403 });
 
 /**
@@ -57,7 +44,7 @@ export const make = (options: Options) => {
   ]);
 
   const decide = (request: Seen): boolean => {
-    if ((request.host ?? authorityOf(request.target)) !== host) {
+    if ((request.host ?? URL.parse(request.target)?.host) !== host) {
       return false;
     }
 

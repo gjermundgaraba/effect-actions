@@ -31,9 +31,7 @@ export type AccessTokenOptions = Omit<
 export const accessToken =
   (published: AccessTokenOptions) =>
   (
-    auth: Instance & {
-      readonly $context: Promise<{ readonly baseURL: string }>;
-    }
+    auth: Instance
   ): Effect.Effect<Resolver<JWTPayload, Authentication.ProtectedResource>> =>
     Effect.promise(async () => {
       const actions = oauthProviderResourceClient(auth).getActions();

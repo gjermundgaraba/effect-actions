@@ -8,11 +8,11 @@ import { Effect } from "effect";
 
 import { NoteStore } from "../notes/store.js";
 
-export const demoUrl = "http://localhost:3000";
+const demoUrl = "http://localhost:3000";
 
 export const serverResource = `${demoUrl}/`;
 
-export const demoOptions = {
+const demoOptions = {
   baseURL: demoUrl,
   secret: "a-demo-secret-that-a-deployment-reads-from-config",
   emailAndPassword: { enabled: true },

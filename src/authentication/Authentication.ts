@@ -6,8 +6,9 @@ import {
   Match,
   Predicate,
   Redacted,
+  Schema,
 } from "effect";
-import type { Array as Arr, Schema, Scope } from "effect";
+import type { Array as Arr, Scope } from "effect";
 import {
   HttpEffect,
   HttpRouter,
@@ -21,7 +22,7 @@ import type { Codec } from "../contract/codec.js";
 import {
   assertDistinctTags,
   errorList,
-  gateErrors,
+  errorSchemas,
 } from "../contract/declared.js";
 import type { ErrorsOf } from "../contract/declared.js";
 import {
@@ -44,14 +45,12 @@ import type {
   Scheme,
   Schemes,
   Security,
-  VerifierFailure,
 } from "./provider.js";
 import {
   answer,
   answerStepUp,
   bearer,
   challenge,
-  declaredResponse,
   isRefusal,
   plain,
   responseOf,
@@ -93,29 +92,15 @@ export interface ProtectedResource {
 }
 
 const metadataUrlOf = (options: ProtectedResource): URL => {
-  const resource = new URL(options.resource);
-  const url = new URL(resource);
-  url.pathname = `/.well-known/oauth-protected-resource${resource.pathname === "/" ? "" : resource.pathname}`;
+  const url = new URL(options.resource);
+  url.pathname = `/.well-known/oauth-protected-resource${url.pathname === "/" ? "" : url.pathname}`;
 
   return url;
 };
 
-interface Named {
-  readonly scope: string | undefined;
-  readonly metadataUrl: string | undefined;
-}
-
-const namedOf = (options: ProtectedResource | undefined): Named => ({
-  scope: options?.scopesRequired?.join(" "),
-  metadataUrl: options === undefined ? undefined : metadataUrlOf(options).href,
-});
-
 const assertPublishableResource = (
   oauth: boolean,
-  options:
-    | ProtectedResource
-    | Effect.Effect<unknown, unknown, unknown>
-    | undefined
+  options: ProtectedResource | undefined
 ): void => {
   if (options === undefined) {
     return;
@@ -125,10 +110,6 @@ const assertPublishableResource = (
     throw new Error(
       "A protected resource is published only for a Bearer scheme: drop `protectedResource`, or authenticate with a Bearer descriptor"
     );
-  }
-
-  if (Effect.isEffect(options)) {
-    return;
   }
 
   for (const key of ["scopesSupported", "scopesRequired"] as const) {
@@ -228,7 +209,7 @@ const refusingOf = (
   const declared =
     authentication === undefined
       ? []
-      : gateErrors(authentication, authentication.identity);
+      : errorSchemas([Unavailable, ...authentication.error]);
 
   const schemes = schemesOf({
     name,
@@ -239,7 +220,10 @@ const refusingOf = (
 
   assertPublishableResource(oauth, resource);
 
-  const { scope, metadataUrl } = namedOf(resource);
+  const scope = resource?.scopesRequired?.join(" ");
+
+  const metadataUrl =
+    resource === undefined ? undefined : metadataUrlOf(resource).href;
 
   const challengeOf = (scheme: Scheme, chosen: Scheme | undefined) =>
     isBearer(scheme.security)
@@ -273,8 +257,15 @@ const refusingOf = (
       return challenges.length === 0 ? undefined : challenges.join(", ");
     },
     refused,
-    response: (error) =>
-      isRefusal(error) ? refused(error) : declaredResponse(declared, error),
+    response: (error) => {
+      if (isRefusal(error)) {
+        return refused(error);
+      }
+
+      const schema = declared.find((each) => Schema.is(each)(error));
+
+      return schema === undefined ? undefined : responseOf(schema, error);
+    },
     answeringStepUp: (route) =>
       oauth ? answerStepUp(route, metadataUrl) : route,
   };
@@ -699,7 +690,7 @@ export function layer(
           )
       );
 
-      const refuse = (error: VerifierFailure) =>
+      const refuse = (error: unknown) =>
         Effect.suspend(() => {
           const response = refusing.response(error);
 

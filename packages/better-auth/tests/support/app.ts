@@ -9,7 +9,6 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, organization } from "better-auth/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
-import type { Scope } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
@@ -33,34 +32,12 @@ const shared = {
   logger: { disabled: true },
 };
 
-const failing = { database: false };
-
-const memoryDatabase = () => {
-  let sessions: unknown[] = [];
-
-  return memoryAdapter(
-    Object.defineProperty({}, "session", {
-      enumerable: true,
-      get: () => {
-        if (failing.database) {
-          throw new Error("The database is unreachable");
-        }
-
-        return sessions;
-      },
-      set: (rows: unknown[]) => {
-        sessions = rows;
-      },
-    })
-  );
-};
-
 export const apiKeyHeader = "x-team-key";
 
 const plugged = () =>
   betterAuth({
     ...shared,
-    database: memoryDatabase(),
+    database: memoryAdapter({}),
     plugins: [
       organization(),
       apiKey({
@@ -71,7 +48,7 @@ const plugged = () =>
     ],
   });
 
-export interface Signed {
+interface Signed {
   readonly user: { readonly id: string; readonly email: string };
 }
 
@@ -79,18 +56,7 @@ export type Tested = BetterAuth.Instance & {
   readonly $Infer: { readonly Session: Signed };
 };
 
-const memoryBreaking: Effect.Effect<void, never, Scope.Scope> =
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      failing.database = true;
-    }),
-    () =>
-      Effect.sync(() => {
-        failing.database = false;
-      })
-  );
-
-export const app = <A extends Tested, R = never>(
+const app = <A extends Tested, R = never>(
   name: string,
   instance: A | Effect.Effect<A, never, R>
 ) => {
@@ -122,8 +88,7 @@ export const app = <A extends Tested, R = never>(
       BetterAuth.layer(Login, Auth, ({ found: { user } }) =>
         Effect.succeed({ id: user.id, email: user.email })
       )
-    ),
-    Layer.provideMerge(Auth.layer)
+    )
   );
 
   return { Auth, Http, routes };
@@ -136,7 +101,6 @@ const memoryServed = <A extends Tested>(name: string, instance: A) => {
     Auth,
     Http,
     served: CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer)),
-    breaking: memoryBreaking,
   };
 };
 
@@ -145,7 +109,7 @@ export const secureApp = memoryServed(
   betterAuth({
     ...shared,
     advanced: { useSecureCookies: true },
-    database: memoryDatabase(),
+    database: memoryAdapter({}),
   })
 );
 
@@ -154,7 +118,7 @@ export const dynamicApp = memoryServed(
   betterAuth({
     ...shared,
     baseURL: { allowedHosts: ["localhost"] },
-    database: memoryDatabase(),
+    database: memoryAdapter({}),
   })
 );
 

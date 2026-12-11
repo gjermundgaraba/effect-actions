@@ -41,7 +41,7 @@ export interface Instance {
     readonly [endpoint: string]: (context: never) => Promise<unknown>;
   };
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<unknown>;
+  readonly $context: Promise<{ readonly baseURL: string }>;
   readonly $Infer: { readonly Session: unknown };
 }
 
@@ -543,11 +543,11 @@ type GetSession = (context: {
   readonly returnHeaders: true;
 }) => Promise<Lookup<never>>;
 
-const defaultLookup = (auth: Instance): Effect.Effect<Resolver<never>> => {
+const defaultLookup = (auth: Instance): Resolver<never> => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const getSession = auth.api["getSession"] as GetSession;
 
-  return Effect.succeed({
+  return {
     resolve: async (request: Request) =>
       await getSession({
         request,
@@ -555,7 +555,7 @@ const defaultLookup = (auth: Instance): Effect.Effect<Resolver<never>> => {
         asResponse: false,
         returnHeaders: true,
       }),
-  });
+  };
 };
 
 const forward = (headers: Headers | undefined) => {
@@ -687,7 +687,7 @@ export const layer = <
         }
       }
 
-      const fallback = yield* defaultLookup(instance);
+      const fallback = defaultLookup(instance);
 
       const protectedResource = [...resolvers.values()].find(
         (resolver) => resolver.protectedResource !== undefined
