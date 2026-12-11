@@ -14,11 +14,7 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import {
-  HttpApiBuilder,
-  HttpApiMiddleware,
-  HttpApiSecurity,
-} from "effect/http-api";
+import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
 
 import type { Errors } from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
@@ -45,7 +41,6 @@ import type {
   Scheme,
   Schemes,
   Security,
-  SecurityMiddleware,
   VerifierFailure,
 } from "./provider.js";
 import {
@@ -478,14 +473,6 @@ export const make = <
     "~provider": Context.Service<Provider<I, Name>, Runtime>(
       `effect-actions/Authentication/Provider/${name}`
     ),
-    "~middleware": HttpApiMiddleware.Service<
-      SecurityMiddleware<I, Name>,
-      { provides: I }
-    >()(`effect-actions/Authentication/Security/${name}`, {
-      security: Object.fromEntries(
-        schemes.map(({ key, security: scheme }) => [key, scheme])
-      ),
-    }),
     "~verified": Context.Service<never, unknown>(
       `effect-actions/Authentication/Verified/${name}`
     ),

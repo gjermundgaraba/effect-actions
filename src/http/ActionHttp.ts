@@ -22,7 +22,7 @@ import {
   OpenApi,
 } from "effect/http-api";
 
-import { providerOf } from "../authentication/provider.js";
+import { providerOf, schemesOf } from "../authentication/provider.js";
 import type {
   Any as Authentication,
   DescriptorOf,
@@ -389,14 +389,6 @@ const withinLayerMiddleware = (
   return within;
 };
 
-interface Building {
-  readonly sent?: typeof servedSent | undefined;
-  readonly decorate: (
-    endpoint: Route,
-    contract: Called
-  ) => HttpApiEndpoint.Constraint;
-}
-
 const apiOf = (
   mount: readonly string[],
   {
@@ -404,7 +396,16 @@ const apiOf = (
     events,
     ...declaring
   }: Declaring & Pick<AnyHttp, "actions" | "events">,
-  { sent, decorate }: Building
+  {
+    sent,
+    decorate,
+  }: {
+    readonly sent?: typeof servedSent | undefined;
+    readonly decorate: (
+      endpoint: Route,
+      contract: Called
+    ) => HttpApiEndpoint.Constraint;
+  }
 ) => {
   const endpoints = [
     ...actions.map((action) =>
@@ -496,7 +497,20 @@ export function make(
   const { actions, events } = listed(contracts);
   const bound = bindingOf("ActionHttp binding", actions, events, options);
   const mount = mountSegments(options.prefix);
-  const security = bound.authentication?.["~middleware"];
+
+  const security =
+    bound.authentication === undefined
+      ? undefined
+      : HttpApiMiddleware.Service<HttpApiMiddleware.AnyId>()(
+          `effect-actions/Authentication/Security/${bound.authentication.name}`,
+          {
+            security: Object.fromEntries(
+              schemesOf(bound.authentication).map(
+                ({ key, security: scheme }) => [key, scheme]
+              )
+            ),
+          }
+        );
 
   const secured = (endpoint: Route, { caller }: Called) =>
     security === undefined || caller === Anyone
@@ -655,8 +669,8 @@ export function layer(
           ? undefined
           : yield* providerOf(authentication);
 
-      const security =
-        authentication === undefined || provider === undefined
+      const protecting =
+        provider === undefined
           ? Layer.empty
           : Layer.succeed(Protected, provider.route);
 
@@ -726,7 +740,7 @@ export function layer(
           schemaErrors,
           retryAfter,
           jsonContentType(),
-          security,
+          protecting,
           ...hostProvidedMiddleware,
         ]),
         buildInEmptyContext

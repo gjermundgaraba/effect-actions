@@ -52,17 +52,6 @@ export interface Provider<I, Name extends string = string> {
   readonly "~effect-actions/Authentication/Name": Name;
 }
 
-export interface SecurityMiddleware<I, Name extends string = string> {
-  readonly "~effect-actions/Authentication/Security": Name;
-  readonly "~effect/http-api/HttpApiMiddleware": {
-    readonly provides: I;
-    readonly requires: never;
-    readonly error: never;
-    readonly clientError: never;
-    readonly requiredForClient: false;
-  };
-}
-
 export interface Runtime {
   readonly descriptor: unknown;
   readonly security: Schemes;
@@ -115,7 +104,6 @@ export interface Descriptor<
   /** `Options.schema` of `make`, how an identity is kept, where given. */
   readonly schema?: Codec | undefined;
   readonly "~provider": Context.Key<Provider<I, Name>, Runtime>;
-  readonly "~middleware": Context.Key<SecurityMiddleware<I, Name>, unknown>;
   readonly "~verified": Context.Key<never, unknown>;
 }
 

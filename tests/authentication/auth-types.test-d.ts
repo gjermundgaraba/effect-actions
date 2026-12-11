@@ -3,10 +3,8 @@ import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import type { Scope } from "effect";
 import type { HttpRouter } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
-import type { HttpApiMiddleware } from "effect/http-api";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
-import type { SecurityMiddleware } from "../../src/authentication/provider.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
@@ -444,20 +442,6 @@ export const publicReaderTypes = () => {
   expectTypeOf<
     HttpRouter.Request.Only<"Requires", Layer.Services<typeof tools>>
   >().toEqualTypeOf<CurrentActor>();
-};
-
-export const securityMiddlewareSpellsEffectsUnexportedMiddlewareMarker = () => {
-  expectTypeOf<
-    SecurityMiddleware<Stranger>
-  >().toExtend<HttpApiMiddleware.AnyId>();
-
-  expectTypeOf<
-    HttpApiMiddleware.Provides<SecurityMiddleware<Stranger>>
-  >().toEqualTypeOf<Stranger>();
-
-  expectTypeOf<
-    HttpApiMiddleware.Requires<SecurityMiddleware<Stranger>>
-  >().toEqualTypeOf<never>();
 };
 
 const Member = Schema.Struct({

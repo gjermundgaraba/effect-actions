@@ -109,7 +109,7 @@ class SteppedUpRefusal extends Context.Service<
   Ref.Ref<Option.Option<Refusal>>
 >()("effect-actions/SteppedUp") {}
 
-export const isStepUp = <E>(error: E): error is E & Refusal =>
+const isStepUp = <E>(error: E): error is E & Refusal =>
   isRefusal(error) &&
   (!Predicate.isTagged(error, "Forbidden") || error.scopes !== undefined);
 

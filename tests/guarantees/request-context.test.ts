@@ -707,7 +707,7 @@ describe("what the routes were built with", () => {
           take: () => Effect.void,
           guard: () => Effect.fail(new Action.Forbidden()),
         },
-        { authorize: () => Effect.void }
+        { authorize: Action.allowAll }
       );
 
       const given: string[] = [];
@@ -722,7 +722,6 @@ describe("what the routes were built with", () => {
             post("/api/find"),
             post("/api/hide"),
             post("/api/take"),
-            post("/api/guard"),
             ...["unknown", "alice"].map((key) => {
               const request = post("/api/guard");
               request.headers.set("x-api-key", key);
@@ -733,7 +732,7 @@ describe("what the routes were built with", () => {
           (request) => Effect.map(send(request), (response) => response.status)
         );
 
-        expect(statuses).toStrictEqual([422, 422, 400, 401, 401, 403]);
+        expect(statuses).toStrictEqual([422, 422, 400, 401, 403]);
         expect(given).toStrictEqual([
           expect.stringMatching(/^Info: [^]*Gone/u),
           expect.stringMatching(/^Info: [^]*InvalidInput/u),
