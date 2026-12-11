@@ -15,15 +15,15 @@ import { canonical, canonicalInput } from "./canonical.js";
 import type { ErasedValue } from "./codec.js";
 import { sha256Hex } from "./digest.js";
 import type * as Event from "./Event.js";
-import { attachmentsOf, Events, reaches } from "./hub.js";
-import type { Checking } from "./hub.js";
+import { attach, Events, reaches } from "./hub.js";
+import type { Checking, Logging, Wakes } from "./hub.js";
 import { makeLeases } from "./lease.js";
 import type { Leases } from "./lease.js";
-import type { Entry, Log, Logged, Read } from "./log.js";
+import type { Entry, Logged, Read } from "./log.js";
 import { memoized, projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
 import { AnyOccurrence, Gap } from "./occurrence.js";
-import { fedOf, pagedFrom } from "./pages.js";
+import { fedOf, pagedFrom, pollFloor } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
 import { reported } from "./reported.js";
 import { Wake } from "./wake.js";
@@ -68,8 +68,6 @@ export interface Run extends Omit<Feed, "event" | "stream" | "admit"> {
 type ErasedSource = Event.Source<Event.Any, unknown>;
 
 export const defaultNextPoll = Duration.seconds(5);
-
-const shortestNextPoll = Duration.seconds(1);
 
 const longestNextPoll = Duration.minutes(5);
 
@@ -138,22 +136,54 @@ const leaseKey = (
     (encoded) => `${subscriber ?? ""}\u0000${encoded}`
   );
 
-const answeredPage = ({
-  answered,
-  items,
-}: {
-  readonly answered: Event.Page<Event.Any>;
+interface Delivery {
   readonly items: ReadonlyArray<ErasedOccurrence | Gap>;
-}): Page =>
-  pageFrom(items, {
-    cursor: answered.cursor,
-    truncated: answered.truncated === true,
-    hasMore: answered.hasMore === true,
-    nextPoll: Duration.clamp(
-      Duration.fromInputUnsafe(answered.nextPoll ?? defaultNextPoll),
-      { minimum: shortestNextPoll, maximum: longestNextPoll }
+  readonly from: string | null;
+  readonly cursor: string | null;
+  readonly truncated: boolean;
+  readonly hasMore: boolean;
+  readonly nextPoll: Duration.Duration;
+}
+
+type Reader = (
+  input: ErasedValue,
+  cursor: string | null,
+  limit: number
+) => Effect.Effect<Delivery, unknown, unknown>;
+
+const pageOfDelivery = ({
+  items,
+  cursor,
+  truncated,
+  hasMore,
+  nextPoll,
+}: Delivery): Page => pageFrom(items, { cursor, truncated, hasMore, nextPoll });
+
+const runFrom = (
+  source: ErasedSource,
+  read: Reader,
+  wakes: Wakes,
+  polls: boolean
+): Run => ({
+  polls,
+  poll: (input, cursor, { maxEvents = logPageSize }) =>
+    Effect.map(read(input, cursor, pageLimit(maxEvents)), pageOfDelivery),
+  stream: (input, cursor) =>
+    Stream.unwrap(
+      Effect.map(Effect.flatMap(keyOf(source, input), wakes), (woken) =>
+        pagedFrom(
+          (at) =>
+            Effect.map(read(input, at, logPageSize), (delivered) => ({
+              ...pageOfDelivery(delivered),
+              fed: fedOf({ ...delivered, to: delivered.cursor }),
+            })),
+          cursor,
+          woken,
+          polls
+        )
+      )
     ),
-  });
+});
 
 const checkRun = (
   event: Event.Any,
@@ -161,45 +191,34 @@ const checkRun = (
   { wakes }: Checking
 ): Run => {
   const occurrenceOf = occurrencesOf(event);
-  const polls = source.notified !== true;
 
-  const read = (input: ErasedValue, cursor: string | null) =>
-    Effect.flatMap(source.check(input, cursor), (answered) =>
-      Effect.map(
-        Effect.forEach(answered.events, (emitted, index) =>
-          occurrenceOf(
-            emitted,
-            index === answered.events.length - 1 ? answered.cursor : cursor
-          )
-        ),
-        (items) => ({ answered, items })
-      )
-    );
-
-  return {
-    polls,
-    poll: (input, cursor) => Effect.map(read(input, cursor), answeredPage),
-    stream: (input, cursor) =>
-      Stream.unwrap(
-        Effect.map(Effect.flatMap(keyOf(source, input), wakes), (woken) =>
-          pagedFrom(
-            (at) =>
-              Effect.map(read(input, at), (delivered) => ({
-                ...answeredPage(delivered),
-                fed: fedOf({
-                  items: delivered.items,
-                  truncated: delivered.answered.truncated === true,
-                  from: at,
-                  to: delivered.answered.cursor,
-                }),
-              })),
-            cursor,
-            woken,
-            polls
-          )
+  return runFrom(
+    source,
+    (input, cursor) =>
+      Effect.flatMap(source.check(input, cursor), (answered) =>
+        Effect.map(
+          Effect.forEach(answered.events, (emitted, index) =>
+            occurrenceOf(
+              emitted,
+              index === answered.events.length - 1 ? answered.cursor : cursor
+            )
+          ),
+          (items) => ({
+            items,
+            from: cursor,
+            cursor: answered.cursor,
+            truncated: answered.truncated === true,
+            hasMore: answered.hasMore === true,
+            nextPoll: Duration.clamp(
+              Duration.fromInputUnsafe(answered.nextPoll ?? defaultNextPoll),
+              { minimum: pollFloor, maximum: longestNextPoll }
+            ),
+          })
         )
       ),
-  };
+    wakes,
+    source.notified !== true
+  );
 };
 
 const currentRun = (
@@ -266,7 +285,7 @@ const currentRun = (
 const logRun = (
   event: Event.Any,
   source: Event.Log<Event.Any, unknown>,
-  log: Log<Event.Emitted<Event.Any>>
+  logging: Logging
 ): Run => {
   const occurrenceOf = occurrencesOf(event);
 
@@ -330,43 +349,24 @@ const logRun = (
       (items) => items.filter(Predicate.isNotUndefined)
     );
 
-  return {
-    polls: false,
-    poll: (input, cursor, { maxEvents = logPageSize }) =>
+  return runFrom(
+    source,
+    (input, cursor, limit) =>
       Effect.flatMap(
-        Effect.all([
-          keyOf(source, input),
-          log.read(cursor, pageLimit(maxEvents)),
-        ]),
+        Effect.all([keyOf(source, input), logging.read(cursor, limit)]),
         ([key, read]) =>
-          Effect.map(received(input, key, read), (items) =>
-            pageFrom(items, {
-              cursor: read.cursor,
-              truncated: read.truncated,
-              hasMore: read.hasMore,
-              nextPoll: defaultNextPoll,
-            })
-          )
+          Effect.map(received(input, key, read), (items) => ({
+            items,
+            from: read.from,
+            cursor: read.cursor,
+            truncated: read.truncated,
+            hasMore: read.hasMore,
+            nextPoll: defaultNextPoll,
+          }))
       ),
-    stream: (input, cursor) =>
-      Stream.unwrap(
-        Effect.map(keyOf(source, input), (key) =>
-          log.follow(cursor, logPageSize).pipe(
-            Stream.mapEffect((read) =>
-              Effect.map(received(input, key, read), (items) =>
-                fedOf({
-                  items,
-                  truncated: read.truncated,
-                  from: read.from,
-                  to: read.cursor,
-                })
-              )
-            ),
-            Stream.flattenIterable
-          )
-        )
-      ),
-  };
+    logging.wakes,
+    false
+  );
 };
 
 const hooked = (
@@ -405,14 +405,14 @@ const runOf = (
   source: ErasedSource
 ): Effect.Effect<Run, never, unknown> =>
   Effect.gen(function* () {
-    const attach = yield* Effect.flatMap(Events, attachmentsOf);
+    const attachments = (yield* Events)[attach];
 
     let run: Run;
 
     if (isCheck(source)) {
-      run = checkRun(event, source, yield* attach.check(event));
+      run = checkRun(event, source, yield* attachments.check(event));
     } else if (isCurrent(source)) {
-      run = currentRun(event, source, yield* attach.check(event));
+      run = currentRun(event, source, yield* attachments.check(event));
     } else {
       if (
         source.log.emit !== undefined &&
@@ -428,7 +428,7 @@ const runOf = (
       run = logRun(
         event,
         source,
-        yield* attach.log(event, source.log, source.log.emit)
+        yield* attachments.log(event, source.log, source.log.emit)
       );
     }
 

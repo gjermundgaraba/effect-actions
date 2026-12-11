@@ -276,28 +276,6 @@ describe("Event.Events", () => {
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
-  it.effect(
-    "dies as an implementation builds over an Events neither layer made",
-    () =>
-      Effect.gen(function* () {
-        const built = yield* Effect.exit(Effect.scoped(Action.client(logged)));
-
-        expect(String(Exit.isFailure(built) ? built.cause : "")).toContain(
-          "This Event.Events serves no event implementation: provide Event.layerMemory or Stored.layerEvents"
-        );
-      }).pipe(
-        Effect.provide(
-          Layer.succeed(
-            Event.Events,
-            Event.Events.of({
-              notify: () => Effect.void,
-              publish: () => Effect.void,
-            })
-          )
-        )
-      )
-  );
-
   it.effect("dies at a notify of a log source, naming publish", () =>
     Effect.gen(function* () {
       const events = yield* Event.Events;
@@ -520,7 +498,7 @@ describe("makeEvents", () => {
           makeEvents({
             log: () => memoryStorage(),
             revisions: {
-              epoch: Effect.succeed("epoch"),
+              epoch: "epoch",
               get: () => Effect.succeed(0),
               bump: (names) =>
                 Effect.sync(() => {

@@ -47,7 +47,7 @@ export const AnyPage = rpcPageWith(Schema.Unknown);
 
 export type Fed = Event.Received<Event.Any> | Checked;
 
-const pollFloor = Duration.seconds(1);
+export const pollFloor = Duration.seconds(1);
 
 export interface Delivered {
   readonly items: ReadonlyArray<Event.Received<Event.Any>>;

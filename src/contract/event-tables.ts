@@ -129,7 +129,7 @@ const revisionTable = "effect_actions_event_revision";
 
 const revisionEpochTable = "effect_actions_event_revision_epoch";
 
-export const changeSignalQuery = `SELECT (SELECT total(count) FROM ${revisionTable}) + (SELECT total(last) FROM ${positionTable}) AS signal`;
+export const changeSignalQuery = `SELECT total(count) AS signal FROM ${revisionTable}`;
 
 const Counts = Schema.Array(Schema.Struct({ count: Schema.Int }));
 
@@ -158,7 +158,7 @@ export const sqlRevisions = (sql: SqlClient.SqlClient) =>
     );
 
     return {
-      epoch: Effect.succeed(epoch),
+      epoch,
       get: (name) =>
         sql`SELECT count FROM ${counts} WHERE name = ${name}`.pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Counts)),
