@@ -4,7 +4,6 @@ import {
   NodeServices,
 } from "@effect/platform-node";
 import * as ActionCli from "@gjermundgaraba/effect-actions/ActionCli";
-import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import { Config, Effect, flow, Option } from "effect";
 import { Command } from "effect/cli";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -46,7 +45,7 @@ const tracker = ActionCli.remote(Http, {
         `${attachment.name}: ${image.mimeType}, ${image.data.byteLength} bytes`,
     },
   },
-  client: Effect.gen(function* () {
+  connection: Effect.gen(function* () {
     const baseUrl = yield* Config.String("TRACKER_URL").pipe(
       Config.withDefault("http://127.0.0.1:3000")
     );
@@ -54,7 +53,7 @@ const tracker = ActionCli.remote(Http, {
     const token = yield* Config.option(Config.Redacted("TRACKER_TOKEN"));
     const workspace = yield* Config.option(Config.String("TRACKER_WORKSPACE"));
 
-    return yield* ActionHttp.client(Http, {
+    return {
       baseUrl,
       transformClient: HttpClient.mapRequest(
         flow(
@@ -68,7 +67,7 @@ const tracker = ActionCli.remote(Http, {
           })
         )
       ),
-    });
+    };
   }),
 });
 

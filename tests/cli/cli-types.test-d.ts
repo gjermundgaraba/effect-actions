@@ -251,21 +251,21 @@ expectTypeOf<
 // @ts-expect-error -- A remote command selects an action of the binding.
 ActionCli.remoteCommand(http, Plain);
 
-const connection = ActionHttp.client(http, {
+const connection = {
   baseUrl: "http://api.example.com",
   transformClient: HttpClient.mapRequest(
     HttpClientRequest.bearerToken("secret")
   ),
-});
+};
 
 const connected = ActionCli.remoteCommand(http, RemoteAction, {
-  client: connection,
+  connection,
   render: String,
 });
 
 const connectedGroup = ActionCli.remote(http, {
   name: "remote",
-  client: connection,
+  connection,
 });
 
 expectTypeOf<
@@ -311,7 +311,7 @@ type RemoteFailure =
   | Schema.SchemaError;
 
 const signedIn = ActionCli.remoteCommand(http, RemoteAction, {
-  client: ActionHttp.client(http, { transformClient: authorizing }),
+  connection: { transformClient: authorizing },
   render: String,
 });
 
@@ -334,7 +334,7 @@ expectTypeOf<Command.Error<typeof remoteGroup>>().toEqualTypeOf<
 const signedInGroup = ActionCli.remote(http, {
   name: "remote",
   contracts: [RemoteAction],
-  client: ActionHttp.client(http, { transformClient: authorizing }),
+  connection: { transformClient: authorizing },
   subcommands: [own],
 });
 
@@ -357,14 +357,12 @@ export const unprovided: Command.Command<
 
 const configured = ActionCli.remote(http, {
   name: "remote",
-  client: Effect.flatMap(Credentials, ({ token }) =>
-    Effect.flatMap(token, (bearer) =>
-      ActionHttp.client(http, {
-        transformClient: HttpClient.mapRequest(
-          HttpClientRequest.bearerToken(bearer)
-        ),
-      })
-    )
+  connection: Effect.flatMap(Credentials, ({ token }) =>
+    Effect.map(token, (bearer) => ({
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.bearerToken(bearer)
+      ),
+    }))
   ),
 });
 
@@ -376,23 +374,11 @@ expectTypeOf<Command.Services<typeof configured>>().toEqualTypeOf<
   HttpClient.HttpClient | Credentials
 >();
 
-const fetched = ActionCli.remoteCommand(http, RemoteAction, {
-  client: Effect.succeed(ActionHttp.fetchClient(http)),
-});
-
-expectTypeOf<Command.Error<typeof fetched>>().toEqualTypeOf<
-  ActionCli.UserError<RemoteFailure>
->();
-
-expectTypeOf<Command.Services<typeof fetched>>().toBeNever();
-
-declare const maybeFetched:
-  | Effect.Effect<ActionHttp.Client<typeof http>>
-  | undefined;
+declare const maybeFetched: Effect.Effect<ActionHttp.ClientOptions> | undefined;
 
 const maybeGroup = ActionCli.remote(http, {
   name: "remote",
-  client: maybeFetched,
+  connection: maybeFetched,
 });
 
 expectTypeOf<
@@ -400,7 +386,7 @@ expectTypeOf<
 >().toEqualTypeOf<HttpClient.HttpClient>();
 
 const maybeCommand = ActionCli.remoteCommand(http, RemoteAction, {
-  client: maybeFetched,
+  connection: maybeFetched,
 });
 
 expectTypeOf<
@@ -409,11 +395,11 @@ expectTypeOf<
 
 const prompting = ActionCli.remote(http, {
   name: "remote",
-  client: Effect.andThen(
+  connection: Effect.andThen(
     Effect.fail(
       new CliError.UserError({ cause: undefined, userMessage: "Sign in first" })
     ),
-    ActionHttp.client(http)
+    Effect.succeed({ baseUrl: "http://api.example.com" })
   ),
 });
 
@@ -476,7 +462,7 @@ const remoteOptions: ActionCli.Options<typeof RemoteAction | typeof Count> = {
 
 const fromAnnotatedOptions = ActionCli.remote(http, {
   ...remoteOptions,
-  client: connection,
+  connection,
 });
 
 expectTypeOf<
@@ -485,17 +471,17 @@ expectTypeOf<
 
 export const unconnected: ActionCli.Options<typeof RemoteAction> = {
   name: "x",
-  // @ts-expect-error -- `make`'s options take no client.
-  client: connection,
+  // @ts-expect-error -- `make`'s options take no connection.
+  connection,
 };
 
 // @ts-expect-error -- A local command runs in process and connects nowhere.
-ActionCli.command(local, One, { client: connection });
+ActionCli.command(local, One, { connection });
 
 // @ts-expect-error -- So does a local aggregate.
-ActionCli.make(local, { name: "local", client: connection });
+ActionCli.make(local, { name: "local", connection });
 
-const optionsBuiltApart = { client: connection };
+const optionsBuiltApart = { connection };
 
 // @ts-expect-error -- A local command's options from a variable.
 ActionCli.command(local, One, optionsBuiltApart);
@@ -533,7 +519,7 @@ expectTypeOf<Command.Services<typeof either>>().toEqualTypeOf<
 ActionCli.remote(http, {
   name: "remote",
   // @ts-expect-error -- A subcommand's options are its syntax alone.
-  commands: { remote: { client: connection } },
+  commands: { remote: { connection } },
 });
 
 class Gone extends Schema.TaggedError<
@@ -822,108 +808,3 @@ const unbuiltGroup = ActionCli.make(unbuilt, { name: "local" });
 expectTypeOf<Command.Error<typeof unbuiltGroup>>().toEqualTypeOf<
   ActionCli.UserError<Action.BuiltIn> | CliError.UserError
 >();
-
-const remoteOnly = Effect.succeed({
-  remote: ({ value }: { value: string }) =>
-    value === "" ? Effect.fail(new Domain()) : Effect.succeed(value),
-});
-
-const remoteGroupOnly = ActionCli.remote(http, {
-  name: "remote",
-  contracts: [RemoteAction],
-  client: remoteOnly,
-});
-
-expectTypeOf<Command.Error<typeof remoteGroupOnly>>().toEqualTypeOf<
-  ActionCli.UserError<Domain>
->();
-
-expectTypeOf<Command.Services<typeof remoteGroupOnly>>().toBeNever();
-
-// @ts-expect-error -- Without `contracts`, the client holds every action of the binding.
-ActionCli.remote(http, { name: "remote", client: remoteOnly });
-
-const countOnly = Effect.succeed({ count: () => Effect.succeed(1) });
-
-ActionCli.remote(http, {
-  name: "remote",
-  contracts: [RemoteAction],
-  // @ts-expect-error -- The client holds each listed action.
-  client: countOnly,
-});
-
-const remoteCommandOnly = ActionCli.remoteCommand(http, RemoteAction, {
-  client: remoteOnly,
-});
-
-expectTypeOf<Command.Error<typeof remoteCommandOnly>>().toEqualTypeOf<
-  ActionCli.UserError<Domain>
->();
-
-// @ts-expect-error -- A remote command's client holds its action.
-ActionCli.remoteCommand(http, RemoteAction, { client: countOnly });
-
-const overridden = Effect.map(ActionHttp.client(http), (full) => ({
-  ...full,
-  count: () => Effect.fail(new OwnFailure()),
-}));
-
-const overriddenRemote = ActionCli.remote(http, {
-  name: "remote",
-  contracts: [RemoteAction],
-  client: overridden,
-});
-
-expectTypeOf<Command.Error<typeof overriddenRemote>>().toEqualTypeOf<
-  ActionCli.UserError<RemoteFailure>
->();
-
-const numberInput = Effect.succeed({
-  remote: (value: number) => Effect.succeed(String(value)),
-});
-
-ActionCli.remote(http, {
-  name: "remote",
-  contracts: [RemoteAction],
-  // @ts-expect-error -- A listed action's method takes its input.
-  client: numberInput,
-});
-
-const renderedRemoteOnly = ActionCli.remote(http, {
-  name: "remote",
-  contracts: [RemoteAction],
-  client: remoteOnly,
-  commands: { remote: { render: (value) => value } },
-});
-
-expectTypeOf<Command.Error<typeof renderedRemoteOnly>>().toEqualTypeOf<
-  ActionCli.UserError<Domain>
->();
-
-const renderedRemoteCommandOnly = ActionCli.remoteCommand(http, RemoteAction, {
-  client: remoteOnly,
-  render: (value) => value,
-});
-
-expectTypeOf<Command.Error<typeof renderedRemoteCommandOnly>>().toEqualTypeOf<
-  ActionCli.UserError<Domain>
->();
-
-ActionCli.remote(http, {
-  name: "remote",
-  // @ts-expect-error -- An unannotated `render` narrows nothing without `contracts`.
-  client: remoteOnly,
-  commands: { remote: { render: (value) => value } },
-});
-
-declare const mayList: {
-  readonly contracts?: ReadonlyArray<typeof RemoteAction>;
-};
-
-ActionCli.remote(http, {
-  name: "remote",
-  ...mayList,
-  // @ts-expect-error -- Nor does `contracts` that may be absent, which selects every action.
-  client: remoteOnly,
-  commands: { remote: { render: (value) => value } },
-});

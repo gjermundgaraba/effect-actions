@@ -2,6 +2,7 @@ import { expectTypeOf } from "@effect/vitest";
 import { Context, Effect, Schema, Stream } from "effect";
 import type { Command } from "effect/cli";
 import { HttpClient } from "effect/http";
+import type { HttpClientError } from "effect/http";
 
 import * as ActionCli from "../../src/cli/ActionCli.js";
 import * as Action from "../../src/contract/Action.js";
@@ -41,15 +42,18 @@ const Follow = Action.make("follow", {
 
 const Http = ActionHttp.make([Follow]);
 
-const client = ActionHttp.client(Http, {
+const connection: ActionHttp.ClientOptions<
+  HttpClientError.HttpClientError,
+  Region
+> = {
   transformClient: HttpClient.mapRequestEffect((request) =>
     Effect.as(Region, request)
   ),
-});
+};
 
-const remoteOne = ActionCli.remoteCommand(Http, Follow, { client });
+const remoteOne = ActionCli.remoteCommand(Http, Follow, { connection });
 
-const remoteAll = ActionCli.remote(Http, { name: "logs", client });
+const remoteAll = ActionCli.remote(Http, { name: "logs", connection });
 
 expectTypeOf<Gone>().toExtend<
   Extract<Command.Error<typeof remoteOne>, ActionCli.UserError>["cause"]

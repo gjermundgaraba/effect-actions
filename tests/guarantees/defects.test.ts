@@ -313,7 +313,7 @@ const surfaces = [
           crash: { died: ["the handler's defect"] },
           leak: { died: ["Leaked", "SchemaError"] },
           count: { died: ["SchemaError"] },
-          brittle: { printed: "Fragile" },
+          brittle: { died: ["Fragile", "SchemaError"] },
           strict: { died: ["Domain", "SchemaError"] },
           garbled: { died: ["the decoder's defect"] },
         })[name]

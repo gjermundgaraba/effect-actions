@@ -550,16 +550,16 @@ it.effect(
 
       const api = ActionCli.remote(Http, {
         name: "api",
-        client: Effect.gen(function* () {
+        connection: Effect.gen(function* () {
           const baseUrl = yield* Config.String("ACME_URL");
           const token = yield* Config.Redacted("ACME_TOKEN");
 
-          return yield* ActionHttp.client(Http, {
+          return {
             baseUrl,
             transformClient: HttpClient.mapRequest(
               HttpClientRequest.bearerToken(token)
             ),
-          });
+          };
         }),
       });
 
@@ -645,12 +645,12 @@ it.effect(
           : await web.handler(request);
       });
 
-      const client = ActionHttp.client(Http, {
+      const connection = {
         baseUrl: "http://api.example.com",
         transformClient: HttpClient.mapRequest(
           HttpClientRequest.bearerToken("secret")
         ),
-      });
+      };
 
       const hostsOwnLogin = Command.make("login", {}, () =>
         Effect.asVoid(
@@ -662,8 +662,8 @@ it.effect(
 
       const cli = Command.make("acme").pipe(
         Command.withSubcommands([
-          ActionCli.remote(Http, { name: "api", client }),
-          ActionCli.remoteCommand(Http, Remote, { name: "double", client }),
+          ActionCli.remote(Http, { name: "api", connection }),
+          ActionCli.remoteCommand(Http, Remote, { name: "double", connection }),
           hostsOwnLogin,
         ])
       );
@@ -719,8 +719,8 @@ it.effect(
         return await web.handler(request);
       });
 
-      const client = ActionHttp.client(Http, {
-        transformClient: (http) =>
+      const connection = {
+        transformClient: (http: HttpClient.HttpClient) =>
           HttpClient.mapRequestEffect(http, (request) =>
             Effect.flatMap(SignIn, ({ token }) => {
               reads += 1;
@@ -737,9 +737,9 @@ it.effect(
               });
             })
           ),
-      });
+      };
 
-      const cli = ActionCli.remote(Http, { name: "acme", client });
+      const cli = ActionCli.remote(Http, { name: "acme", connection });
 
       const run = (token: Option.Option<string>, args: readonly string[]) =>
         printed(exec(cli, args)).pipe(
@@ -784,15 +784,19 @@ it.effect(
         userMessage: "Sign in first",
       });
 
-      const api = Effect.andThen(Effect.fail(signIn), ActionHttp.client(Http));
+      const connection = Effect.fail(signIn);
 
       const own = Command.make("own", {}, () =>
-        Effect.asVoid(api).pipe(ActionCli.toUserError(Http))
+        Effect.asVoid(
+          Effect.flatMap(connection, (options) =>
+            ActionHttp.client(Http, options)
+          )
+        ).pipe(ActionCli.toUserError(Http))
       );
 
       const cli = ActionCli.remote(Http, {
         name: "acme",
-        client: api,
+        connection,
         subcommands: [own],
       });
 
@@ -845,58 +849,4 @@ it.effect("sends a field read from stdin as its flag would send it", () =>
     expect(decoded).toStrictEqual([21, 4]);
     expect(output).toStrictEqual(['"42"']);
   })
-);
-
-it.effect(
-  "calls through a client holding only the methods of the actions it derives",
-  () =>
-    Effect.gen(function* () {
-      const Echo = Action.make("echo", {
-        description: "Echoes its input",
-        readOnly: true,
-        caller: Action.Anyone,
-        input: Schema.Struct({ value: Schema.String }),
-        success: Schema.String,
-      });
-
-      const Both = ActionHttp.make([Remote, Echo]);
-
-      const app = Action.implement([Remote, Echo], {
-        remote: ({ value }) => Effect.succeed(value * 2),
-        echo: ({ value }) => Effect.succeed(value),
-      });
-
-      const remoteOnly = Effect.map(ActionHttp.client(Both), ({ remote }) => ({
-        remote,
-      }));
-
-      const group = ActionCli.remote(Both, {
-        name: "api",
-        contracts: [Remote],
-        client: remoteOnly,
-      });
-
-      const single = ActionCli.remoteCommand(Both, Remote, {
-        client: remoteOnly,
-      });
-
-      const run = <Name extends string, Input, E>(
-        command: Command.Command<
-          Name,
-          Input,
-          unknown,
-          E,
-          HttpClient.HttpClient
-        >,
-        args: readonly string[]
-      ) =>
-        Effect.map(logged(exec(command, args)), ([, logs]) => logs).pipe(
-          Effect.provide(Testing.layer(ActionHttp.layer(Both, app)))
-        );
-
-      expect(yield* run(group, ["remote", "--value", "21"])).toStrictEqual([
-        '"42"',
-      ]);
-      expect(yield* run(single, ["--value", "4"])).toStrictEqual(['"8"']);
-    })
 );

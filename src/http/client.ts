@@ -57,6 +57,10 @@ export interface Options<E = HttpClientError.HttpClientError, R = never> {
    * refreshed as each request is sent `(client) => HttpClient.mapRequestEffect(client, authorize)`.
    * A method also fails with what the returned client fails with beyond an `HttpClientError`, as
    * it is, and requires what it requires.
+   *
+   * **Gotchas**
+   *
+   * - Options held apart from the call whose `transformClient` is the curried `HttpClient.mapRequestEffect(authorize)` do not compile, `No overload matches this call` at `ActionHttp.client` or `Postprocess<…>` not assignable at `ActionCli`'s `connection`: type its parameter, `(client: HttpClient.HttpClient) => …`, or annotate the options `ActionHttp.ClientOptions<E, R>`.
    */
   readonly transformClient?:
     | ((client: HttpClient.HttpClient) => HttpClient.HttpClient.With<E, R>)

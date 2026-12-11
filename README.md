@@ -47,7 +47,7 @@ Serve `routes` with Effect's `HttpRouter.serve` and a platform server, as [examp
 const { toolkit, layer } = ActionToolkit.make(greeting);
 const cli = ActionCli.make(greeting, { name: "greetings" });
 const remote = ActionCli.remoteCommand(Http, Greet, {
-  client: ActionHttp.client(Http, { baseUrl }),
+  connection: { baseUrl },
 });
 const local = Action.client(greeting);
 const rpc = ActionRpc.layer(ActionRpc.make([Greet]), greeting);

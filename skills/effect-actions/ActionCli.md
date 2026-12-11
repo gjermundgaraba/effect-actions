@@ -42,9 +42,9 @@ The aggregate is [assistant/src/commands.ts](node_modules/@gjermundgaraba/effect
 
 ## Call a server from commands
 
-Pass the HTTP binding to `remote`. The program imports the binding alone, never a handler. The connection is the `client` option, an `ActionHttp.client` ([ActionHttp.md](ActionHttp.md#call-the-api-from-effect)), its rules on `ActionCli.Calling`'s `client`, shared by `remote` and `remoteCommand`: [notes-service/src/commands.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/commands.ts) requires a token, mapping its absence to an error that says what to do, and [kitchen-sink/src/cli.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/cli.ts) adds the `X-Workspace` header, reads an optional token for a public command. The host provides `HttpClient` (`NodeHttpClient.layerUndici`) in [notes-service/src/cli.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/cli.ts).
+Pass the HTTP binding to `remote`. The program imports the binding alone, never a handler. Each command builds the binding's `ActionHttp.client` ([ActionHttp.md](ActionHttp.md#call-the-api-from-effect)) from the `connection` option, its options or an Effect of them, its rules on `ActionCli.Connecting`'s `connection`, shared by `remote` and `remoteCommand`: [notes-service/src/commands.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/commands.ts) requires a token, mapping its absence to an error that says what to do, and [kitchen-sink/src/cli.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/cli.ts) adds the `X-Workspace` header, reads an optional token for a public command. The host provides `HttpClient` (`NodeHttpClient.layerUndici`) in [notes-service/src/cli.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/cli.ts).
 
-- **Split one binding into groups of commands**, one `remote` per group with its own `contracts`; what each group's `client` needs is on `ActionCli.Calling`'s `client`.
+- **Split one binding into groups of commands**, one `remote` per group with its own `contracts`, each given the same `connection`.
 - **Test a remote command the same way** as a local one, with `Testing.layer(routes)` provided as its `HttpClient` ([Testing.md](Testing.md#test-routes-in-memory)). Export the command from a module apart from the entrypoint that runs it ([notes-service/test/commands.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/test/commands.test.ts)).
 
 ## Watch events
@@ -53,28 +53,27 @@ Pass the HTTP binding to `remote`. The program imports the binding alone, never 
 
 ```ts example=build-events/src/commands.ts
 import * as ActionCli from "@gjermundgaraba/effect-actions/ActionCli";
-import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import { Config, Effect } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "./Api.js";
 
-const api = Effect.gen(function* () {
+const connection = Effect.gen(function* () {
   const baseUrl = yield* Config.String("BUILDS_URL").pipe(
     Config.withDefault("http://127.0.0.1:3000")
   );
 
   const token = yield* Config.Redacted("BUILDS_TOKEN");
 
-  return yield* ActionHttp.client(Http, {
+  return {
     baseUrl,
     transformClient: HttpClient.mapRequest(
       HttpClientRequest.bearerToken(token)
     ),
-  });
+  };
 });
 
-export const commands = ActionCli.remote(Http, { name: "builds", client: api });
+export const commands = ActionCli.remote(Http, { name: "builds", connection });
 ```
 
 [build-events/test/commands.test.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/test/commands.test.ts) runs a watch and stops it. What a watch prints and fails with is on `make` and `remote`.

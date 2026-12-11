@@ -13,7 +13,7 @@ class MissingToken extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-const api = Effect.gen(function* () {
+const connection = Effect.gen(function* () {
   const baseUrl = yield* Config.String("NOTES_URL").pipe(
     Config.withDefault("http://127.0.0.1:3000")
   );
@@ -28,13 +28,17 @@ const api = Effect.gen(function* () {
     )
   );
 
-  return yield* ActionHttp.client(Http, {
+  return {
     baseUrl,
     transformClient: HttpClient.mapRequest(
       HttpClientRequest.bearerToken(token)
     ),
-  });
+  };
 });
+
+const api = Effect.flatMap(connection, (options) =>
+  ActionHttp.client(Http, options)
+);
 
 const escape = (body: string) => body.replaceAll(/^(?=\\*# )/gmu, "\\");
 
@@ -114,7 +118,7 @@ const importNotes = Command.make(
 
 export const commands = ActionCli.remote(Http, {
   name: "notes",
-  client: api,
+  connection,
   commands: {
     createNote: { stdin: "body" },
     getNote: {
