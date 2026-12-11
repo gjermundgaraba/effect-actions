@@ -87,6 +87,11 @@ interface Confirmed {
   readonly truncated: boolean;
 }
 
+interface ServedFeed {
+  readonly event: Event.Any;
+  readonly schema: Keyed["schema"];
+}
+
 const grantOf = (ttlMs: number | null | undefined, policy: Policy) =>
   Duration.clamp(
     ttlMs === null || ttlMs === undefined
@@ -142,36 +147,127 @@ const idOf = ({ feed, principal, input, delivery: { url } }: Subscription) =>
 const named = (feeds: readonly WebhookFeed[]) =>
   feeds.map(({ event }) => `"${event.name}"`).join(", ");
 
-export const makeWebhooks = (
-  policy: Policy
-): Effect.Effect<
-  Webhooks["Service"],
-  never,
-  Scope.Scope | HttpClient.HttpClient
-> =>
+const heldOf = (fields: Omit<Held, "verifiedAs" | "previous">): Held => ({
+  ...fields,
+  verifiedAs: `${fields.principal}\u0000${fields.url.href}`,
+  previous: undefined,
+});
+
+const asSubscriber = <A, E>(
+  subscription: Held,
+  effect: Effect.Effect<A, E, unknown>
+) =>
+  Effect.updateContext<A, E, unknown, never>(
+    effect,
+    () => subscription.context
+  );
+
+const unexpired = (subscription: Held) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    now < subscription.expiresAt ? Effect.void : Effect.interrupt
+  );
+
+const encodeKept = (storage: Storage | undefined, subscribing: Subscribing) =>
   Effect.gen(function* () {
-    const built = yield* Effect.context<HttpClient.HttpClient>();
+    const { feed, input } = subscribing;
+    const { schema } = feed.keyed;
 
-    const client = HttpClient.mapRequestEffect(
-      yield* HttpClient.HttpClient,
-      (request) => {
-        const url = new URL(request.url);
+    if (storage === undefined || schema === undefined) {
+      return { input: null, identity: null };
+    }
 
-        return trusted(url, policy.allowedCallbacks)
-          ? Effect.succeed(request)
-          : Effect.as(checkedHost(url, policy.dns), request);
-      }
+    const identity = yield* Effect.service(feed.event.caller);
+
+    return {
+      input: yield* Effect.orDie(
+        Schema.encodeUnknownEffect(Schema.toCodecJson(feed.event.input))(input)
+      ),
+      identity: yield* Effect.catch(
+        Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(identity),
+        () => unencoded
+      ),
+    };
+  });
+
+const checkFeeds = (
+  feeds: readonly WebhookFeed[],
+  served: ReadonlyMap<string, ServedFeed>,
+  storage: Storage | undefined
+) => {
+  const namesake = feeds.filter(
+    ({ event }) =>
+      served.has(event.name) && served.get(event.name)?.event !== event
+  );
+
+  if (namesake.length > 0) {
+    return Effect.die(
+      new Error(
+        `Webhook.layer serves ${named(namesake)} for two event types of that name (give each event type a name of its own, or each surface its own Webhook.layer)`
+      )
     );
+  }
 
+  const unkept = feeds.filter(({ keyed }) => keyed.schema === undefined);
+
+  if (storage !== undefined && unkept.length > 0) {
+    return Effect.die(
+      new Error(
+        `Webhook.layer persists webhook subscriptions, but the authentication of ${named(unkept)} has no schema to keep a subscriber's identity by (give its Authentication.make a schema)`
+      )
+    );
+  }
+
+  const twice = feeds.filter(
+    ({ event, keyed }) =>
+      served.has(event.name) && served.get(event.name)?.schema !== keyed.schema
+  );
+
+  if (storage !== undefined && twice.length > 0) {
+    return Effect.die(
+      new Error(
+        `Webhook.layer persists webhook subscriptions, but ${named(twice)} is served by two authentications with different schemas (serve each event with one authentication, or give them one schema)`
+      )
+    );
+  }
+
+  return Effect.void;
+};
+
+interface Registry {
+  readonly held: Map<string, Held>;
+  readonly served: Map<string, ServedFeed>;
+  readonly verified: Map<string, number>;
+  readonly kept: (subscription: Held) => Effect.Effect<void>;
+  readonly dropped: (id: string) => Effect.Effect<void>;
+  readonly ended: (subscription: Held) => Effect.Effect<void>;
+  readonly finished: (subscription: Held) => Effect.Effect<void>;
+  readonly live: (id: string, now: number) => Held | undefined;
+  readonly locked: (
+    id: string
+  ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  readonly remembered: (subscription: Held, now: number) => Effect.Effect<void>;
+  readonly swapHeldWorker: (
+    id: string,
+    next: Held | undefined,
+    worker: Effect.Effect<void, unknown>
+  ) => Effect.Effect<void>;
+}
+
+const dropFrom = (storage: Storage | undefined) => (id: string) =>
+  Effect.sync(() => storage?.mark(id, undefined));
+
+const makeRegistry = (
+  storage: Storage | undefined
+): Effect.Effect<Registry, never, Scope.Scope> =>
+  Effect.gen(function* () {
     const workers = yield* FiberMap.make<string>();
     const held = new Map<string, Held>();
+    const served = new Map<string, ServedFeed>();
+    const verified = new Map<string, number>();
 
-    const served = new Map<
-      string,
-      { readonly event: Event.Any; readonly schema: Keyed["schema"] }
-    >();
-
-    const { storage } = policy;
+    const locks = yield* RcMap.make({
+      lookup: (_id: string) => Semaphore.make(1),
+    });
 
     const holds = (subscription: Held) =>
       held.get(subscription.id) === subscription;
@@ -191,231 +287,7 @@ export const makeWebhooks = (
         }
       });
 
-    const dropped = (id: string) =>
-      Effect.sync(() => storage?.mark(id, undefined));
-
-    const verified = new Map<string, number>();
-
-    const locks = yield* RcMap.make({
-      lookup: (_id: string) => Semaphore.make(1),
-    });
-
-    const transition = healthTransition(Duration.toMillis(policy.retryFor));
-
-    const transitioned = (subscription: Held, event: HealthEvent) =>
-      Effect.suspend(() => {
-        const next = transition(subscription.health, event);
-
-        if (next === subscription.health) {
-          return Effect.void;
-        }
-
-        subscription.health = next;
-
-        return kept(subscription);
-      });
-
-    const locked =
-      (id: string) =>
-      <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        Effect.scoped(
-          Effect.flatMap(RcMap.get(locks, id), (lock) =>
-            lock.withPermits(1)(effect)
-          )
-        );
-
-    const asSubscriber = <A, E>(
-      subscription: Held,
-      effect: Effect.Effect<A, E, unknown>
-    ) =>
-      Effect.updateContext<A, E, unknown, never>(
-        effect,
-        () => subscription.context
-      );
-
-    const post = (subscription: Held, webhookId: string, body: string) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.provideContext(
-          attempt(
-            {
-              url: subscription.url,
-              subscriptionId: subscription.id,
-              webhookId,
-              body,
-              keys:
-                subscription.previous !== undefined &&
-                now < subscription.previous.until
-                  ? [subscription.secret.key, subscription.previous.key]
-                  : [subscription.secret.key],
-            },
-            client
-          ),
-          built
-        )
-      );
-
-    const unexpired = (subscription: Held) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        now < subscription.expiresAt ? Effect.void : Effect.interrupt
-      );
-
-    const retried = ({ health }: Held) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        health._tag === "Failing" && now < health.retryAt
-          ? policy.waitUntil(health.retryAt)
-          : Effect.void
-      );
-
-    const live = (id: string, now: number) => {
-      const subscription = held.get(id);
-
-      return subscription !== undefined && now < subscription.expiresAt
-        ? subscription
-        : undefined;
-    };
-
-    const attempted = (
-      subscription: Held,
-      webhookId: string,
-      body: string
-    ): Effect.Effect<boolean> =>
-      retried(subscription).pipe(
-        Effect.andThen(unexpired(subscription)),
-        Effect.andThen(post(subscription, webhookId, body)),
-        Effect.as(true),
-        Effect.catch(({ category, final }) =>
-          Effect.gen(function* () {
-            const at = yield* Clock.currentTimeMillis;
-
-            yield* transitioned(subscription, {
-              _tag: "AttemptFailed",
-              category,
-              final,
-              at,
-            });
-
-            return subscription.health._tag === "Failing"
-              ? yield* attempted(subscription, webhookId, body)
-              : false;
-          })
-        )
-      );
-
-    const delivered = (subscription: Held, webhookId: string, body: string) =>
-      Effect.flatMap(attempted(subscription, webhookId, body), (accepted) => {
-        if (accepted) {
-          return Effect.as(
-            Effect.flatMap(Clock.currentTimeMillis, (at) =>
-              transitioned(subscription, { _tag: "Delivered", at })
-            ),
-            true
-          );
-        }
-
-        return subscription.health._tag === "Suspended"
-          ? Effect.never
-          : Effect.succeed(false);
-      });
-
-    const gapped = (subscription: Held, cursor: string | null) =>
-      Effect.flatMap(randomToken, (token) =>
-        delivered(
-          subscription,
-          `msg_gap_${token}`,
-          JSON.stringify({ type: "gap", cursor })
-        )
-      );
-
-    const deliverTo = (
-      subscription: Held,
-      confirmation: Deferred.Deferred<Confirmed, unknown>
-    ) => {
-      const encode = encodeUntaggedOf(subscription.feed.event);
-
-      const moved = (cursor: string | null) =>
-        cursor === null || cursor === subscription.watermark
-          ? Effect.void
-          : Effect.andThen(
-              Effect.sync(() => {
-                subscription.watermark = cursor;
-              }),
-              kept(subscription)
-            );
-
-      const confirmed = (cursor: string | null, truncated: boolean) =>
-        Effect.andThen(
-          moved(cursor),
-          Deferred.succeed(confirmation, { cursor, truncated })
-        );
-
-      const skipped = (cursor: string | null) =>
-        Effect.andThen(gapped(subscription, cursor), moved(cursor));
-
-      return (sent: Pushed): Effect.Effect<void, unknown> =>
-        Match.valueTags(sent, {
-          Checked: ({ cursor }) =>
-            Deferred.isDoneUnsafe(confirmation)
-              ? moved(cursor)
-              : confirmed(cursor, false),
-          Gap: ({ cursor }) =>
-            Deferred.isDoneUnsafe(confirmation)
-              ? skipped(cursor)
-              : confirmed(cursor, true),
-          Occurrence: (occurrence) =>
-            Effect.gen(function* () {
-              const body = yield* asSubscriber(
-                subscription,
-                subscription.feed.admit
-              ).pipe(
-                Effect.andThen(Effect.map(encode(occurrence), JSON.stringify))
-              );
-
-              if (encoder.encode(body).length > maxBody) {
-                yield* Effect.logWarning(
-                  `Webhook delivery of ${occurrence.eventId} abandoned: its body is over 256 KiB`
-                );
-
-                return yield* skipped(occurrence.cursor);
-              }
-
-              if (yield* delivered(subscription, occurrence.eventId, body)) {
-                return yield* moved(occurrence.cursor);
-              }
-
-              return yield* skipped(occurrence.cursor);
-            }),
-          Failed: () => Effect.void,
-        });
-    };
-
-    const terminated = (subscription: Held, cause: Cause.Cause<unknown>) => {
-      const refusal = refusalIn(cause);
-
-      if (refusal === undefined) {
-        return Cause.hasInterruptsOnly(cause) ? Effect.void : reported(cause);
-      }
-
-      return Effect.flatMap(randomToken, (token) =>
-        post(
-          subscription,
-          `msg_terminated_${token}`,
-          JSON.stringify({ type: "terminated", error: sentError(refusal) })
-        ).pipe(
-          Effect.retry({
-            schedule: terminatedEnvelopeRetries,
-            while: (failure) => !failure.final,
-          }),
-          Effect.catchIf(
-            (failure) => failure.final,
-            () => Effect.void
-          ),
-          Effect.ignore({
-            log: "Warn",
-            message: `Webhook subscription ${subscription.id} ended without its terminated notice delivered`,
-          })
-        )
-      );
-    };
+    const dropped = dropFrom(storage);
 
     const ended = (subscription: Held) =>
       Effect.sync(() => {
@@ -431,47 +303,22 @@ export const makeWebhooks = (
           : Effect.void
       );
 
-    const workerOf = (
-      subscription: Held,
-      input: Event.Any["input"]["Type"],
-      cursor: string | null,
-      confirmation: Deferred.Deferred<Confirmed, unknown>
-    ) =>
-      Effect.raceFirst(
-        pushed(
-          (from) =>
-            Stream.unwrap(
-              Effect.map(subscription.feed.open(input), (opened) =>
-                opened.stream(from)
-              )
-            ),
-          cursor,
-          deliverTo(subscription, confirmation),
-          {
-            positions: "watermark",
-            resumesUnconfirmed: Deferred.isDoneUnsafe(confirmation),
-          }
-        ),
-        policy.expiry(subscription.expiresAt)
-      ).pipe(
-        Effect.exit,
-        Effect.tap(() => finished(subscription)),
-        Effect.flatMap((exit) => {
-          if (Deferred.isDoneUnsafe(confirmation)) {
-            return Exit.isFailure(exit)
-              ? terminated(subscription, exit.cause)
-              : Effect.void;
-          }
+    const live = (id: string, now: number) => {
+      const subscription = held.get(id);
 
-          return Exit.isFailure(exit)
-            ? Deferred.failCause(confirmation, exit.cause)
-            : Deferred.succeed(confirmation, { cursor, truncated: false });
-        }),
-        Effect.onInterrupt(() =>
-          Effect.andThen(ended(subscription), Deferred.interrupt(confirmation))
-        ),
-        (worker) => asSubscriber(subscription, worker)
-      );
+      return subscription !== undefined && now < subscription.expiresAt
+        ? subscription
+        : undefined;
+    };
+
+    const locked =
+      (id: string) =>
+      <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.scoped(
+          Effect.flatMap(RcMap.get(locks, id), (lock) =>
+            lock.withPermits(1)(effect)
+          )
+        );
 
     const remembered = ({ verifiedAs, expiresAt }: Held, now: number) =>
       Effect.sync(() => {
@@ -487,46 +334,10 @@ export const makeWebhooks = (
         );
       });
 
-    const verify = (
-      { verifiedAs, url, id, secret, feed }: Held,
-      now: number
-    ) => {
-      if (
-        (verified.get(verifiedAs) ?? 0) > now ||
-        trusted(url, policy.allowedCallbacks)
-      ) {
-        return Effect.void;
-      }
-
-      return Effect.gen(function* () {
-        const challenge = yield* randomToken;
-
-        const echoed = yield* Effect.provideContext(
-          challenged(
-            {
-              url,
-              subscriptionId: id,
-              webhookId: `msg_verification_${yield* randomToken}`,
-              body: JSON.stringify({ type: "verification", challenge }),
-              keys: [secret.key],
-            },
-            client
-          ),
-          built
-        ).pipe(
-          Effect.mapError(({ category }) => failedCallback(feed, category))
-        );
-
-        if (echoed !== challenge) {
-          return yield* failedCallback(feed, "challenge_failed");
-        }
-      });
-    };
-
     const swapHeldWorker = (
       id: string,
       next: Held | undefined,
-      worker: Effect.Effect<void, unknown, unknown>
+      worker: Effect.Effect<void, unknown>
     ) =>
       Effect.uninterruptible(
         Effect.gen(function* () {
@@ -549,6 +360,400 @@ export const makeWebhooks = (
         })
       );
 
+    return {
+      held,
+      served,
+      verified,
+      kept,
+      dropped,
+      ended,
+      finished,
+      live,
+      locked,
+      remembered,
+      swapHeldWorker,
+    };
+  });
+
+interface Delivery {
+  readonly transition: (health: Health, event: HealthEvent) => Health;
+  readonly verify: (
+    subscription: Held,
+    now: number
+  ) => Effect.Effect<void, Event.SubscriptionError>;
+  readonly terminated: (
+    subscription: Held,
+    cause: Cause.Cause<unknown>
+  ) => Effect.Effect<void>;
+  readonly workerOf: (
+    subscription: Held,
+    input: Event.Any["input"]["Type"],
+    cursor: string | null,
+    confirmation: Deferred.Deferred<Confirmed, unknown>
+  ) => Effect.Effect<void>;
+}
+
+const makeDelivery = (
+  policy: Policy,
+  built: Context.Context<HttpClient.HttpClient>,
+  rawClient: HttpClient.HttpClient,
+  registry: Registry
+): Delivery => {
+  const client = HttpClient.mapRequestEffect(rawClient, (request) => {
+    const url = new URL(request.url);
+
+    return trusted(url, policy.allowedCallbacks)
+      ? Effect.succeed(request)
+      : Effect.as(checkedHost(url, policy.dns), request);
+  });
+
+  const transition = healthTransition(Duration.toMillis(policy.retryFor));
+
+  const transitioned = (subscription: Held, event: HealthEvent) =>
+    Effect.suspend(() => {
+      const next = transition(subscription.health, event);
+
+      if (next === subscription.health) {
+        return Effect.void;
+      }
+
+      subscription.health = next;
+
+      return registry.kept(subscription);
+    });
+
+  const post = (subscription: Held, webhookId: string, body: string) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Effect.provideContext(
+        attempt(
+          {
+            url: subscription.url,
+            subscriptionId: subscription.id,
+            webhookId,
+            body,
+            keys:
+              subscription.previous !== undefined &&
+              now < subscription.previous.until
+                ? [subscription.secret.key, subscription.previous.key]
+                : [subscription.secret.key],
+          },
+          client
+        ),
+        built
+      )
+    );
+
+  const retried = ({ health }: Held) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      health._tag === "Failing" && now < health.retryAt
+        ? policy.waitUntil(health.retryAt)
+        : Effect.void
+    );
+
+  const attempted = (
+    subscription: Held,
+    webhookId: string,
+    body: string
+  ): Effect.Effect<boolean> =>
+    retried(subscription).pipe(
+      Effect.andThen(unexpired(subscription)),
+      Effect.andThen(post(subscription, webhookId, body)),
+      Effect.as(true),
+      Effect.catch(({ category, final }) =>
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis;
+
+          yield* transitioned(subscription, {
+            _tag: "AttemptFailed",
+            category,
+            final,
+            at,
+          });
+
+          return subscription.health._tag === "Failing"
+            ? yield* attempted(subscription, webhookId, body)
+            : false;
+        })
+      )
+    );
+
+  const delivered = (subscription: Held, webhookId: string, body: string) =>
+    Effect.flatMap(attempted(subscription, webhookId, body), (accepted) => {
+      if (accepted) {
+        return Effect.as(
+          Effect.flatMap(Clock.currentTimeMillis, (at) =>
+            transitioned(subscription, { _tag: "Delivered", at })
+          ),
+          true
+        );
+      }
+
+      return subscription.health._tag === "Suspended"
+        ? Effect.never
+        : Effect.succeed(false);
+    });
+
+  const gapped = (subscription: Held, cursor: string | null) =>
+    Effect.flatMap(randomToken, (token) =>
+      delivered(
+        subscription,
+        `msg_gap_${token}`,
+        JSON.stringify({ type: "gap", cursor })
+      )
+    );
+
+  const deliverTo = (
+    subscription: Held,
+    confirmation: Deferred.Deferred<Confirmed, unknown>
+  ) => {
+    const encode = encodeUntaggedOf(subscription.feed.event);
+
+    const moved = (cursor: string | null) =>
+      cursor === null || cursor === subscription.watermark
+        ? Effect.void
+        : Effect.andThen(
+            Effect.sync(() => {
+              subscription.watermark = cursor;
+            }),
+            registry.kept(subscription)
+          );
+
+    const confirmed = (cursor: string | null, truncated: boolean) =>
+      Effect.andThen(
+        moved(cursor),
+        Deferred.succeed(confirmation, { cursor, truncated })
+      );
+
+    const skipped = (cursor: string | null) =>
+      Effect.andThen(gapped(subscription, cursor), moved(cursor));
+
+    return (sent: Pushed): Effect.Effect<void, unknown> =>
+      Match.valueTags(sent, {
+        Checked: ({ cursor }) =>
+          Deferred.isDoneUnsafe(confirmation)
+            ? moved(cursor)
+            : confirmed(cursor, false),
+        Gap: ({ cursor }) =>
+          Deferred.isDoneUnsafe(confirmation)
+            ? skipped(cursor)
+            : confirmed(cursor, true),
+        Occurrence: (occurrence) =>
+          Effect.gen(function* () {
+            const body = yield* asSubscriber(
+              subscription,
+              subscription.feed.admit
+            ).pipe(
+              Effect.andThen(Effect.map(encode(occurrence), JSON.stringify))
+            );
+
+            if (encoder.encode(body).length > maxBody) {
+              yield* Effect.logWarning(
+                `Webhook delivery of ${occurrence.eventId} abandoned: its body is over 256 KiB`
+              );
+
+              return yield* skipped(occurrence.cursor);
+            }
+
+            if (yield* delivered(subscription, occurrence.eventId, body)) {
+              return yield* moved(occurrence.cursor);
+            }
+
+            return yield* skipped(occurrence.cursor);
+          }),
+        Failed: () => Effect.void,
+      });
+  };
+
+  const terminated = (subscription: Held, cause: Cause.Cause<unknown>) => {
+    const refusal = refusalIn(cause);
+
+    if (refusal === undefined) {
+      return Cause.hasInterruptsOnly(cause) ? Effect.void : reported(cause);
+    }
+
+    return Effect.flatMap(randomToken, (token) =>
+      post(
+        subscription,
+        `msg_terminated_${token}`,
+        JSON.stringify({ type: "terminated", error: sentError(refusal) })
+      ).pipe(
+        Effect.retry({
+          schedule: terminatedEnvelopeRetries,
+          while: (failure) => !failure.final,
+        }),
+        Effect.catchIf(
+          (failure) => failure.final,
+          () => Effect.void
+        ),
+        Effect.ignore({
+          log: "Warn",
+          message: `Webhook subscription ${subscription.id} ended without its terminated notice delivered`,
+        })
+      )
+    );
+  };
+
+  const workerOf = (
+    subscription: Held,
+    input: Event.Any["input"]["Type"],
+    cursor: string | null,
+    confirmation: Deferred.Deferred<Confirmed, unknown>
+  ) =>
+    Effect.raceFirst(
+      pushed(
+        (from) =>
+          Stream.unwrap(
+            Effect.map(subscription.feed.open(input), (opened) =>
+              opened.stream(from)
+            )
+          ),
+        cursor,
+        deliverTo(subscription, confirmation),
+        {
+          positions: "watermark",
+          resumesUnconfirmed: Deferred.isDoneUnsafe(confirmation),
+        }
+      ),
+      policy.expiry(subscription.expiresAt)
+    ).pipe(
+      Effect.exit,
+      Effect.tap(() => registry.finished(subscription)),
+      Effect.flatMap((exit) => {
+        if (Deferred.isDoneUnsafe(confirmation)) {
+          return Exit.isFailure(exit)
+            ? terminated(subscription, exit.cause)
+            : Effect.void;
+        }
+
+        return Exit.isFailure(exit)
+          ? Deferred.failCause(confirmation, exit.cause)
+          : Deferred.succeed(confirmation, { cursor, truncated: false });
+      }),
+      Effect.onInterrupt(() =>
+        Effect.andThen(
+          registry.ended(subscription),
+          Deferred.interrupt(confirmation)
+        )
+      ),
+      (worker) => asSubscriber(subscription, worker)
+    );
+
+  const verify = ({ verifiedAs, url, id, secret, feed }: Held, now: number) => {
+    if (
+      (registry.verified.get(verifiedAs) ?? 0) > now ||
+      trusted(url, policy.allowedCallbacks)
+    ) {
+      return Effect.void;
+    }
+
+    return Effect.gen(function* () {
+      const challenge = yield* randomToken;
+
+      const echoed = yield* Effect.provideContext(
+        challenged(
+          {
+            url,
+            subscriptionId: id,
+            webhookId: `msg_verification_${yield* randomToken}`,
+            body: JSON.stringify({ type: "verification", challenge }),
+            keys: [secret.key],
+          },
+          client
+        ),
+        built
+      ).pipe(Effect.mapError(({ category }) => failedCallback(feed, category)));
+
+      if (echoed !== challenge) {
+        return yield* failedCallback(feed, "challenge_failed");
+      }
+    });
+  };
+
+  return { transition, verify, terminated, workerOf };
+};
+
+const restoredFrom = (
+  policy: Policy,
+  built: Context.Context<HttpClient.HttpClient>,
+  registry: Registry,
+  delivery: Delivery,
+  store: Storage,
+  feeds: readonly WebhookFeed[],
+  id: string
+) =>
+  Effect.gen(function* () {
+    const record = Option.getOrUndefined(yield* store.get(id));
+
+    if (record === undefined) {
+      return yield* registry.dropped(id);
+    }
+
+    const feed = feeds.find(({ event }) => event.name === record.event);
+    const schema = feed?.keyed.schema;
+
+    if (feed === undefined || schema === undefined) {
+      return;
+    }
+
+    const { expiresAt, url, secret } = record;
+
+    if (expiresAt <= (yield* Clock.currentTimeMillis)) {
+      return yield* registry.dropped(id);
+    }
+
+    const input = yield* Schema.decodeEffect(
+      Schema.toCodecJson(feed.event.input)
+    )(record.input);
+
+    const identity = yield* Schema.decodeEffect(Schema.toCodecJson(schema))(
+      record.identity
+    );
+
+    const subscription = heldOf({
+      id,
+      url,
+      feed,
+      principal: feed.keyed.principal(identity),
+      kept: { input: record.input, identity: record.identity },
+      secret,
+      context: Context.add(
+        Context.merge(built, snapshotOf(yield* Effect.context<unknown>())),
+        feed.event.caller,
+        identity
+      ),
+      expiresAt,
+      health: record.health,
+      watermark: record.watermark,
+    });
+
+    const confirmation = yield* confirmedAt(record.watermark);
+
+    yield* registry.swapHeldWorker(
+      id,
+      subscription,
+      record.health._tag === "Suspended"
+        ? Effect.andThen(
+            policy.expiry(subscription.expiresAt),
+            registry.finished(subscription)
+          )
+        : delivery.workerOf(subscription, input, record.watermark, confirmation)
+    );
+  }).pipe(Effect.catchCause(reported));
+
+export const makeWebhooks = (
+  policy: Policy
+): Effect.Effect<
+  Webhooks["Service"],
+  never,
+  Scope.Scope | HttpClient.HttpClient
+> =>
+  Effect.gen(function* () {
+    const built = yield* Effect.context<HttpClient.HttpClient>();
+    const rawClient = yield* HttpClient.HttpClient;
+    const { storage } = policy;
+    const registry = yield* makeRegistry(storage);
+    const delivery = makeDelivery(policy, built, rawClient, registry);
+
     const refreshed = (
       subscription: Held,
       granted: Granted,
@@ -569,18 +774,18 @@ export const makeWebhooks = (
                   until: now + Duration.toMillis(rotationGrace),
                 },
               }),
-          health: transition(before, { _tag: "Refreshed" }),
+          health: delivery.transition(before, { _tag: "Refreshed" }),
         };
 
         const confirmation = yield* confirmedAt(watermark);
 
-        yield* swapHeldWorker(
+        yield* registry.swapHeldWorker(
           renewed.id,
           renewed,
-          workerOf(renewed, input, watermark, confirmation)
+          delivery.workerOf(renewed, input, watermark, confirmation)
         );
-        yield* remembered(renewed, now);
-        yield* kept(renewed);
+        yield* registry.remembered(renewed, now);
+        yield* registry.kept(renewed);
 
         return {
           id: renewed.id,
@@ -591,140 +796,12 @@ export const makeWebhooks = (
         };
       });
 
-    const heldOf = (fields: Omit<Held, "verifiedAs" | "previous">): Held => ({
-      ...fields,
-      verifiedAs: `${fields.principal}\u0000${fields.url.href}`,
-      previous: undefined,
-    });
-
-    const keptOf = ({ feed, input }: Subscribing) =>
-      Effect.gen(function* () {
-        const { schema } = feed.keyed;
-
-        if (storage === undefined || schema === undefined) {
-          return { input: null, identity: null };
-        }
-
-        const identity = yield* Effect.service(feed.event.caller);
-
-        return {
-          input: yield* Effect.orDie(
-            Schema.encodeUnknownEffect(Schema.toCodecJson(feed.event.input))(
-              input
-            )
-          ),
-          identity: yield* Effect.catch(
-            Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(identity),
-            () => unencoded
-          ),
-        };
-      });
-
-    const restoredFrom = (
-      store: Storage,
-      feeds: readonly WebhookFeed[],
-      id: string
-    ) =>
-      Effect.gen(function* () {
-        const record = Option.getOrUndefined(yield* store.get(id));
-
-        if (record === undefined) {
-          return yield* dropped(id);
-        }
-
-        const feed = feeds.find(({ event }) => event.name === record.event);
-        const schema = feed?.keyed.schema;
-
-        if (feed === undefined || schema === undefined) {
-          return;
-        }
-
-        const { expiresAt, url, secret } = record;
-
-        if (expiresAt <= (yield* Clock.currentTimeMillis)) {
-          return yield* dropped(id);
-        }
-
-        const input = yield* Schema.decodeEffect(
-          Schema.toCodecJson(feed.event.input)
-        )(record.input);
-
-        const identity = yield* Schema.decodeEffect(Schema.toCodecJson(schema))(
-          record.identity
-        );
-
-        const subscription = heldOf({
-          id,
-          url,
-          feed,
-          principal: feed.keyed.principal(identity),
-          kept: { input: record.input, identity: record.identity },
-          secret,
-          context: Context.add(
-            Context.merge(built, snapshotOf(yield* Effect.context<unknown>())),
-            feed.event.caller,
-            identity
-          ),
-          expiresAt,
-          health: record.health,
-          watermark: record.watermark,
-        });
-
-        const confirmation = yield* confirmedAt(record.watermark);
-
-        yield* swapHeldWorker(
-          id,
-          subscription,
-          record.health._tag === "Suspended"
-            ? Effect.andThen(
-                policy.expiry(subscription.expiresAt),
-                finished(subscription)
-              )
-            : workerOf(subscription, input, record.watermark, confirmation)
-        );
-      }).pipe(Effect.catchCause(reported));
-
     const serve = (feeds: readonly WebhookFeed[]) =>
       Effect.gen(function* () {
-        const namesake = feeds.filter(
-          ({ event }) =>
-            served.has(event.name) && served.get(event.name)?.event !== event
-        );
-
-        if (namesake.length > 0) {
-          return yield* Effect.die(
-            new Error(
-              `Webhook.layer serves ${named(namesake)} for two event types of that name (give each event type a name of its own, or each surface its own Webhook.layer)`
-            )
-          );
-        }
-
-        const unkept = feeds.filter(({ keyed }) => keyed.schema === undefined);
-
-        if (storage !== undefined && unkept.length > 0) {
-          return yield* Effect.die(
-            new Error(
-              `Webhook.layer persists webhook subscriptions, but the authentication of ${named(unkept)} has no schema to keep a subscriber's identity by (give its Authentication.make a schema)`
-            )
-          );
-        }
-
-        const twice = feeds.filter(
-          ({ event, keyed }) =>
-            served.has(event.name) &&
-            served.get(event.name)?.schema !== keyed.schema
-        );
-
-        if (storage !== undefined && twice.length > 0) {
-          return yield* Effect.die(
-            new Error(
-              `Webhook.layer persists webhook subscriptions, but ${named(twice)} is served by two authentications with different schemas (serve each event with one authentication, or give them one schema)`
-            )
-          );
-        }
+        yield* checkFeeds(feeds, registry.served, storage);
 
         for (const { event, keyed } of feeds) {
-          served.set(event.name, { event, schema: keyed.schema });
+          registry.served.set(event.name, { event, schema: keyed.schema });
         }
 
         if (storage === undefined) {
@@ -732,9 +809,19 @@ export const makeWebhooks = (
         }
 
         for (const id of storage.ids) {
-          yield* locked(id)(
+          yield* registry.locked(id)(
             Effect.suspend(() =>
-              held.has(id) ? Effect.void : restoredFrom(storage, feeds, id)
+              registry.held.has(id)
+                ? Effect.void
+                : restoredFrom(
+                    policy,
+                    built,
+                    registry,
+                    delivery,
+                    storage,
+                    feeds,
+                    id
+                  )
             )
           );
         }
@@ -742,11 +829,15 @@ export const makeWebhooks = (
 
     const terminatedOnRefusal = (id: string, cause: Cause.Cause<unknown>) =>
       Effect.gen(function* () {
-        const existing = live(id, yield* Clock.currentTimeMillis);
+        const existing = registry.live(id, yield* Clock.currentTimeMillis);
 
         if (existing !== undefined && refusalIn(cause) !== undefined) {
-          yield* swapHeldWorker(id, undefined, terminated(existing, cause));
-          yield* dropped(id);
+          yield* registry.swapHeldWorker(
+            id,
+            undefined,
+            delivery.terminated(existing, cause)
+          );
+          yield* registry.dropped(id);
         }
 
         return yield* Effect.failCause(cause);
@@ -767,7 +858,7 @@ export const makeWebhooks = (
 
         const id = yield* idOf(subscribing);
 
-        return yield* locked(id)(
+        return yield* registry.locked(id)(
           Effect.gen(function* () {
             yield* Effect.catchCause(feed.admit, (cause) =>
               terminatedOnRefusal(id, cause)
@@ -781,11 +872,11 @@ export const makeWebhooks = (
                 built,
                 snapshotOf(yield* Effect.context<unknown>())
               ),
-              kept: yield* keptOf(subscribing),
+              kept: yield* encodeKept(storage, subscribing),
               expiresAt: now + Duration.toMillis(grantOf(ttlMs, policy)),
             };
 
-            const existing = live(id, now);
+            const existing = registry.live(id, now);
 
             if (existing !== undefined) {
               return yield* refreshed(existing, granted, input, now);
@@ -801,20 +892,20 @@ export const makeWebhooks = (
               watermark: cursor,
             });
 
-            yield* verify(subscription, now);
-            yield* remembered(subscription, now);
+            yield* delivery.verify(subscription, now);
+            yield* registry.remembered(subscription, now);
 
             const confirmation = yield* Deferred.make<Confirmed, unknown>();
 
-            yield* swapHeldWorker(
+            yield* registry.swapHeldWorker(
               id,
               subscription,
-              workerOf(subscription, input, cursor, confirmation)
+              delivery.workerOf(subscription, input, cursor, confirmation)
             );
 
             const started = yield* Deferred.await(confirmation);
 
-            yield* kept(subscription);
+            yield* registry.kept(subscription);
 
             return {
               id,
@@ -830,17 +921,19 @@ export const makeWebhooks = (
       subscription: Subscription
     ): Effect.Effect<void, unknown, unknown> =>
       Effect.flatMap(idOf(subscription), (id) =>
-        locked(id)(
+        registry.locked(id)(
           Effect.gen(function* () {
-            if (live(id, yield* Clock.currentTimeMillis) !== undefined) {
+            if (
+              registry.live(id, yield* Clock.currentTimeMillis) !== undefined
+            ) {
               return yield* Effect.andThen(
-                swapHeldWorker(id, undefined, Effect.void),
-                dropped(id)
+                registry.swapHeldWorker(id, undefined, Effect.void),
+                registry.dropped(id)
               );
             }
 
             if (storage !== undefined && (yield* storage.has(id))) {
-              return yield* dropped(id);
+              return yield* registry.dropped(id);
             }
 
             return yield* Event.SubscriptionError.of(
