@@ -74,32 +74,28 @@ export interface Paged extends Pick<Page, "cursor" | "hasMore" | "nextPoll"> {
 export const pagedFrom = <E, R>(
   read: (cursor: string | null) => Effect.Effect<Paged, E, R>,
   cursor: string | null,
-  woken?: Effect.Effect<void>,
-  polls = true
+  wait: (delay: Duration.Duration) => Effect.Effect<void> = Effect.sleep
 ): Stream.Stream<Fed, E, R> =>
-  Stream.paginate({ cursor, delay: Duration.zero }, (state) => {
-    const next = Effect.map(
-      Effect.suspend(() => read(state.cursor)),
-      (page) =>
-        [
-          page.fed,
-          Option.some({
-            cursor: page.cursor ?? state.cursor,
-            delay: page.hasMore
-              ? Duration.zero
-              : Duration.max(page.nextPoll, pollFloor),
-          }),
-        ] as const
-    );
-
-    const sleep = Effect.sleep(state.delay);
-
-    if (woken === undefined || Duration.isZero(state.delay)) {
-      return Effect.andThen(sleep, next);
-    }
-
-    return Effect.andThen(polls ? Effect.race(sleep, woken) : woken, next);
-  });
+  Stream.paginate({ cursor, delay: Duration.zero }, (state) =>
+    Effect.andThen(
+      Duration.isZero(state.delay)
+        ? Effect.sleep(state.delay)
+        : wait(state.delay),
+      Effect.map(
+        Effect.suspend(() => read(state.cursor)),
+        (page) =>
+          [
+            page.fed,
+            Option.some({
+              cursor: page.cursor ?? state.cursor,
+              delay: page.hasMore
+                ? Duration.zero
+                : Duration.max(page.nextPoll, pollFloor),
+            }),
+          ] as const
+      )
+    )
+  );
 
 export const paged = <E, R>(
   poll: (cursor: string | null) => Effect.Effect<Page, E, R>,

@@ -105,16 +105,26 @@ const occurrencesOf = (event: Event.Any) => {
 const isOccurrence = (fed: Fed): fed is ErasedOccurrence =>
   Predicate.isTagged(fed, "Occurrence");
 
-const pageFrom = (
-  items: ReadonlyArray<ErasedOccurrence | Gap>,
-  { truncated, ...page }: Omit<Page, "events">
-): Page => {
+interface Delivery extends Omit<Page, "events"> {
+  readonly items: ReadonlyArray<ErasedOccurrence | Gap>;
+  readonly from: string | null;
+}
+
+const pageFrom = ({
+  items,
+  cursor,
+  truncated,
+  hasMore,
+  nextPoll,
+}: Delivery): Page => {
   const events = items.filter(isOccurrence);
 
   return {
-    ...page,
     events,
+    cursor,
     truncated: truncated || events.length < items.length,
+    hasMore,
+    nextPoll,
   };
 };
 
@@ -136,28 +146,12 @@ const leaseKey = (
     (encoded) => `${subscriber ?? ""}\u0000${encoded}`
   );
 
-interface Delivery {
-  readonly items: ReadonlyArray<ErasedOccurrence | Gap>;
-  readonly from: string | null;
-  readonly cursor: string | null;
-  readonly truncated: boolean;
-  readonly hasMore: boolean;
-  readonly nextPoll: Duration.Duration;
-}
-
 type Reader = (
   input: ErasedValue,
+  key: string | undefined,
   cursor: string | null,
   limit: number
 ) => Effect.Effect<Delivery, unknown, unknown>;
-
-const pageOfDelivery = ({
-  items,
-  cursor,
-  truncated,
-  hasMore,
-  nextPoll,
-}: Delivery): Page => pageFrom(items, { cursor, truncated, hasMore, nextPoll });
 
 const runFrom = (
   source: ErasedSource,
@@ -167,118 +161,133 @@ const runFrom = (
 ): Run => ({
   polls,
   poll: (input, cursor, { maxEvents = logPageSize }) =>
-    Effect.map(read(input, cursor, pageLimit(maxEvents)), pageOfDelivery),
+    Effect.map(
+      Effect.flatMap(keyOf(source, input), (key) =>
+        read(input, key, cursor, pageLimit(maxEvents))
+      ),
+      pageFrom
+    ),
   stream: (input, cursor) =>
     Stream.unwrap(
-      Effect.map(Effect.flatMap(keyOf(source, input), wakes), (woken) =>
-        pagedFrom(
-          (at) =>
-            Effect.map(read(input, at, logPageSize), (delivered) => ({
-              ...pageOfDelivery(delivered),
-              fed: fedOf({ ...delivered, to: delivered.cursor }),
-            })),
-          cursor,
-          woken,
-          polls
+      Effect.flatMap(keyOf(source, input), (key) =>
+        Effect.map(wakes(key), (woken) =>
+          pagedFrom(
+            (at) =>
+              Effect.map(read(input, key, at, logPageSize), (delivered) => ({
+                ...pageFrom(delivered),
+                fed: fedOf({ ...delivered, to: delivered.cursor }),
+              })),
+            cursor,
+            polls
+              ? (delay) => Effect.race(Effect.sleep(delay), woken)
+              : () => woken
+          )
         )
       )
     ),
 });
 
+const checked = (
+  event: Event.Any,
+  check: (
+    input: ErasedValue,
+    key: string | undefined,
+    cursor: string | null
+  ) => Effect.Effect<Event.Page<Event.Any>, unknown, unknown>
+): Reader => {
+  const occurrenceOf = occurrencesOf(event);
+
+  return (input, key, cursor) =>
+    Effect.flatMap(check(input, key, cursor), (answered) =>
+      Effect.map(
+        Effect.forEach(answered.events, (emitted, index) =>
+          occurrenceOf(
+            emitted,
+            index === answered.events.length - 1 ? answered.cursor : cursor
+          )
+        ),
+        (items) => ({
+          items,
+          from: cursor,
+          cursor: answered.cursor,
+          truncated: answered.truncated === true,
+          hasMore: answered.hasMore === true,
+          nextPoll: Duration.clamp(
+            Duration.fromInputUnsafe(answered.nextPoll ?? defaultNextPoll),
+            { minimum: pollFloor, maximum: longestNextPoll }
+          ),
+        })
+      )
+    );
+};
+
 const checkRun = (
   event: Event.Any,
   source: Event.Check<Event.Any, unknown>,
   { wakes }: Checking
-): Run => {
-  const occurrenceOf = occurrencesOf(event);
-
-  return runFrom(
+): Run =>
+  runFrom(
     source,
-    (input, cursor) =>
-      Effect.flatMap(source.check(input, cursor), (answered) =>
-        Effect.map(
-          Effect.forEach(answered.events, (emitted, index) =>
-            occurrenceOf(
-              emitted,
-              index === answered.events.length - 1 ? answered.cursor : cursor
-            )
-          ),
-          (items) => ({
-            items,
-            from: cursor,
-            cursor: answered.cursor,
-            truncated: answered.truncated === true,
-            hasMore: answered.hasMore === true,
-            nextPoll: Duration.clamp(
-              Duration.fromInputUnsafe(answered.nextPoll ?? defaultNextPoll),
-              { minimum: pollFloor, maximum: longestNextPoll }
-            ),
-          })
-        )
-      ),
+    checked(event, (input, _key, cursor) => source.check(input, cursor)),
     wakes,
     source.notified !== true
   );
-};
 
 const currentRun = (
   event: Event.Any,
   source: Event.Current<Event.Any, unknown>,
-  checking: Checking
+  { wakes, revision }: Checking
 ): Run => {
   const sent = jsonRoundTrip(event.payload);
 
-  return checkRun(
-    event,
-    {
-      key: source.key,
-      notified: true,
-      check: (input, cursor) =>
-        Effect.gen(function* () {
-          const key = yield* keyOf(source, input);
-          const at = yield* checking.revision(key);
+  return runFrom(
+    source,
+    checked(event, (input, key, cursor) =>
+      Effect.gen(function* () {
+        const at = yield* revision(key);
 
-          const { digest: seen, revision } =
-            cursor?.match(/^(?<digest>[0-9a-f]*)\.(?<revision>.*)$/su)
-              ?.groups ?? {};
+        const { digest: seen, revision: read } =
+          cursor?.match(/^(?<digest>[0-9a-f]*)\.(?<revision>.*)$/su)?.groups ??
+          {};
 
-          if (cursor !== null && revision === at) {
-            return { cursor, events: [], nextPoll: source.nextPoll };
-          }
+        if (cursor !== null && read === at) {
+          return { cursor, events: [], nextPoll: source.nextPoll };
+        }
 
-          const data = yield* source.current(input);
-          const snapshot = yield* Effect.exit(sent(data));
+        const data = yield* source.current(input);
+        const snapshot = yield* Effect.exit(sent(data));
 
-          const digest = Exit.isSuccess(snapshot)
-            ? yield* sha256Hex(
-                canonical([
-                  yield* canonicalInput(event.input, input),
-                  key ?? null,
-                  snapshot.value.json,
-                ])
-              )
-            : "";
+        const digest = Exit.isSuccess(snapshot)
+          ? yield* sha256Hex(
+              canonical([
+                yield* canonicalInput(event.input, input),
+                key ?? null,
+                snapshot.value.json,
+              ])
+            )
+          : "";
 
-          const next = `${digest}.${at}`;
+        const next = `${digest}.${at}`;
 
-          return {
-            cursor: next,
-            events:
-              digest === seen
-                ? []
-                : [
-                    {
-                      eventId: next,
-                      data: Exit.isSuccess(snapshot)
-                        ? snapshot.value.value
-                        : data,
-                    },
-                  ],
-            nextPoll: source.nextPoll,
-          };
-        }),
-    },
-    checking
+        return {
+          cursor: next,
+          events:
+            digest === seen
+              ? []
+              : [
+                  {
+                    eventId: next,
+                    data: Exit.isSuccess(snapshot)
+                      ? snapshot.value.value
+                      : data,
+                  },
+                ],
+          nextPoll: source.nextPoll,
+        };
+      })
+    ),
+    wakes,
+    false
   );
 };
 
@@ -351,18 +360,16 @@ const logRun = (
 
   return runFrom(
     source,
-    (input, cursor, limit) =>
-      Effect.flatMap(
-        Effect.all([keyOf(source, input), logging.read(cursor, limit)]),
-        ([key, read]) =>
-          Effect.map(received(input, key, read), (items) => ({
-            items,
-            from: read.from,
-            cursor: read.cursor,
-            truncated: read.truncated,
-            hasMore: read.hasMore,
-            nextPoll: defaultNextPoll,
-          }))
+    (input, key, cursor, limit) =>
+      Effect.flatMap(logging.read(cursor, limit), (read) =>
+        Effect.map(received(input, key, read), (items) => ({
+          items,
+          from: read.from,
+          cursor: read.cursor,
+          truncated: read.truncated,
+          hasMore: read.hasMore,
+          nextPoll: defaultNextPoll,
+        }))
       ),
     logging.wakes,
     false

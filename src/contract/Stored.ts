@@ -34,8 +34,8 @@ export const ChangeListener = Context.Reference<() => void>(
  * An `Events` kept in tables through the `SqlClient` it is built with, created as it builds:
  * each log source's occurrences in `effect_actions_event_log`, by event name and sequence number,
  * with its key and the occurrence as JSON, and its position in `effect_actions_event_position`;
- * each `notify` and each append to a log moves a counter in `effect_actions_event_revision`, the
- * event's name counting every one. For a host whose subscribers outlive it, such as a cluster entity on its own
+ * each `notify` moves a counter in `effect_actions_event_revision`, the event's name counting
+ * every one. For a host whose subscribers outlive it, such as a cluster entity on its own
  * SQLite: a watch resumed from a cursor after a restart on the same database receives every
  * occurrence past it within the log's bounds, `maxAge` (10 minutes by default) and `maxEvents`.
  * Its change signal, which `changeSignal` reads, moves at each `notify` and each append to a
@@ -100,7 +100,8 @@ export const layerEvents: Layer.Layer<
 
 /**
  * The SQL query reading `layerEvents`' change signal from its database, one row whose `signal`
- * column is the sum of `effect_actions_event_revision`'s counts: it moves at each `notify` and each
+ * column is the sum of `effect_actions_event_revision`'s counts and of
+ * `effect_actions_event_position`'s `last` sequence numbers: it moves at each `notify` and each
  * append to a log, and at no read or restart, so a host that runs it as `ChangeListener` is
  * called and after each handler, such as a socket host that holds polls, learns whether a parked
  * poll could answer anything new.

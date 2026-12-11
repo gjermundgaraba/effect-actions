@@ -1,7 +1,6 @@
-import { Cause, Clock, Duration, Effect, Semaphore, Stream } from "effect";
+import { Clock, Duration, Effect, Semaphore } from "effect";
 
 import { uniqueKey } from "./memo.js";
-import { reported } from "./reported.js";
 
 export interface Entry<A> {
   readonly seq: number;
@@ -258,36 +257,5 @@ export const makeLogStore = <A>(
           };
         })
       ),
-  };
-};
-
-export interface Log<A> {
-  readonly append: (value: A, key: string | undefined) => Effect.Effect<void>;
-  readonly feed: (emit: Stream.Stream<Logged<A>>) => Effect.Effect<void>;
-  readonly read: LogStore<A>["read"];
-}
-
-export const makeLog = <A>(
-  store: LogStore<A>,
-  announce: (key: string | undefined) => Effect.Effect<void>
-): Log<A> => {
-  const append = (value: A, key: string | undefined) =>
-    Effect.andThen(store.append({ value, key }), announce(key));
-
-  return {
-    append,
-    feed: (emit) =>
-      emit.pipe(
-        Stream.runForEach(({ value, key }) => append(value, key)),
-        Effect.matchCauseEffect({
-          onFailure: (cause) =>
-            Cause.hasInterruptsOnly(cause) ? Effect.void : reported(cause),
-          onSuccess: () =>
-            Effect.logWarning(
-              "A log source's emit stream ended: it appends nothing more"
-            ),
-        })
-      ),
-    read: store.read,
   };
 };

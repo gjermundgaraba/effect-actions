@@ -1,11 +1,12 @@
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Cause, Context, Effect, Layer, Queue, Stream } from "effect";
 import type { Scope } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
-import { makeLog, makeLogStore, memoryStorage } from "./log.js";
-import type { Bounds, Log, LogStorage, LogStore } from "./log.js";
+import { makeLogStore, memoryStorage } from "./log.js";
+import type { Bounds, LogStorage, LogStore } from "./log.js";
 import { uniqueKey } from "./memo.js";
+import { reported } from "./reported.js";
 
 /** What `notify` and `publish` take: the key whose subscribers they reach. */
 export interface KeyOptions {
@@ -61,6 +62,11 @@ const noKey = (event: Event.Any) => `${event.name}\u0000`;
 
 const ofKey = (event: Event.Any, key: string) => `${event.name}\u0000=${key}`;
 
+const namesOf = (event: Event.Any, key: string | undefined) => [
+  everyKey(event),
+  key === undefined ? noKey(event) : ofKey(event, key),
+];
+
 /**
  * Where an event's occurrences are announced as they happen: `notify` wakes the subscribers of a
  * check source to read now, and `publish` appends an occurrence to a log source, both reaching
@@ -111,7 +117,7 @@ interface Held {
 }
 
 interface Kept {
-  readonly log: Log<ErasedEmitted>;
+  readonly store: LogStore<ErasedEmitted>;
   readonly waiting: Set<Held>;
   feeding: boolean;
 }
@@ -174,14 +180,16 @@ export const makeEvents = (
         ).invalidate([...scoped(names), build]);
       });
 
-    const announce = (event: Event.Any, key: string | undefined) => {
-      const names = [
-        everyKey(event),
-        key === undefined ? noKey(event) : ofKey(event, key),
-      ];
-
-      return Effect.andThen(revisions.bump(names), wake(names));
-    };
+    const append = (
+      event: Event.Any,
+      kept: Kept,
+      value: ErasedEmitted,
+      key: string | undefined
+    ) =>
+      Effect.andThen(
+        kept.store.append({ value, key }),
+        wake(namesOf(event, key))
+      );
 
     const wakesOf =
       (event: Event.Any): Wakes =>
@@ -221,7 +229,7 @@ export const makeEvents = (
 
     const isCheck = (event: Event.Any) => (checks.get(event)?.size ?? 0) > 0;
 
-    const feed = (kept: Kept): Effect.Effect<void> =>
+    const feed = (event: Event.Any, kept: Kept): Effect.Effect<void> =>
       Effect.suspend(() => {
         const [next] = kept.feeding ? [] : kept.waiting;
 
@@ -232,40 +240,54 @@ export const makeEvents = (
         kept.waiting.delete(next);
         kept.feeding = true;
 
-        const fed = Effect.andThen(
-          kept.log.feed(
-            Stream.map(next.emit, ({ key, ...value }) => ({ value, key }))
+        const fed = next.emit.pipe(
+          Stream.runForEach(({ key, ...value }) =>
+            append(event, kept, value, key)
           ),
-          Effect.suspend(() => {
-            kept.feeding = false;
+          Effect.matchCauseEffect({
+            onFailure: (cause) =>
+              Cause.hasInterruptsOnly(cause) ? Effect.void : reported(cause),
+            onSuccess: () =>
+              Effect.logWarning(
+                "A log source's emit stream ended: it appends nothing more"
+              ),
+          }),
+          Effect.andThen(
+            Effect.suspend(() => {
+              kept.feeding = false;
 
-            return feed(kept);
-          })
+              return feed(event, kept);
+            })
+          )
         );
 
         return Effect.asVoid(Effect.forkIn(fed, scope));
       });
 
-    const fedBy = (kept: Kept, emit: Emitting) =>
-      Effect.tap(holding(kept.waiting, { emit }), () => feed(kept));
+    const fedBy = (event: Event.Any, kept: Kept, emit: Emitting) =>
+      Effect.tap(holding(kept.waiting, { emit }), () => feed(event, kept));
 
     const events = Events.of({
       notify: (event, notifyOptions) =>
-        Effect.suspend(() =>
-          !isCheck(event) && logs.has(event)
-            ? Effect.die(
-                new Error(
-                  `Event "${event.name}" has a log source, which keeps what is published: give each occurrence to publish (Event.Events.publish(event, { data }))`
-                )
+        Effect.suspend(() => {
+          if (!isCheck(event) && logs.has(event)) {
+            return Effect.die(
+              new Error(
+                `Event "${event.name}" has a log source, which keeps what is published: give each occurrence to publish (Event.Events.publish(event, { data }))`
               )
-            : announce(event, notifyOptions?.key)
-        ),
+            );
+          }
+
+          const names = namesOf(event, notifyOptions?.key);
+
+          return Effect.andThen(revisions.bump(names), wake(names));
+        }),
       publish: (event, emitted, publishOptions) =>
         Effect.suspend(() => {
           const kept = logs.get(event);
 
           if (kept !== undefined) {
-            return kept.log.append(emitted, publishOptions?.key);
+            return append(event, kept, emitted, publishOptions?.key);
           }
 
           return isCheck(event)
@@ -298,9 +320,7 @@ export const makeEvents = (
         log: (event, bounds, emit) =>
           Effect.suspend(() => {
             const kept = logs.get(event) ?? {
-              log: makeLog(makeLogStore(options.log(event), bounds), (key) =>
-                announce(event, key)
-              ),
+              store: makeLogStore(options.log(event), bounds),
               waiting: new Set(),
               feeding: false,
             };
@@ -308,8 +328,8 @@ export const makeEvents = (
             logs.set(event, kept);
 
             return Effect.as(
-              emit === undefined ? Effect.void : fedBy(kept, emit),
-              { wakes: wakesOf(event), read: kept.log.read }
+              emit === undefined ? Effect.void : fedBy(event, kept, emit),
+              { wakes: wakesOf(event), read: kept.store.read }
             );
           }),
       },
