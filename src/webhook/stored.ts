@@ -23,14 +23,16 @@ export const Stored = Schema.Struct({
   expiresAt: Schema.Finite,
   watermark: Schema.NullOr(Schema.String),
   health: Health,
-  retryingAt: Schema.optional(Schema.Finite),
 });
 
 export type Stored = typeof Stored.Type;
 
 export interface Storage {
+  readonly ids: readonly string[];
   readonly mark: (id: string, record: Stored | undefined) => void;
-  readonly ids: () => readonly string[];
+  readonly has: (
+    id: string
+  ) => Effect.Effect<boolean, KeyValueStore.KeyValueStoreError>;
   readonly get: (
     id: string
   ) => Effect.Effect<
@@ -71,22 +73,13 @@ export const makeWriteBehindStorage = (
       Stored
     );
 
-    const kept = new Set(yield* Effect.orDie(records.keys));
+    const ids = yield* Effect.orDie(records.keys);
     const pending = new Map<string, Stored | undefined>();
     const marked = yield* Queue.sliding<undefined>(1);
     const writing = Semaphore.makeUnsafe(1);
 
     const written = (id: string, record: Stored | undefined) =>
-      Effect.andThen(
-        record === undefined ? records.remove(id) : records.set(id, record),
-        Effect.sync(() => {
-          if (record === undefined) {
-            kept.delete(id);
-          } else {
-            kept.add(id);
-          }
-        })
-      );
+      record === undefined ? records.remove(id) : records.set(id, record);
 
     const clearedUnlessRemarked = (id: string, record: Stored | undefined) =>
       Effect.sync(() => {
@@ -121,11 +114,15 @@ export const makeWriteBehindStorage = (
     );
 
     return {
+      ids,
       mark: (id, record) => {
         pending.set(id, record);
         Queue.offerUnsafe(marked, undefined);
       },
-      ids: () => [...new Set([...kept, ...pending.keys()])],
+      has: (id) =>
+        pending.has(id)
+          ? Effect.succeed(pending.get(id) !== undefined)
+          : records.has(id),
       get: (id) =>
         pending.has(id)
           ? Effect.succeed(Option.fromUndefinedOr(pending.get(id)))

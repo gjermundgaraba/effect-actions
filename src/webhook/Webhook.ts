@@ -1,11 +1,11 @@
-import { Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { Entity } from "effect/cluster";
 import { HttpRouter } from "effect/http";
 import type { HttpClient } from "effect/http";
 import { Dns } from "effect/net";
 import { KeyValueStore } from "effect/persistence";
 
-import * as Event from "../contract/Event.js";
+import type * as Event from "../contract/Event.js";
 import { Receiving } from "../contract/receiving.js";
 import { Wake } from "../contract/wake.js";
 import { Webhooks } from "../contract/webhooks.js";
@@ -99,6 +99,11 @@ const maxTtlOf = (input: Duration.Input): Duration.Duration => {
   return maxTtl;
 };
 
+const slept = (at: number) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Effect.sleep(Duration.millis(Math.max(at - now, 0)))
+  );
+
 /**
  * Webhook delivery for the MCP endpoints and HTTP routes it is provided to, as SEP-3415 defines
  * it: a subscriber names a callback URL and a secret, and each occurrence of a protected event
@@ -187,22 +192,26 @@ export function layer(
             )
           : undefined;
 
+      const wake = yield* Effect.serviceOption(Wake);
+
       return yield* makeWebhooks({
         maxTtl,
         allowedCallbacks,
         retryFor: Duration.fromInputUnsafe(options.retryFor ?? "1 hour"),
         storage,
         dns,
-        wake: yield* Effect.serviceOption(Wake),
+        waitUntil: Option.match(wake, {
+          onNone: () => slept,
+          onSome: ({ until }) => until,
+        }),
+        expiry: Option.isSome(wake) ? () => Effect.never : slept,
       });
     })
   );
 }
 
 /** Where a watch by webhook asks the server to POST, and the lifetime each grant asks for. */
-export type DeliveryOptions = ConstructorParameters<
-  typeof Event.WebhookDelivery
->[0];
+export type DeliveryOptions = Omit<Event.WebhookDelivery, "_tag">;
 
 /**
  * A watch's `mode` delivering by webhook: `client.watch(event, input, { mode:
@@ -221,8 +230,10 @@ export type DeliveryOptions = ConstructorParameters<
  * - A restarted process subscribes afresh from the cursor `resume` kept, so the server sends again what the last process accepted and never handed on; the old subscription lapses at its grant, each delivery to it answered 410.
  * - An unsubscribe that fails, or is not answered within 5 seconds, is not reported: the subscription lapses at its grant, as a restarted process's does.
  */
-export const delivery = (options: DeliveryOptions): Event.WebhookDelivery =>
-  new Event.WebhookDelivery(options);
+export const delivery = (options: DeliveryOptions): Event.WebhookDelivery => ({
+  _tag: "WebhookDelivery",
+  ...options,
+});
 
 /** Where `layerReceiver` serves its route. */
 export interface ReceiverOptions {

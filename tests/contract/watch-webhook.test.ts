@@ -104,9 +104,10 @@ const receivingOf = (server: Server) =>
       }),
   });
 
-const delivery = new Event.WebhookDelivery({
+const delivery: Event.WebhookDelivery = {
+  _tag: "WebhookDelivery",
   baseUrl: "https://hooks.example.com",
-});
+};
 
 const occurrence = (id: string, cursor: string) => ({
   eventId: id,

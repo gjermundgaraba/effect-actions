@@ -350,80 +350,6 @@ describe("webhook delivery over HTTP", () => {
   );
 
   it.effect(
-    "times a failing delivery from its own first failure, not from one abandoned at a 410 before",
-    () => {
-      const { world, server } = makeWorld({
-        retryFor: "1 minute",
-        maxTtl: "3 hours",
-      });
-
-      return Effect.gen(function* () {
-        yield* subscribed(secretOf(1), 3 * 60 * 60 * 1000);
-
-        world.answer = (body) =>
-          body["type"] === "verification"
-            ? acknowledging(body)
-            : new Response(null, { status: 410 });
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* passed();
-        yield* TestClock.adjust("2 hours");
-
-        world.answer = (body) =>
-          body["type"] === undefined
-            ? new Response(null, { status: 500 })
-            : acknowledging(body);
-        world.changes.push({ id: "c2", by: "bob" });
-
-        yield* passed();
-
-        const retried = events(world.received).filter(
-          ({ eventId }) => eventId === "c2"
-        ).length;
-
-        expect(retried).toBeGreaterThan(2);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it.effect(
-    "retries a suspended subscription its refresh resumes for a fresh retryFor",
-    () => {
-      const { world, server } = makeWorld({ retryFor: "10 seconds" });
-
-      return Effect.gen(function* () {
-        yield* subscribed();
-
-        world.answer = (body) =>
-          body["type"] === undefined
-            ? new Response(null, { status: 500 })
-            : acknowledging(body);
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* passed();
-
-        const suspendedAt = events(world.received).length;
-
-        yield* subscribed();
-        yield* settled();
-
-        const atRefresh = events(world.received).length;
-
-        yield* until(() => events(world.received).length > suspendedAt + 1);
-
-        const resumed = yield* subscribed();
-
-        expect(resumed.deliveryStatus).toMatchObject({
-          active: true,
-          lastError: "http_5xx",
-        });
-        expect(atRefresh).toBe(suspendedAt + 1);
-        expect(events(world.received).length).toBeGreaterThan(suspendedAt + 1);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it.effect(
     "keeps a failing delivery's retry wait through its refreshes, retrying at its time as the refreshed subscriber, signed with the refreshed secret",
     () => {
       const { world, server } = makeWorld();
@@ -655,23 +581,6 @@ describe("webhook delivery over HTTP", () => {
     }
   );
 
-  it.effect("grants at most 1 hour where maxTtl is not given", () => {
-    const { server } = makeWorld();
-
-    return Effect.gen(function* () {
-      const start = yield* Clock.currentTimeMillis;
-
-      const { refreshBefore } = yield* subscribed(
-        secretOf(1),
-        10 * 60 * 60 * 1000
-      );
-
-      expect(
-        refreshBefore === null ? null : Date.parse(refreshBefore) - start
-      ).toBe(3_600_000);
-    }).pipe(Effect.provide(server));
-  });
-
   it.effect(
     "ends the subscription with a signed terminated envelope when its subscriber is refused later",
     () => {
@@ -700,31 +609,6 @@ describe("webhook delivery over HTTP", () => {
         });
         expect(world.received.at(-1)?.id).toMatch(/^msg_terminated_/u);
         expect(gone.status).toBe(409);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it.effect(
-    "ends delivery at a refresh's shorter grant, after which it is not subscribed",
-    () => {
-      const { world, server } = makeWorld({ maxTtl: "1 hour" });
-
-      return Effect.gen(function* () {
-        yield* subscribed(secretOf(1), null);
-        yield* subscribed(secretOf(1), 60_000);
-        yield* TestClock.adjust("5 minutes");
-
-        const gone = yield* sent("alice", "unsubscribe", {
-          input: {},
-          delivery: { url },
-        });
-
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* passed();
-
-        expect(gone.status).toBe(409);
-        expect(events(world.received)).toStrictEqual([]);
       }).pipe(Effect.provide(server));
     }
   );

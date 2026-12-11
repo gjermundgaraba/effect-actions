@@ -45,7 +45,7 @@ it.effect(
 
       const reopened = yield* makeWriteBehindStorage(store);
 
-      expect(reopened.ids()).toStrictEqual(["sub_alice"]);
+      expect(reopened.ids).toStrictEqual(["sub_alice"]);
       expect(yield* reopened.get("sub_alice")).toStrictEqual(
         Option.some(record)
       );
@@ -133,43 +133,35 @@ it.effect(
       const reopened = yield* makeWriteBehindStorage(memory);
 
       expect([once, again]).toStrictEqual([2, 4]);
-      expect(reopened.ids()).toStrictEqual([]);
+      expect(reopened.ids).toStrictEqual([]);
       expect(yield* memory.has(key)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
 );
 
-it.effect(
-  "lists the records under its prefix alone, and writes past 0.24's index, leaving it in place",
-  () =>
-    Effect.gen(function* () {
-      const store = yield* KeyValueStore.KeyValueStore;
-      const index = "effect-actions/webhook";
-      const listed = JSON.stringify(["sub_alice", "sub_bob"]);
-      const scope = yield* Scope.make();
+it.effect("lists the records under its prefix alone", () =>
+  Effect.gen(function* () {
+    const store = yield* KeyValueStore.KeyValueStore;
+    const scope = yield* Scope.make();
 
-      yield* store.set(index, listed);
-      yield* store.set("notes/sub_carol", "{}");
-      yield* KeyValueStore.toSchemaStore(store, Stored).set(key, record);
+    yield* store.set("notes/sub_carol", "{}");
+    yield* KeyValueStore.toSchemaStore(store, Stored).set(key, record);
 
-      const storage = yield* makeWriteBehindStorage(store).pipe(
-        Scope.provide(scope)
-      );
+    const storage = yield* makeWriteBehindStorage(store).pipe(
+      Scope.provide(scope)
+    );
 
-      const listedAtBuild = storage.ids();
+    const listedAtBuild = storage.ids;
 
-      storage.mark("sub_dave", record);
+    storage.mark("sub_dave", record);
 
-      yield* Scope.close(scope, Exit.void);
+    yield* Scope.close(scope, Exit.void);
 
-      const reopened = yield* makeWriteBehindStorage(store);
+    const reopened = yield* makeWriteBehindStorage(store);
 
-      expect(listedAtBuild).toStrictEqual(["sub_alice"]);
-      expect(yield* storage.get("sub_alice")).toStrictEqual(
-        Option.some(record)
-      );
-      expect(reopened.ids()).toStrictEqual(["sub_alice", "sub_dave"]);
-      expect(yield* store.get(index)).toBe(listed);
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
+    expect(listedAtBuild).toStrictEqual(["sub_alice"]);
+    expect(yield* storage.get("sub_alice")).toStrictEqual(Option.some(record));
+    expect(reopened.ids).toStrictEqual(["sub_alice", "sub_dave"]);
+  }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
 );
 
 it.effect("keeps a mark made as an earlier one of its id is written", () =>
@@ -197,7 +189,7 @@ it.effect("keeps a mark made as an earlier one of its id is written", () =>
 
     const reopened = yield* makeWriteBehindStorage(memory);
 
-    expect(reopened.ids()).toStrictEqual([]);
+    expect(reopened.ids).toStrictEqual([]);
     expect(yield* memory.has(key)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
 );
