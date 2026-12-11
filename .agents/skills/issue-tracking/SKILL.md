@@ -20,4 +20,4 @@ The project's own issues are in the Linear project "effect-actions" in the gg te
 
 Leave each issue you file unassigned. When you start work on your ticket, assign it to the person driving the change: the one your brief names, by the tracker account it gives, or else the person who asked you for the change.
 
-Set your ticket to In Progress when you start, In Review when its PR is open, and Done once the PR has merged and "Done when" is met. When you set it Done, add a comment that links the PR and says how the change was checked.
+Set the ticket to In Progress when you start and In Review when its PR opens. Mark it Done only after confirming the merge and checking each “Done when” item against evidence. If any item remains unmet or unverified, keep the ticket open and report what remains. When closing it, link the PR and say how you verified the result.

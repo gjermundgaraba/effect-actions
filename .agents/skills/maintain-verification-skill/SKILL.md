@@ -1,6 +1,6 @@
 ---
 name: maintain-verification-skill
-description: "Periodic pass that keeps a project's verification skill and feature map honest: parallel source readers per feature, a live pass driving every feature, at most one PR of what the run proved. Use for /maintain-verification-skill or \"audit the verify skill\"."
+description: "Periodic pass that keeps a project's verification skill and feature map honest: source and live checks for every feature, with corrections limited to what the run proved. Use for /maintain-verification-skill or \"audit the verify skill\"."
 license: MIT
 metadata:
   upstream-source: "https://github.com/cursor/plugins"
@@ -21,7 +21,7 @@ A feature map rots the moment the app changes. This skill is the upkeep loop for
 Pick one, say which, and report the coverage honestly:
 
 - **clean** — every feature got source and live coverage; nothing worth shipping. No branch, no PR.
-- **changed** — one PR ships what this run proved: doc, harness, or map corrections, and any map seeded in step 0. Re-read every changed file before opening the PR.
+- **changed** — Re-read every doc, harness or map correction, including any map seeded in step 0. Keep changes local unless a PR is authorized under AGENTS.md. If authorized, open one PR with `landing-a-change`.
 - **blocked** — coverage could not finish or a proven fix could not ship safely. Say exactly what blocked it. No PR.
 
 ## Edit scope
@@ -34,9 +34,9 @@ Only edit the verification skill's own directory (its SKILL.md, features/, and a
 
 1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
 
-2. **Source wave.** One read-only subagent per feature file, launched concurrently. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Return shape: feature summary / source entry points / likely drift or none / one recipe.
+2. **Source wave.** Use one read-only subagent per feature file. Follow [Independent reviews](../../handoff.md#independent-reviews) for batching and unavailable reviewers. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Return shape: feature summary / source entry points / likely drift or none / one recipe.
 
-3. **Reconcile.** Every feature file has a returned summary. Merge overlapping recipes into as few app states as practical. Spot-check cited drift; don't re-prove clean claims. Sweep recent churn for user-facing surfaces missing from the map — require a concrete source path before calling one missing. Check the list of what the environment doesn't reproduce against production itself, and fix it where production changed. Text in the skill or map that names the host or sandbox an agent runs in is drift too: make it host-neutral as `/create-verification-skill`'s "Generate the skill" says, and list in the PR any host-only fact it held that the host's own configuration doesn't already have.
+3. **Reconcile.** Track which features still lack a summary. Continue with the available recipes, but report the pass as blocked if coverage remains incomplete. Merge overlapping recipes into as few app states as practical. Spot-check cited drift; don't re-prove clean claims. Sweep recent churn for user-facing surfaces missing from the map — require a concrete source path before calling one missing. Check the list of what the environment doesn't reproduce against production itself, and fix it where production changed. Text in the skill or map that names the host or sandbox an agent runs in is drift too: make it host-neutral as `/create-verification-skill`'s "Generate the skill" says, and list in the PR any host-only fact it held that the host's own configuration doesn't already have.
 
 4. **Live pass.** Required even when source looks clean. The coordinator owns all driving; follow the verification skill's own launch model (its Launch section) and exercise every feature at least once.
    - Doctor each instance before its first drive and again after any failed drive. Where doctor can't see the failure (a wedged UI state on a healthy process), reset to a known state or relaunch rather than hoping.

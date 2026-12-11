@@ -1,7 +1,7 @@
 interface:
   display_name: "No Comments"
-  short_description: "Strip comments via Comment Sicko and fix accepted findings"
-  default_prompt: "Use $no-comments on this branch against main."
+  short_description: "Review code comments independently and fix accepted findings"
+  default_prompt: "Use $no-comments on this branch against its intended base."
 
 policy:
   allow_implicit_invocation: true
