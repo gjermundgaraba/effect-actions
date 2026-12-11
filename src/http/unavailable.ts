@@ -1,7 +1,7 @@
 import { Cause, Effect, ErrorReporter, Layer } from "effect";
 import { HttpApiMiddleware } from "effect/http-api";
 
-import { responseOf } from "../authentication/refusal.js";
+import { isRefusal, plain, responseOf } from "../authentication/refusal.js";
 import { isUnavailable, Unavailable } from "../contract/errors.js";
 
 export class RetryAfter extends HttpApiMiddleware.Service<RetryAfter>()(
@@ -9,10 +9,13 @@ export class RetryAfter extends HttpApiMiddleware.Service<RetryAfter>()(
 ) {}
 
 export const retryAfter = Layer.succeed(RetryAfter, (route) =>
-  Effect.catchIf(route, isUnavailable, (error) =>
-    Effect.as(
-      ErrorReporter.report(Cause.fail(error)),
-      responseOf(Unavailable, error)
+  route.pipe(
+    Effect.catchIf(isRefusal, (error) => Effect.succeed(plain(error))),
+    Effect.catchIf(isUnavailable, (error) =>
+      Effect.as(
+        ErrorReporter.report(Cause.fail(error)),
+        responseOf(Unavailable, error)
+      )
     )
   )
 );

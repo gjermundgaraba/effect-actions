@@ -690,6 +690,12 @@ describe("what the routes were built with", () => {
         caller: CurrentActor,
       });
 
+      const Refuse = Action.make("refuse", {
+        description: "Refuse anyone.",
+        readOnly: true,
+        caller: Action.Anyone,
+      });
+
       const Key = Authentication.make("reporting.Key", CurrentActor, {
         principal: (actor) => actor.id,
         security: {
@@ -697,7 +703,7 @@ describe("what the routes were built with", () => {
         },
       });
 
-      const actions = [Find, Hide, Take, Guard] as const;
+      const actions = [Find, Hide, Take, Refuse, Guard] as const;
 
       const implemented = Action.implement(
         actions,
@@ -705,6 +711,7 @@ describe("what the routes were built with", () => {
           find: () => Effect.fail(new Gone()),
           hide: () => Effect.fail(new Hidden()),
           take: () => Effect.void,
+          refuse: () => Effect.fail(new Action.Forbidden()),
           guard: () => Effect.fail(new Action.Forbidden()),
         },
         { authorize: Action.allowAll }
@@ -722,6 +729,7 @@ describe("what the routes were built with", () => {
             post("/api/find"),
             post("/api/hide"),
             post("/api/take"),
+            post("/api/refuse"),
             ...["unknown", "alice"].map((key) => {
               const request = post("/api/guard");
               request.headers.set("x-api-key", key);
@@ -732,7 +740,7 @@ describe("what the routes were built with", () => {
           (request) => Effect.map(send(request), (response) => response.status)
         );
 
-        expect(statuses).toStrictEqual([422, 422, 400, 401, 403]);
+        expect(statuses).toStrictEqual([422, 422, 400, 403, 401, 403]);
         expect(given).toStrictEqual([
           expect.stringMatching(/^Info: [^]*Gone/u),
           expect.stringMatching(/^Info: [^]*InvalidInput/u),
