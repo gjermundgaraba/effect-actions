@@ -15,7 +15,7 @@ import type {
   RequestOf,
   Serving,
 } from "../contract/implementation.js";
-import { liftedFrom } from "../contract/lift.js";
+import { liftedFrom, liftOf } from "../contract/lift.js";
 import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import type { Known, OptionalUnless } from "../contract/options.js";
@@ -29,7 +29,6 @@ import type {
 } from "../contract/serving.js";
 import { toolSuccessOf } from "../contract/stream.js";
 import type { ToolSuccess } from "../contract/stream.js";
-import { layoutOf } from "../mcp/protocol.js";
 
 type NativeTool<A extends Action.Any, R> = Tool.Tool<
   A["name"],
@@ -187,11 +186,10 @@ const filePartsOf = (lifted: readonly Lifted[]) =>
   );
 
 const modelOutputOf = (success: Codec) => {
-  const layout = layoutOf(success);
+  const layout = liftOf(success);
 
-  switch (layout._tag) {
-    case "Text":
-    case "Structured": {
+  switch (layout?._tag) {
+    case undefined: {
       return undefined;
     }
 

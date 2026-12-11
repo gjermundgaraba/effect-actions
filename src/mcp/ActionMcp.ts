@@ -71,7 +71,6 @@ import {
   structuredOf,
   toolJsonSchema,
 } from "./protocol.js";
-import type { Layout } from "./protocol.js";
 
 export { client } from "./client.js";
 
@@ -229,11 +228,7 @@ type ServerError<Apps extends Served, O> =
   | BuildError<Member<Apps>, SelectedOf<O, Apps>>
   | Cause.IllegalArgumentError;
 
-const assertToolsServable = (
-  laidOut: ReadonlyMap<Action.Any, Layout>
-): void => {
-  const actions = [...laidOut.keys()];
-
+const assertToolsServable = (actions: readonly Action.Any[]): void => {
   const inputs = actions.flatMap(({ input, name }) =>
     isObjectSchema(toolJsonSchema(Schema.toCodecJson(input), true))
       ? []
@@ -246,13 +241,11 @@ const assertToolsServable = (
     );
   }
 
-  const misplaced = actions.flatMap((action) => {
-    const layout = laidOut.get(action);
-
-    return layout !== undefined && isMisplaced(action, layout)
+  const misplaced = actions.flatMap((action) =>
+    isMisplaced(action, layoutOf(toolSuccessOf(action.success)))
       ? [action.name]
-      : [];
-  });
+      : []
+  );
 
   if (misplaced.length > 0) {
     throw new Error(
@@ -365,7 +358,6 @@ const encoder = (schema: Codec) => {
 
 const registerTools = Effect.fnUntraced(function* (
   bound: Bound,
-  laidOut: ReadonlyMap<Action.Any, Layout>,
   authentication: Authentication | undefined
 ) {
   const registry = yield* McpServer.McpServer;
@@ -375,7 +367,7 @@ const registerTools = Effect.fnUntraced(function* (
     const toolSuccess = toolSuccessOf(action.success);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const run = wholeOf(dispatched) as ErasedHandler<never>;
-    const layout = laidOut.get(action) ?? layoutOf(toolSuccess);
+    const layout = layoutOf(toolSuccess);
 
     const isOtherwise =
       layout._tag === "Either" ? Schema.is(layout.otherwise) : () => false;
@@ -537,13 +529,7 @@ const server = <Out, E, R>(
 
   assertOnce("MCP tool", actions, heldOnce);
 
-  const laidOut = new Map(
-    actions.map(
-      (action) => [action, layoutOf(toolSuccessOf(action.success))] as const
-    )
-  );
-
-  assertToolsServable(laidOut);
+  assertToolsServable(actions);
 
   const names = new Set(actions.map(({ name }) => name));
 
@@ -564,7 +550,7 @@ const server = <Out, E, R>(
 
     const { bound, feeds } = yield* servedOf(entries, authentication);
     yield* servingWebhooks(feeds);
-    yield* registerTools(bound, laidOut, authentication);
+    yield* registerTools(bound, authentication);
   });
 
   return Layer.empty.pipe(

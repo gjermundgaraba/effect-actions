@@ -237,15 +237,11 @@ export const transportOf = <R>(
   const stream = (cursor: string | null): Stream.Stream<Fed, unknown, R> =>
     Stream.unwrap(
       Effect.map(
-        failingWhenUnanswered(
-          sent(watched, "events/stream", name, { arguments: input, cursor })
-        ),
+        sent(watched, "events/stream", name, { arguments: input, cursor }),
         (response) =>
           isEventStream(response)
             ? read(response)
-            : Stream.fromIterableEffect(
-                failingWhenUnanswered(Effect.flatMap(response.text, framed))
-              )
+            : Stream.fromIterableEffect(Effect.flatMap(response.text, framed))
       )
     ).pipe(receivedFrom("MCP", name));
 

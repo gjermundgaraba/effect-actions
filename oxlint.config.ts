@@ -15,7 +15,6 @@ const anyRelativeImport = ["./**", "../**"];
 const sharedPrivateFiles = [
   "authentication/provider.js",
   "authentication/refusal.js",
-  "mcp/protocol.js",
   "rpc/client.js",
   "rpc/server.js",
   "rpc/wire.js",
