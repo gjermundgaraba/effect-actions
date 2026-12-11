@@ -123,21 +123,28 @@ const servedCall =
   ) =>
   (payload: Schema.Json, options: Omit<CallOptions, "payload">) =>
     boundary(
-      throughSteps(steps, call(payload, options), { ...options, payload })
+      throughSteps(
+        steps,
+        Effect.suspend(() => call(payload, options)),
+        { ...options, payload }
+      )
     );
+
+type Checking = (input: ErasedValue) => Effect.Effect<void, Action.Forbidden>;
 
 const handlerOf = (
   action: Action.Any,
   run: ErasedHandler<unknown>,
   steps: readonly Step[],
-  error: Schema.Union<Action.Errors>
+  error: Schema.Union<Action.Errors>,
+  check: Checking
 ) => {
   const decode = decodeInput(action);
-
   const encode = Schema.encodeUnknownEffect(Schema.toCodecJson(action.success));
 
   return servedCall(steps, callBoundaryOf(error), (payload) =>
-    Effect.suspend(() => decode(payload)).pipe(
+    decode(payload).pipe(
+      Effect.tap(check),
       Effect.flatMap(run),
       Effect.flatMap(encode)
     )
@@ -159,7 +166,8 @@ const streamingHandlerOf = (
   action: Action.Any,
   sending: Sending,
   steps: readonly Step[],
-  error: Schema.Union<Action.Errors>
+  error: Schema.Union<Action.Errors>,
+  check: Checking
 ) => {
   const decode = decodeInput(action);
   const boundary = callBoundaryOf(error);
@@ -171,6 +179,8 @@ const streamingHandlerOf = (
   return servedCall(steps, boundary, (payload) =>
     Effect.gen(function* () {
       const input = yield* decode(payload);
+
+      yield* check(input);
 
       const sent = yield* Queue.bounded<
         Schema.Json,
@@ -246,8 +256,6 @@ const subscriptionHandlerOf = (
   );
 };
 
-type Checking = (input: ErasedValue) => Effect.Effect<void, Action.Forbidden>;
-
 const pollHandlerOf = (
   feed: Feed,
   steps: readonly Step[],
@@ -297,7 +305,7 @@ const webhookHandlersOf = (
     [
       subscribeTag(feed.event.name),
       servedCall(steps, boundary, (payload) =>
-        Effect.suspend(() => subscribing(payload)).pipe(
+        subscribing(payload).pipe(
           Effect.tap(({ input }) => check(input)),
           Effect.flatMap(answers.subscribe),
           Effect.flatMap(encode)
@@ -307,7 +315,7 @@ const webhookHandlersOf = (
     [
       unsubscribeTag(feed.event.name),
       servedCall(steps, boundary, (payload) =>
-        Effect.suspend(() => cancelling(payload)).pipe(
+        cancelling(payload).pipe(
           Effect.tap(({ input }) => check(input)),
           Effect.flatMap(answers.unsubscribe),
           Effect.as(null)
@@ -381,87 +389,65 @@ export const handlersOf = Effect.fnUntraced(function* (
     steps: readonly Step[],
     error: Schema.Union<Action.Errors>
   ) => {
-    const streaming = (sending: Sending) =>
-      streamingHandlerOf(action, sending, steps, error);
-
-    const checking =
-      (run: ErasedHandler<unknown>): ErasedHandler<unknown> =>
-      (input, reporting) =>
-        Effect.andThen(check(action, input), () => run(input, reporting));
+    const checkAction: Checking = (input) => check(action, input);
 
     return Dispatched.$match(dispatched, {
-      Value: ({ run }) => handlerOf(action, checking(run), steps, error),
+      Value: ({ run }) => handlerOf(action, run, steps, error, checkAction),
       Progressed: ({ success, run }) =>
-        streaming(sendingAnswer(success, checking(run))),
+        streamingHandlerOf(
+          action,
+          sendingAnswer(success, run),
+          steps,
+          error,
+          checkAction
+        ),
       Elements: ({ element, run }) =>
-        streaming(
-          sendingElements(element, (input, reporting) =>
-            Stream.unwrap(
-              Effect.map(check(action, input), () => run(input, reporting))
-            )
-          )
+        streamingHandlerOf(
+          action,
+          sendingElements(element, run),
+          steps,
+          error,
+          checkAction
         ),
     });
   };
 
-  const handlers = {
-    ...Object.fromEntries(
-      bound.map(
-        ([action, run]) =>
-          [
-            action.name,
-            handlerFor(
-              action,
-              run,
-              stepsOf(action.caller),
-              Schema.Union(bindingErrors(action, binding))
-            ),
-          ] as const
-      )
+  const handlers = Object.fromEntries([
+    ...bound.map(
+      ([action, run]) =>
+        [
+          action.name,
+          handlerFor(
+            action,
+            run,
+            stepsOf(action.caller),
+            Schema.Union(bindingErrors(action, binding))
+          ),
+        ] as const
     ),
-    ...Object.fromEntries(
-      feeds.map(
-        (feed) =>
-          [
-            feed.event.name,
-            subscriptionHandlerOf(
+    ...feeds.flatMap((feed) => {
+      const steps = stepsOf(feed.event.caller);
+      const errors = Schema.Union(eventErrors(feed.event, binding));
+      const checkEvent: Checking = (input) => check(feed.event, input);
+
+      return [
+        [feed.event.name, subscriptionHandlerOf(feed, steps, errors)] as const,
+        [
+          pollTag(feed.event.name),
+          pollHandlerOf(feed, steps, errors, checkEvent),
+        ] as const,
+        ...(answersOf !== undefined && offersWebhook(feed.event)
+          ? webhookHandlersOf(
               feed,
-              stepsOf(feed.event.caller),
-              Schema.Union(eventErrors(feed.event, binding))
-            ),
-          ] as const
-      )
-    ),
-    ...Object.fromEntries(
-      feeds.map(
-        (feed) =>
-          [
-            pollTag(feed.event.name),
-            pollHandlerOf(
-              feed,
-              stepsOf(feed.event.caller),
-              Schema.Union(eventErrors(feed.event, binding)),
-              (input) => check(feed.event, input)
-            ),
-          ] as const
-      )
-    ),
-    ...Object.fromEntries(
-      answersOf === undefined
-        ? []
-        : feeds
-            .filter(({ event }) => offersWebhook(event))
-            .flatMap((feed) =>
-              webhookHandlersOf(
-                feed,
-                stepsOf(feed.event.caller),
-                webhookErrors(feed.event, binding),
-                answersOf(feed),
-                (input) => check(feed.event, input)
-              )
+              steps,
+              webhookErrors(feed.event, binding),
+              answersOf(feed),
+              checkEvent
             )
-    ),
-  };
+          : []),
+      ];
+    }),
+  ]);
 
   return { handlers, authenticating };
 });

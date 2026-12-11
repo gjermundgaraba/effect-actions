@@ -50,7 +50,6 @@ import { reported } from "../contract/reported.js";
 import { builderOf, servingOf } from "../contract/serving.js";
 import type { Member, Served } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
-import { Wake } from "../contract/wake.js";
 import { polling } from "../contract/watch.js";
 import type { WatchArgs } from "../contract/watch.js";
 import { offersWebhook } from "../contract/webhooks.js";
@@ -74,7 +73,7 @@ import {
 } from "../rpc/wire.js";
 import { forwarded } from "./forwarded.js";
 import { entityHost } from "./host.js";
-import { makeWake, wakeTag, WakeRpc } from "./wakes.js";
+import { makeWake, Wake, wakeTag, WakeRpc } from "./wakes.js";
 import { heldWebhooks } from "./webhooks.js";
 
 export { forwardedHeaders } from "./forwarded.js";
@@ -325,7 +324,7 @@ export function make(
     );
   }
 
-  return entityOf(type, binding, key, erased, nativeOf(rpcs));
+  return entityOf(type, binding, key, erased, rpcs);
 }
 
 /**
@@ -534,6 +533,8 @@ const ClusterFailures = Schema.Union([
   ClusterError.EntityNotAssignedToRunner,
 ]);
 
+type ClusterFailure = typeof ClusterFailures.Type;
+
 /**
  * Whether a failure is one of those Effect's entity client fails with when the entity could not
  * be reached, `MailboxFull`, `PersistenceError`, `AlreadyProcessingMessage` and
@@ -543,6 +544,117 @@ const ClusterFailures = Schema.Union([
  * 503 or end the call with a defect.
  */
 export const isClusterFailure = Schema.is(ClusterFailures);
+
+const assertOutsideSqlTransactions = (
+  address: { readonly entityType: string; readonly entityId: string },
+  sharding: Context.Context<Sharding.Sharding>
+) =>
+  Effect.gen(function* () {
+    const clients = [
+      yield* Effect.serviceOption(SqlClient.SqlClient),
+      Context.getOption(sharding, SqlClient.SqlClient),
+    ].flatMap(Option.toArray);
+
+    for (const sql of clients) {
+      if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
+        return yield* Effect.die(
+          new Error(
+            `ActionEntity.wakeAt: the wake of ${address.entityType}/${address.entityId} was asked for inside a SQL transaction, whose rollback would drop it unseen (call wakeAt after the transaction commits)`
+          )
+        );
+      }
+    }
+  });
+
+const makeSelfWake = (
+  entity: Pick<Any, "client">,
+  address: { readonly entityType: string; readonly entityId: string },
+  sharding: Context.Context<Sharding.Sharding>
+) =>
+  makeWake((payload) =>
+    Effect.andThen(
+      assertOutsideSqlTransactions(address, sharding),
+      Effect.flatMap(entity.client, (clientFor) => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        const self = clientFor(address.entityId) as RpcClient.RpcClient<
+          typeof WakeRpc,
+          ClusterFailure
+        >;
+
+        return self[wakeTag](payload, { discard: true });
+      }).pipe(
+        Effect.catchIf(isClusterFailure, ({ _tag }) =>
+          Effect.fail(
+            new Action.Unavailable({
+              message: `The wake of ${address.entityType}/${address.entityId} could not be scheduled (${_tag})`,
+            })
+          )
+        ),
+        Effect.provideContext(sharding)
+      )
+    )
+  );
+
+const entityHandlersOf = (
+  entity: Pick<Cluster.Any, "type" | "protocol">,
+  handlers: Readonly<
+    Record<
+      string,
+      (
+        payload: Schema.Json,
+        options: ReturnType<typeof callOf>
+      ) => Effect.Effect<unknown, unknown, unknown>
+    >
+  >,
+  natives: Readonly<Record<string, NativeHandler>>,
+  woke: (at: number) => Effect.Effect<void>,
+  woken: (at: number) => Effect.Effect<void, unknown, unknown>,
+  built: Context.Context<never>
+) => {
+  const answering =
+    (handler: NativeHandler): NativeHandler =>
+    (request) =>
+      Rpc.wrapMap(handler(request), (answer) =>
+        Effect.isEffect(answer)
+          ? Effect.provideContext(answer, built)
+          : Stream.provideContext(answer, built)
+      );
+
+  return Object.fromEntries(
+    [...nativeOf(entity.protocol).requests.values()].map((rpc) => {
+      if (rpc._tag === wakeTag) {
+        return [
+          rpc._tag,
+          ({ payload }: Cluster.Request<typeof WakeRpc>) =>
+            Rpc.fork(Effect.andThen(woke(payload.at), () => woken(payload.at))),
+        ] as const;
+      }
+
+      const handler = handlers[rpc._tag];
+
+      if (handler !== undefined) {
+        return [
+          rpc._tag,
+          (request: Cluster.Request<ErasedRpc>) =>
+            Effect.provideContext(
+              handler(request.payload, callOf(request, rpc)),
+              built
+            ),
+        ] as const;
+      }
+
+      const native = natives[rpc._tag];
+
+      if (native === undefined) {
+        throw new Error(
+          `ActionEntity.layer: rpcs holds no handler for the native rpc ${rpc._tag} of ${entity.type} (give layer's rpcs a handler for each of make's rpcs)`
+        );
+      }
+
+      return [rpc._tag, answering(native)] as const;
+    })
+  );
+};
 
 /**
  * Register `entity` with the cluster's `Sharding`, serving its actions and event types
@@ -602,50 +714,12 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
 
   const build = Effect.gen(function* () {
     const address = yield* Cluster.CurrentAddress;
-
     const sharding = yield* Effect.context<Sharding.Sharding>();
 
-    const outsideTransactions = Effect.gen(function* () {
-      const clients = [
-        yield* Effect.serviceOption(SqlClient.SqlClient),
-        Context.getOption(sharding, SqlClient.SqlClient),
-      ].flatMap(Option.toArray);
-
-      for (const sql of clients) {
-        if (
-          Option.isSome(yield* Effect.serviceOption(sql.transactionService))
-        ) {
-          return yield* Effect.die(
-            new Error(
-              `ActionEntity.wakeAt: the wake of ${address.entityType}/${address.entityId} was asked for inside a SQL transaction, whose rollback would drop it unseen (call wakeAt after the transaction commits)`
-            )
-          );
-        }
-      }
-    });
-
-    const { wake, until, woke } = yield* makeWake((payload) =>
-      Effect.andThen(
-        outsideTransactions,
-        Effect.flatMap(entity.client, (clientFor) => {
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          const self = clientFor(address.entityId) as RpcClient.RpcClient<
-            typeof WakeRpc,
-            typeof ClusterFailures.Type
-          >;
-
-          return self[wakeTag](payload, { discard: true });
-        }).pipe(
-          Effect.catchIf(isClusterFailure, ({ _tag }) =>
-            Effect.fail(
-              new Action.Unavailable({
-                message: `The wake of ${address.entityType}/${address.entityId} could not be scheduled (${_tag})`,
-              })
-            )
-          ),
-          Effect.provideContext(sharding)
-        )
-      )
+    const { wake, until, woke } = yield* makeSelfWake(
+      entity,
+      address,
+      sharding
     );
 
     const built = yield* Layer.buildWithMemoMap(
@@ -699,54 +773,7 @@ export function layer<Type extends string, B extends ActionRpc.Any>(
             built
           );
 
-    const answering =
-      (handler: NativeHandler): NativeHandler =>
-      (request) =>
-        Rpc.wrapMap(handler(request), (answer) =>
-          Effect.isEffect(answer)
-            ? Effect.provideContext(answer, built)
-            : Stream.provideContext(answer, built)
-        );
-
-    return Object.fromEntries(
-      [...nativeOf(entity.protocol).requests.values()].map((rpc) => {
-        if (rpc._tag === wakeTag) {
-          return [
-            rpc._tag,
-            ({ payload }: Cluster.Request<typeof WakeRpc>) =>
-              Rpc.fork(
-                Effect.andThen(woke(payload.at), () => woken(payload.at))
-              ),
-          ] as const;
-        }
-
-        const handler = handlers[rpc._tag];
-
-        if (handler !== undefined) {
-          return [
-            rpc._tag,
-            (request: Cluster.Request<ErasedRpc>) => {
-              const answer: Effect.Effect<unknown, unknown, unknown> = handler(
-                request.payload,
-                callOf(request, rpc)
-              );
-
-              return Effect.provideContext(answer, built);
-            },
-          ] as const;
-        }
-
-        const native = natives[rpc._tag];
-
-        if (native === undefined) {
-          throw new Error(
-            `ActionEntity.layer: rpcs holds no handler for the native rpc ${rpc._tag} of ${entity.type} (give layer's rpcs a handler for each of make's rpcs)`
-          );
-        }
-
-        return [rpc._tag, answering(native)] as const;
-      })
-    );
+    return entityHandlersOf(entity, handlers, natives, woke, woken, built);
   }).pipe(Effect.orDie);
 
   return entity.toLayer(
@@ -843,7 +870,7 @@ const sendingWithin = (type: string, options: EntityCallOptions) => {
 
     const unreached =
       (tag: string) =>
-      ({ _tag }: typeof ClusterFailures.Type) =>
+      ({ _tag }: ClusterFailure) =>
         unavailable(tag, `could not be reached (${_tag})`);
 
     return (tag: string, payload: unknown, callOptions?: CallOptions) => {

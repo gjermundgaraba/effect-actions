@@ -472,9 +472,16 @@ describe("an RPC watch's reconnect rule", () => {
     HttpClientResponse.fromWeb(request, new Response("", { status }));
 
   it("outlasts a socket's failure, the HTTP transport's, a transient status and silence", () => {
+    class ReloadedClientError extends Schema.Error<
+      ReloadedClientError,
+      { readonly brand: unique symbol }
+    >(RpcClientError.RpcClientError.identifier)(
+      RpcClientError.RpcClientError.fields
+    ) {}
+
     expect(
       [
-        new RpcClientError.RpcClientError({
+        new ReloadedClientError({
           reason: new Socket.SocketCloseError({ code: 1006 }),
         }),
         httpFailure(new HttpClientError.TransportError({ request })),

@@ -1,18 +1,9 @@
-import { Data, Effect, Schema, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import type { Duration } from "effect";
 
 import type * as Action from "../contract/Action.js";
-import {
-  checked,
-  checkedStream,
-  sendingJson,
-  sentInput,
-} from "../contract/call.js";
-import type {
-  CheckedMethod,
-  ErasedMethod,
-  ErasedStreamMethod,
-} from "../contract/call.js";
+import { onProgressOf, sentInput } from "../contract/call.js";
+import type { CheckedMethod } from "../contract/call.js";
 import type { Codec, ErasedValue } from "../contract/codec.js";
 import { bindingErrors, eventErrors } from "../contract/declared.js";
 import type { Declaring } from "../contract/declared.js";
@@ -65,72 +56,6 @@ const failedOf = (error: Schema.Union<Action.Errors>) => {
 
   return (failure: DeclaredFailure) =>
     Effect.flatMap(Effect.orDie(decode(failure.json)), Effect.fail);
-};
-
-type CalledMethod = Data.TaggedEnum<{
-  readonly Value: { readonly method: (call: ErasedCall) => ErasedMethod };
-  readonly Elements: {
-    readonly method: (call: ErasedCall) => ErasedStreamMethod;
-  };
-}>;
-
-const CalledMethod = Data.taggedEnum<CalledMethod>();
-
-const calledMethodOf = (
-  action: Action.Any,
-  binding: Declaring
-): CalledMethod => {
-  const failed = failedOf(Schema.Union(bindingErrors(action, binding)));
-  const encode = sendingJson(action);
-  const sending = () => encode;
-
-  const progressedBy = (streamed: Schema.Codec<Progressed>) => {
-    const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(streamed));
-
-    return (call: ErasedCall, json: Schema.Json) =>
-      call.stream(action.name, json).pipe(
-        Stream.catchIf(isDeclared, (failure) =>
-          Stream.fromEffect(failed(failure))
-        ),
-        Stream.mapEffect((sent) => Effect.orDie(decode(sent)))
-      );
-  };
-
-  return Answering.$match(answeringOf(action), {
-    Value: ({ success }) => {
-      const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
-
-      return CalledMethod.Value({
-        method: (call) =>
-          checked(action, sending, (json) =>
-            call.unary(action.name, json).pipe(
-              Effect.catchIf(isDeclared, failed),
-              Effect.flatMap((sent) => Effect.orDie(decode(sent)))
-            )
-          ),
-      });
-    },
-    Progressed: ({ success, progress }) => {
-      const progressed = progressedBy(ProgressedOf(progress, success));
-
-      return CalledMethod.Value({
-        method: (call) =>
-          checked(action, sending, (json, onProgress) =>
-            answerFrom(progressed(call, json), onProgress)
-          ),
-      });
-    },
-    Elements: ({ element, progress }) => {
-      const progressed = progressedBy(elementedOf(element, progress));
-
-      return CalledMethod.Elements({
-        method: (call) =>
-          checkedStream(action, sending, (json, onProgress) =>
-            elementsFrom(progressed(call, json), onProgress)
-          ),
-      });
-    },
-  });
 };
 
 type EventTransport = (
@@ -275,31 +200,64 @@ export const actionMethodOf = (
   action: Action.Any,
   binding: Declaring
 ): ((reach: Reach) => CheckedMethod<unknown>) => {
-  const reached = (reach: Reach, [input, ...rest]: readonly ErasedValue[]) =>
-    Effect.flatMap(sentInput(action, input), ({ value }) =>
-      Effect.map(
-        reach(action, value),
-        (call) => [call, [value, ...rest]] as const
-      )
+  const failed = failedOf(Schema.Union(bindingErrors(action, binding)));
+
+  const progressedBy = (streamed: Schema.Codec<Progressed>) => {
+    const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(streamed));
+
+    return (call: ErasedCall, json: Schema.Json) =>
+      call.stream(action.name, json).pipe(
+        Stream.catchIf(isDeclared, (failure) =>
+          Stream.fromEffect(failed(failure))
+        ),
+        Stream.mapEffect((sent) => Effect.orDie(decode(sent)))
+      );
+  };
+
+  const reached = (reach: Reach, args: readonly ErasedValue[]) =>
+    Effect.flatMap(sentInput(action, args[0]), ({ json, value }) =>
+      Effect.map(reach(action, value), (call) => [call, json] as const)
     );
 
-  return CalledMethod.$match(calledMethodOf(action, binding), {
-    Value:
-      ({ method }): ((reach: Reach) => CheckedMethod<unknown>) =>
-      (reach) =>
-      (...args) =>
-        Effect.flatMap(reached(reach, args), ([call, sent]) =>
-          method(call)(...sent)
-        ),
-    Elements:
-      ({ method }): ((reach: Reach) => CheckedMethod<unknown>) =>
-      (reach) =>
-      (...args) =>
-        Stream.unwrap(
-          Effect.map(reached(reach, args), ([call, sent]) =>
-            method(call)(...sent)
-          )
-        ),
+  return Answering.$match(answeringOf(action), {
+    Value: ({ success }): ((reach: Reach) => CheckedMethod<unknown>) => {
+      const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
+
+      return (reach) =>
+        (...args) =>
+          Effect.flatMap(reached(reach, args), ([call, json]) =>
+            call.unary(action.name, json).pipe(
+              Effect.catchIf(isDeclared, failed),
+              Effect.flatMap((sent) => Effect.orDie(decode(sent)))
+            )
+          );
+    },
+    Progressed: ({
+      success,
+      progress,
+    }): ((reach: Reach) => CheckedMethod<unknown>) => {
+      const progressed = progressedBy(ProgressedOf(progress, success));
+
+      return (reach) =>
+        (...args) =>
+          Effect.flatMap(reached(reach, args), ([call, json]) =>
+            answerFrom(progressed(call, json), onProgressOf(args))
+          );
+    },
+    Elements: ({
+      element,
+      progress,
+    }): ((reach: Reach) => CheckedMethod<unknown>) => {
+      const progressed = progressedBy(elementedOf(element, progress));
+
+      return (reach) =>
+        (...args) =>
+          Stream.unwrap(
+            Effect.map(reached(reach, args), ([call, json]) =>
+              elementsFrom(progressed(call, json), onProgressOf(args))
+            )
+          );
+    },
   });
 };
 

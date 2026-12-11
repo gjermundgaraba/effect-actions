@@ -1,4 +1,5 @@
 import {
+  Context,
   DateTime,
   Effect,
   Schema,
@@ -10,8 +11,16 @@ import { ClusterSchema, DeliverAt } from "effect/cluster";
 import { Rpc } from "effect/rpc";
 
 import type * as Action from "../contract/Action.js";
+import type { Unavailable } from "../contract/errors.js";
+import { slept } from "../contract/host.js";
 import { reported } from "../contract/reported.js";
-import { slept, Wake } from "../contract/wake.js";
+
+export class Wake extends Context.Service<
+  Wake,
+  {
+    readonly wakeAt: (at: number) => Effect.Effect<void, Unavailable>;
+  }
+>()("effect-actions/Wake") {}
 
 export const wakeTag = "effect-actions/wake";
 

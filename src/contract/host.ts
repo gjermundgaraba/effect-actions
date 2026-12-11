@@ -1,7 +1,9 @@
-import { Context } from "effect";
-import type { Effect } from "effect";
+import { Clock, Context, Duration, Effect } from "effect";
 
-import { slept } from "./wake.js";
+export const slept = (at: number) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Effect.sleep(Duration.millis(Math.max(at - now, 0)))
+  );
 
 export const Host = Context.Reference<{
   readonly webhooks: {
