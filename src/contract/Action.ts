@@ -8,8 +8,6 @@ import {
 } from "effect";
 import type { Scope, Context } from "effect";
 
-import { authorizerOf } from "./authorizer.js";
-import type { Deferred, ErasedAuthorizer } from "./authorizer.js";
 import { assertCaller } from "./caller.js";
 import type { Anyone } from "./caller.js";
 import { codecOf } from "./codec.js";
@@ -22,12 +20,14 @@ import type {
 } from "./dispatch.js";
 import type { BuiltIn, Refusal } from "./errors.js";
 import { Idempotency, keepingAnswers } from "./idempotency.js";
-import { actionEntry, Implementation } from "./implementation.js";
+import { actionEntry, authorizerOf, Implementation } from "./implementation.js";
 import type {
   Authorize,
   BuildError,
   BuildServices,
   Contract,
+  Deferred,
+  ErasedAuthorizer,
   Protected,
 } from "./implementation.js";
 import { memoized, projected } from "./memo.js";
@@ -672,9 +672,9 @@ export function implement(
           Effect.sync((): Handling => {
             const handle = Arr.getUnsafe(handles, index);
 
-            return store === undefined
+            return store === undefined || action.idempotencyKey === undefined
               ? [handle]
-              : [handle, keepingAnswers(action, store)];
+              : [handle, keepingAnswers(action, action.idempotencyKey, store)];
           })
         ),
         authorizer

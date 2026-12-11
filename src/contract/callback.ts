@@ -15,7 +15,7 @@ export const CallbackUrl = Schema.String.annotate({
   )
 );
 
-export const SigningSecret = Schema.Struct({
+const SigningSecret = Schema.Struct({
   text: Schema.String,
   key: Schema.Uint8Array,
 });

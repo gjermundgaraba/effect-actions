@@ -135,6 +135,8 @@ const Counts = Schema.Array(Schema.Struct({ count: Schema.Int }));
 
 const Epochs = Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.String }));
 
+const decodeCounts = Schema.decodeUnknownEffect(Counts);
+
 export const sqlRevisions = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const counts = sql(revisionTable);
@@ -161,17 +163,15 @@ export const sqlRevisions = (sql: SqlClient.SqlClient) =>
       epoch,
       get: (name) =>
         sql`SELECT count FROM ${counts} WHERE name = ${name}`.pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Counts)),
+          Effect.flatMap(decodeCounts),
           Effect.map((rows) => rows[0]?.count ?? 0),
           Effect.orDie
         ),
       bump: (names) =>
-        Arr.isReadonlyArrayNonEmpty(names)
-          ? sql`INSERT INTO ${counts} ${sql.insert(Arr.map(names, (name) => ({ name, count: 1 })))}
-              ON CONFLICT (name) DO UPDATE SET count = ${counts}.count + 1`.pipe(
-              Effect.asVoid,
-              Effect.orDie
-            )
-          : Effect.void,
+        sql`INSERT INTO ${counts} ${sql.insert(Arr.map(names, (name) => ({ name, count: 1 })))}
+          ON CONFLICT (name) DO UPDATE SET count = ${counts}.count + 1`.pipe(
+          Effect.asVoid,
+          Effect.orDie
+        ),
     } satisfies RevisionStorage;
   });

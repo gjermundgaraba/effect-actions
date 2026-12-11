@@ -49,7 +49,7 @@ export type Fed = Event.Received<Event.Any> | Checked;
 
 export const pollFloor = Duration.seconds(1);
 
-export interface Delivered {
+interface Delivered {
   readonly items: ReadonlyArray<Event.Received<Event.Any>>;
   readonly truncated: boolean;
   readonly from: string | null;
@@ -67,7 +67,7 @@ export const fedOf = (delivered: Delivered): readonly Fed[] => [
   Checked.make({ cursor: delivered.to }),
 ];
 
-export interface Paged extends Pick<Page, "cursor" | "hasMore" | "nextPoll"> {
+interface Paged extends Pick<Page, "cursor" | "hasMore" | "nextPoll"> {
   readonly fed: readonly Fed[];
 }
 

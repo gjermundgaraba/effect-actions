@@ -1,4 +1,16 @@
-import { DateTime, Duration, Effect, Exit, Predicate, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Equal,
+  Exit,
+  Hash,
+  Predicate,
+  RcMap,
+  Scope,
+  Stream,
+} from "effect";
 
 import { jsonRoundTrip } from "./call.js";
 import { principalOf } from "./caller.js";
@@ -8,17 +20,62 @@ import type { ErasedValue } from "./codec.js";
 import { sha256Hex } from "./digest.js";
 import type * as Event from "./Event.js";
 import { Host } from "./host.js";
-import { attach, Events, reaches } from "./hub.js";
+import { attach, Events } from "./hub.js";
 import type { Checking, Logging, Wakes } from "./hub.js";
-import { makeLeases } from "./lease.js";
 import type { Entry, Logged, Read } from "./log.js";
 import { memoized, projected } from "./memo.js";
 import type { Memoized } from "./memo.js";
+import { assertKnown } from "./names.js";
 import { AnyOccurrence, Gap } from "./occurrence.js";
 import { fedOf, pagedFrom, pollFloor } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
 import { reported } from "./reported.js";
 import type { WebhookHolder } from "./webhooks.js";
+
+class Lease implements Equal.Equal {
+  readonly key: string;
+  readonly input: ErasedValue;
+  readonly context: Context.Context<never>;
+
+  constructor(
+    key: string,
+    input: ErasedValue,
+    context: Context.Context<never>
+  ) {
+    this.key = key;
+    this.input = input;
+    this.context = context;
+  }
+
+  [Equal.symbol](that: Equal.Equal): boolean {
+    return that instanceof Lease && that.key === this.key;
+  }
+
+  [Hash.symbol](): number {
+    return Hash.string(this.key);
+  }
+}
+
+const defaultLease = Duration.minutes(5);
+
+const makeLeaseHold = (
+  subscription: (input: ErasedValue) => Effect.Effect<void, never, unknown>,
+  ttl: Duration.Input = defaultLease
+) =>
+  Effect.map(
+    RcMap.make({
+      lookup: (lease: Lease) =>
+        Effect.provideContext(
+          subscription(lease.input),
+          Context.omit(Scope.Scope)(lease.context)
+        ),
+      idleTimeToLive: ttl,
+    }),
+    (map) => (key: string, input: ErasedValue) =>
+      Effect.flatMap(Effect.context(), (context) =>
+        Effect.scoped(RcMap.get(map, new Lease(key, input, context)))
+      )
+  );
 
 type ErasedOccurrence = Event.Occurrence<Event.Any>;
 
@@ -40,7 +97,7 @@ export interface Feed {
   ) => Effect.Effect<Opened, unknown, unknown>;
 }
 
-export interface Opened {
+interface Opened {
   readonly poll: (
     cursor: string | null
   ) => Effect.Effect<Page, unknown, unknown>;
@@ -49,7 +106,7 @@ export interface Opened {
   ) => Stream.Stream<Fed, unknown, unknown>;
 }
 
-export interface PollOptions {
+interface PollOptions {
   readonly maxEvents?: number | undefined;
 }
 
@@ -74,9 +131,22 @@ const unhooked: Hook = { hold: () => Effect.void, lease: () => Effect.void };
 
 type ErasedSource = Event.Source<Event.Any, unknown>;
 
+export type BuiltSources =
+  | ErasedSource
+  | Readonly<Record<string, ErasedSource>>;
+
 export const defaultNextPoll = Duration.seconds(5);
 
 const longestNextPoll = Duration.minutes(5);
+
+const nextPollOf = (nextPoll: Duration.Input | undefined) =>
+  Duration.clamp(Duration.fromInputUnsafe(nextPoll ?? defaultNextPoll), {
+    minimum: pollFloor,
+    maximum: longestNextPoll,
+  });
+
+const reaches = (target: string | undefined, key: string | undefined) =>
+  target === undefined || key === undefined || target === key;
 
 const logPageSize = 100;
 
@@ -219,10 +289,7 @@ const checked = (
           cursor: answered.cursor,
           truncated: answered.truncated === true,
           hasMore: answered.hasMore === true,
-          nextPoll: Duration.clamp(
-            Duration.fromInputUnsafe(answered.nextPoll ?? defaultNextPoll),
-            { minimum: pollFloor, maximum: longestNextPoll }
-          ),
+          nextPoll: nextPollOf(answered.nextPoll),
         })
       )
     );
@@ -246,10 +313,11 @@ const currentRun = (
   { wakes, revision }: Checking
 ): Run => {
   const sent = jsonRoundTrip(event.payload);
+  const nextPoll = nextPollOf(source.nextPoll);
 
   return runFrom(
     source,
-    checked(event, (input, key, cursor) =>
+    (input, key, cursor) =>
       Effect.gen(function* () {
         const at = yield* revision(key);
 
@@ -258,41 +326,81 @@ const currentRun = (
           {};
 
         if (cursor !== null && read === at) {
-          return { cursor, events: [], nextPoll: source.nextPoll };
+          return {
+            items: [],
+            from: cursor,
+            cursor,
+            truncated: false,
+            hasMore: false,
+            nextPoll,
+          };
         }
 
         const data = yield* source.current(input);
         const snapshot = yield* Effect.exit(sent(data));
 
-        const digest = Exit.isSuccess(snapshot)
-          ? yield* sha256Hex(
-              canonical([
-                yield* canonicalInput(event.input, input),
-                key ?? null,
-                snapshot.value.json,
-              ])
-            )
-          : "";
+        if (Exit.isFailure(snapshot)) {
+          const next = `.${at}`;
+
+          if (seen === "") {
+            return {
+              items: [],
+              from: cursor,
+              cursor: next,
+              truncated: false,
+              hasMore: false,
+              nextPoll,
+            };
+          }
+
+          yield* Effect.annotateLogs(
+            reported(snapshot.cause),
+            "event",
+            event.name
+          );
+
+          return {
+            items: [Gap.make({ cursor: next })],
+            from: cursor,
+            cursor: next,
+            truncated: false,
+            hasMore: false,
+            nextPoll,
+          };
+        }
+
+        const digest = yield* sha256Hex(
+          canonical([
+            yield* canonicalInput(event.input, input),
+            key ?? null,
+            snapshot.value.json,
+          ])
+        );
 
         const next = `${digest}.${at}`;
 
+        const items =
+          digest === seen
+            ? []
+            : [
+                AnyOccurrence.make({
+                  eventId: next,
+                  name: event.name,
+                  timestamp: yield* DateTime.now,
+                  data: snapshot.value.value,
+                  cursor: next,
+                }),
+              ];
+
         return {
+          items,
+          from: cursor,
           cursor: next,
-          events:
-            digest === seen
-              ? []
-              : [
-                  {
-                    eventId: next,
-                    data: Exit.isSuccess(snapshot)
-                      ? snapshot.value.value
-                      : data,
-                  },
-                ],
-          nextPoll: source.nextPoll,
+          truncated: false,
+          hasMore: false,
+          nextPoll,
         };
-      })
-    ),
+      }),
     wakes,
     false
   );
@@ -393,11 +501,36 @@ const isCurrent = (
 ): source is Event.Current<Event.Any, unknown> =>
   Predicate.isFunction(source.current);
 
+const isLog = (source: ErasedSource): source is Event.Log<Event.Any, unknown> =>
+  Predicate.isObject(source.log);
+
+const isSingleSource = (value: BuiltSources): value is ErasedSource =>
+  Predicate.isFunction(value.check) ||
+  Predicate.isFunction(value.current) ||
+  (Predicate.isObject(value.log) &&
+    !("check" in value.log || "current" in value.log || "log" in value.log));
+
+const assertSingleMode = (event: Event.Any, source: ErasedSource): void => {
+  const modes = [
+    ...(isCheck(source) ? ["check"] : []),
+    ...(isCurrent(source) ? ["current"] : []),
+    ...(isLog(source) ? ["log"] : []),
+  ];
+
+  if (modes.length !== 1) {
+    throw new Error(
+      `Event "${event.name}" source must hold exactly one of check, current or log${modes.length === 0 ? "" : ` (got ${modes.join(", ")})`}`
+    );
+  }
+};
+
 const runOf = (
   event: Event.Any,
   source: ErasedSource
 ): Effect.Effect<Run, never, unknown> =>
   Effect.gen(function* () {
+    assertSingleMode(event, source);
+
     const attachments = (yield* Events)[attach];
 
     let run: Run;
@@ -426,7 +559,7 @@ const runOf = (
       return run;
     }
 
-    const leases = yield* makeLeases(source.subscription, source.lease);
+    const holdLease = yield* makeLeaseHold(source.subscription, source.lease);
 
     return {
       ...run,
@@ -434,7 +567,7 @@ const runOf = (
         hold: source.subscription,
         lease: (principal, input) =>
           Effect.flatMap(leaseKey(event, principal, input), (key) =>
-            leases.hold(key, input)
+            holdLease(key, input)
           ),
       },
     };
@@ -490,20 +623,75 @@ export const guarded = (
 
 export const sourcesOf = (
   single: boolean,
-  sources: ErasedValue
+  listed: readonly Event.Any[],
+  sources: BuiltSources | Effect.Effect<BuiltSources, unknown, unknown>
 ): ((event: Event.Any) => Memoized<Run, unknown, unknown>) => {
-  const sourceOf = (built: ErasedValue, name: string) => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const record = built as Readonly<Record<string, ErasedValue>>;
+  const names = listed.map(({ name }) => name);
 
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return (single ? built : record[name]) as ErasedSource;
+  const resolved = (built: BuiltSources): ReadonlyMap<string, ErasedSource> => {
+    if (single) {
+      const [only] = listed;
+
+      if (only === undefined || !Predicate.isObject(built)) {
+        throw new Error(
+          `Missing sources: ${only?.name ?? ""} (return a source for one event, or a record with an own source per listed event)`
+        );
+      }
+
+      if (!isSingleSource(built)) {
+        throw new Error(
+          `Event "${only.name}" source must hold exactly one of check, current or log`
+        );
+      }
+
+      return new Map([[only.name, built]]);
+    }
+
+    const record: Readonly<Record<string, ErasedSource>> = isSingleSource(built)
+      ? {}
+      : built;
+
+    assertKnown(
+      "sources",
+      Object.keys(record),
+      names,
+      "remove it, or list its event"
+    );
+
+    const missing: string[] = [];
+    const byName = new Map<string, ErasedSource>();
+
+    for (const { name } of listed) {
+      const source = Object.hasOwn(record, name) ? record[name] : undefined;
+
+      if (Predicate.isObject(source)) {
+        byName.set(name, source);
+      } else {
+        missing.push(name);
+      }
+    }
+
+    if (missing.length > 0) {
+      throw new Error(
+        `Missing sources: ${missing.join(", ")} (return a source for one event, or a record with an own source per listed event)`
+      );
+    }
+
+    return byName;
   };
 
   const built = memoized(
-    Effect.isEffect(sources) ? sources : Effect.succeed(sources)
+    Effect.isEffect(sources)
+      ? Effect.map(sources, resolved)
+      : Effect.sync(() => resolved(sources))
   );
 
   return (event) =>
-    projected(built, (value) => runOf(event, sourceOf(value, event.name)));
+    projected(built, (byName) => {
+      const source = byName.get(event.name);
+
+      return source === undefined
+        ? Effect.die(new Error(`Missing sources: ${event.name}`))
+        : runOf(event, source);
+    });
 };
