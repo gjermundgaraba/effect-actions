@@ -42,6 +42,12 @@
 
 **An in-process watch is authorized and hooked once, as it starts.** `Action.client`'s `watch` runs the event type's authorizer and sets up its subscription hook when the watch starts, and tears the hook down when it ends, where a watch by poll ran the authorizer before every poll and a stream given `reconnect` ran it, and set the hook up again, at each reconnect. A stream over HTTP, RPC or MCP likewise holds its hook from when it opens until it ends, where it set the hook up again each time it read again after a failure; webhook delivery still sets it up at each read. Migrate: nothing, unless an authorizer relied on running at each poll or reconnect; start a new watch to authorize again.
 
+**Webhook subscriptions kept by an earlier release are not restored.** `Webhook.layer`'s store keeps a subscription's delivery health as its own record, where it kept the SEP-3415 status a subscriber reads, under `status`, and parsed it back as it restored; what a subscriber is sent is unchanged. A record an earlier release wrote fails to decode, with `Missing key` at `health`, and is reported as the layer builds, never restored. Migrate: nothing for a live subscriber, whose next refresh subscribes it afresh from the cursor it sends, replacing the old record under the same id; it receives no deliveries until then. Delete the key, under `effect-actions/webhook/` or `effect-actions/entity-webhook/`, of a subscriber that will never refresh: its record is never dropped at expiry, and reported at every build.
+
+**A kept webhook subscription is restored under the key it was stored under.** `Webhook.layer` no longer works out a restored subscription's id again from its subscriber's principal, URL, event and input, and moves its record to that id when they differ. Migrate: nothing; where an application changed how it derives a principal, a subscriber's next refresh subscribes it afresh under the new id, and the old subscription lapses at its grant.
+
+**`Event.WebhookDelivery` is a type, no longer a class.** `Webhook.delivery({ baseUrl, ttl })` is the one way to make a watch's webhook mode. Migrate: replace `new Event.WebhookDelivery(options)` with `Webhook.delivery(options)`.
+
 ### Features
 
 - **A log subscriber wakes only for its key.** A log source's subscribers wait on the keyed wakes a check source's do, so an append given a `key` wakes only that key's subscribers and those of no key, where it woke every subscriber of the event, each reading the log again.
