@@ -170,20 +170,6 @@ export interface Page<E extends Any> {
   readonly nextPoll?: Duration.Input | undefined;
 }
 
-interface Hooked<E extends Any, R> {
-  readonly subscription?:
-    | ((
-        input: E["input"]["Type"]
-      ) => Effect.Effect<void, never, R | Scope.Scope>)
-    | undefined;
-  readonly lease?: Duration.Input | undefined;
-  readonly key?:
-    | ((
-        input: E["input"]["Type"]
-      ) => string | undefined | Effect.Effect<string | undefined, never, R>)
-    | undefined;
-}
-
 /**
  * An event type read from an upstream that can be asked what happened since a cursor, such as a
  * change feed or a history API: one function answers every subscriber, whatever the surface.
@@ -193,7 +179,33 @@ interface Hooked<E extends Any, R> {
  * - An occurrence without `eventId` takes a fresh id at each read, and a page's occurrences before its last are read again from the cursor asked after a reconnect mid-page: give the upstream's ids, or a subscriber receives them again under ids no `watch` drops.
  * - A read that fails for a while, such as its store being down, fails with `Action.Unavailable`, which a watch reads on after as after any failure no refusal explains, and an HTTP poll is answered 503 with `Retry-After`; a refusal such as `Forbidden` ends the watch.
  */
-export interface Check<E extends Any, R = never> extends Hooked<E, R> {
+export interface Check<E extends Any, R = never> {
+  /**
+   * What a subscription sets up upstream while it lasts, such as joining the channel it watches:
+   * a scoped Effect, run as the subscriber, whose finalizer tears it down. A stream on any surface
+   * and an `Action.client` watch hold it from when they open until they end; webhook delivery
+   * sets it up again at each read; a remote poll holds it until `lease` lapses.
+   *
+   * **Gotchas**
+   *
+   * - A remote poll's hook is one per principal and input, run as the first of that principal's callers to poll, and stays up until `lease` lapses after that principal's last poll, so a subscriber that stops polling keeps it that long.
+   * - Webhook delivery tears it down as each read ends, a failure included, and sets it up again as it reads again, so a hook that joins a channel leaves it between those reads.
+   */
+  readonly subscription?:
+    | ((
+        input: E["input"]["Type"]
+      ) => Effect.Effect<void, never, R | Scope.Scope>)
+    | undefined;
+  /**
+   * How long a remote poll's `subscription` stays up after that principal's last poll of that
+   * input; defaults to 5 minutes. Only polls served to a remote caller read it.
+   */
+  readonly lease?: Duration.Input | undefined;
+  readonly key?:
+    | ((
+        input: E["input"]["Type"]
+      ) => string | undefined | Effect.Effect<string | undefined, never, R>)
+    | undefined;
   /**
    * What happened since `cursor`, as the subscriber's `input` selects it, run as the subscriber.
    * A `null` cursor is a subscriber with no position: answer nothing, so it starts after the last
@@ -248,7 +260,11 @@ export interface AppendedOptions<
   RA = never,
   RK = never,
   RS = never,
-> extends Pick<Check<E>, "notified" | "lease"> {
+>
+  extends
+    Pick<Check<E>, "notified" | "lease">,
+    Pick<Check<E, RK>, "key">,
+    Pick<Check<E, RS>, "subscription"> {
   /** The id of the newest entry, `0` while there is none, run as the subscriber. */
   readonly newest: (
     input: E["input"]["Type"]
@@ -262,8 +278,6 @@ export interface AppendedOptions<
   readonly id: (data: E["payload"]["Type"]) => number;
   /** Each page's `nextPoll`; defaults to 5 seconds. */
   readonly nextPoll?: Duration.Input | undefined;
-  readonly key?: Hooked<E, RK>["key"];
-  readonly subscription?: Hooked<E, RS>["subscription"];
 }
 
 const appendedId = (cursor: string | null): Option.Option<number> => {
@@ -348,7 +362,10 @@ export const appended = <
  * - A cursor is its subscription's own: one taken to another input of the same key, at a revision it already holds, is answered with nothing until the next notify.
  * - A read that fails for a while, such as its store being down, fails with `Action.Unavailable`, which a watch reads on after as after any failure no refusal explains, and an HTTP poll is answered 503 with `Retry-After`; a refusal such as `Forbidden` ends the watch.
  */
-export interface Current<E extends Any, R = never> extends Hooked<E, R> {
+export interface Current<E extends Any, R = never> extends Pick<
+  Check<E, R>,
+  "subscription" | "lease" | "key"
+> {
   /** The value as it is, as the subscriber's `input` selects it, run as the subscriber. */
   readonly current: (
     input: E["input"]["Type"]
@@ -375,7 +392,10 @@ export interface Current<E extends Any, R = never> extends Hooked<E, R> {
  * - An `emit` stream is consumed from startup, in the server's scope, by one build at a time, until it ends, even past its build's release: a failure ends it and is reported, an end is logged, and the next held build's stream, if any, takes over; the log then holds what was published.
  * - A cluster entity refuses an `emit` stream, its activation dying as it builds: Effect's entity reaper stops an entity while its stream runs, and what the stream sends meanwhile is lost; append with `Events.publish` from a handler.
  */
-export interface Log<E extends Any, R = never> extends Hooked<E, R> {
+export interface Log<E extends Any, R = never> extends Pick<
+  Check<E, R>,
+  "subscription" | "lease" | "key"
+> {
   /** What the log keeps, and the stream feeding it besides `Events.publish`; `{}` for none. */
   readonly log: LogOptions<E>;
   /** Whether a subscriber of `input` receives an occurrence carrying `data`; defaults to every one. */

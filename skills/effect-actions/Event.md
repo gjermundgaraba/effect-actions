@@ -235,7 +235,7 @@ The action publishes each request with `Event.Events`' `publish`, in [build-even
 
 ## Set up a subscription upstream
 
-When each subscription needs something set up upstream while it lasts, such as joining the channel it watches, give the source a `subscription`, as `deployEvents` above does: a scoped Effect, whose finalizer tears it down, run as the subscriber. How long it lasts is on the `subscription` option of `Event.Check` and `Event.Log`.
+When each subscription needs something set up upstream while it lasts, such as joining the channel it watches, give the source a `subscription`, as `deployEvents` above does: a scoped Effect, whose finalizer tears it down, run as the subscriber. How long it lasts on each surface, and a remote poll's `lease`, are on `Event.Check`'s `subscription` option, which `Event.Current` and `Event.Log` share.
 
 ## Announce to the subscribers
 
