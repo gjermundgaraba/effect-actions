@@ -26,7 +26,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import {
-  attachmentsOf,
+  attach,
   Events,
   makeEvents,
   memoryRevisions,
@@ -118,7 +118,7 @@ const projected = (
 
 const opened = (events: Event.Events["Service"]) =>
   Effect.gen(function* () {
-    const attachments = yield* attachmentsOf(events);
+    const attachments = events[attach];
 
     return {
       events,
@@ -386,7 +386,7 @@ describe("Stored.layerEvents in a handler's transaction", () => {
       return Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const events = yield* Events;
-        const attachments = yield* attachmentsOf(events);
+        const attachments = events[attach];
         const checking = yield* attachments.check(Status);
         yield* attachments.log(Built, bounds, undefined);
 
@@ -607,7 +607,7 @@ describe("Stored.layerEvents on a database file", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const events = yield* Event.Events;
-        const attachments = yield* attachmentsOf(events);
+        const attachments = events[attach];
         const log = yield* attachments.log(Posted, undefined, undefined);
         const begun = yield* Deferred.make<undefined>();
 
@@ -665,7 +665,7 @@ describe("Stored.layerEvents on a database file", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const events = yield* Event.Events;
-        const attachments = yield* attachmentsOf(events);
+        const attachments = events[attach];
         const log = yield* attachments.log(Posted, undefined, undefined);
 
         const publishing = (id: string) =>

@@ -158,7 +158,7 @@ export const sqlRevisions = (sql: SqlClient.SqlClient) =>
     );
 
     return {
-      epoch: Effect.succeed(epoch),
+      epoch,
       get: (name) =>
         sql`SELECT count FROM ${counts} WHERE name = ${name}`.pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Counts)),

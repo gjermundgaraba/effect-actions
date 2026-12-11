@@ -1,16 +1,6 @@
-import {
-  Cause,
-  Clock,
-  Duration,
-  Effect,
-  Option,
-  Semaphore,
-  Stream,
-} from "effect";
-import type { Scope } from "effect";
+import { Clock, Duration, Effect, Semaphore } from "effect";
 
 import { uniqueKey } from "./memo.js";
-import { reported } from "./reported.js";
 
 export interface Entry<A> {
   readonly seq: number;
@@ -266,67 +256,6 @@ export const makeLogStore = <A>(
             hasMore: pending.length > limit,
           };
         })
-      ),
-  };
-};
-
-export interface Log<A> {
-  readonly append: (value: A, key: string | undefined) => Effect.Effect<void>;
-  readonly feed: (emit: Stream.Stream<Logged<A>>) => Effect.Effect<void>;
-  readonly read: (
-    cursor: string | null,
-    limit: number
-  ) => Effect.Effect<Read<Logged<A> | undefined>>;
-  readonly follow: (
-    cursor: string | null,
-    limit: number
-  ) => Stream.Stream<Read<Logged<A> | undefined>>;
-}
-
-export interface Signal {
-  readonly wake: Effect.Effect<void>;
-  readonly wakes: Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
-}
-
-export const makeLog = <A>(store: LogStore<A>, signal: Signal): Log<A> => {
-  const append = (value: A, key: string | undefined) =>
-    Effect.andThen(store.append({ value, key }), signal.wake);
-
-  return {
-    append,
-    feed: (emit) =>
-      emit.pipe(
-        Stream.runForEach(({ value, key }) => append(value, key)),
-        Effect.matchCauseEffect({
-          onFailure: (cause) =>
-            Cause.hasInterruptsOnly(cause) ? Effect.void : reported(cause),
-          onSuccess: () =>
-            Effect.logWarning(
-              "A log source's emit stream ended: it appends nothing more"
-            ),
-        })
-      ),
-    read: store.read,
-    follow: (cursor, limit) =>
-      Stream.unwrap(
-        Effect.map(signal.wakes, (woken) =>
-          Stream.paginate({ cursor, wait: false }, (state) =>
-            Effect.map(
-              Effect.andThen(
-                state.wait ? woken : Effect.void,
-                store.read(state.cursor, limit)
-              ),
-              (answered) =>
-                [
-                  [answered],
-                  Option.some({
-                    cursor: answered.cursor,
-                    wait: !answered.hasMore,
-                  }),
-                ] as const
-            )
-          )
-        )
       ),
   };
 };

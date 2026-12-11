@@ -1,11 +1,12 @@
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Cause, Context, Effect, Layer, Queue, Stream } from "effect";
 import type { Scope } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
-import { makeLog, makeLogStore, memoryStorage } from "./log.js";
-import type { Bounds, Log, LogStorage, Signal } from "./log.js";
+import { makeLogStore, memoryStorage } from "./log.js";
+import type { Bounds, LogStorage, LogStore } from "./log.js";
 import { uniqueKey } from "./memo.js";
+import { reported } from "./reported.js";
 
 /** What `notify` and `publish` take: the key whose subscribers they reach. */
 export interface KeyOptions {
@@ -18,15 +19,22 @@ export interface KeyOptions {
 
 type ErasedEmitted = Event.Emitted<Event.Any>;
 
-export type Wakes = (key: string | undefined) => Signal["wakes"];
+export type Wakes = (
+  key: string | undefined
+) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
 
 export interface Checking {
   readonly wakes: Wakes;
   readonly revision: (key: string | undefined) => Effect.Effect<string>;
 }
 
+export interface Logging {
+  readonly wakes: Wakes;
+  readonly read: LogStore<ErasedEmitted>["read"];
+}
+
 export interface RevisionStorage {
-  readonly epoch: Effect.Effect<string>;
+  readonly epoch: string;
   readonly get: (name: string) => Effect.Effect<number>;
   readonly bump: (names: readonly string[]) => Effect.Effect<void>;
 }
@@ -35,7 +43,7 @@ export const memoryRevisions = (): RevisionStorage => {
   const counts = new Map<string, number>();
 
   return {
-    epoch: Effect.succeed(globalThis.crypto.randomUUID()),
+    epoch: globalThis.crypto.randomUUID(),
     get: (name) => Effect.sync(() => counts.get(name) ?? 0),
     bump: (names) =>
       Effect.sync(() => {
@@ -46,11 +54,18 @@ export const memoryRevisions = (): RevisionStorage => {
   };
 };
 
+export const attach: unique symbol = Symbol("effect-actions/Event/attach");
+
 const everyKey = (event: Event.Any) => event.name;
 
 const noKey = (event: Event.Any) => `${event.name}\u0000`;
 
 const ofKey = (event: Event.Any, key: string) => `${event.name}\u0000=${key}`;
+
+const namesOf = (event: Event.Any, key: string | undefined) => [
+  everyKey(event),
+  key === undefined ? noKey(event) : ofKey(event, key),
+];
 
 /**
  * Where an event's occurrences are announced as they happen: `notify` wakes the subscribers of a
@@ -65,7 +80,6 @@ const ofKey = (event: Event.Any, key: string) => `${event.name}\u0000=${key}`;
  * - The handlers announcing and the surfaces serving must share one, as they share a store: built separately, as a test building its handlers under a `provide` of their own does, each has its own, and an announcement reaches no subscriber of the other.
  * - An event no implementation attached here has no subscribers here: `publish` does nothing for it, and `notify` only moves its revision, so a current source attached later answers the change.
  * - `notify` of a log source and `publish` to a check source die naming the other: a check source reads your store, so write there and notify; a log source keeps what you publish.
- * - Implementations attach only to one `layerMemory` or `Stored.layerEvents` made: built over another, such as `Events.of` in a test, they die, naming both.
  */
 export class Events extends Context.Service<
   Events,
@@ -81,10 +95,11 @@ export class Events extends Context.Service<
       emitted: Event.Emitted<E>,
       options?: KeyOptions
     ) => Effect.Effect<void>;
+    readonly [attach]: Attachments;
   }
 >()("effect-actions/Event/Events") {}
 
-interface Attachments {
+export interface Attachments {
   readonly check: (
     event: Event.Any
   ) => Effect.Effect<Checking, never, Scope.Scope>;
@@ -92,25 +107,8 @@ interface Attachments {
     event: Event.Any,
     bounds: Bounds | undefined,
     emit: Emitting | undefined
-  ) => Effect.Effect<Log<ErasedEmitted>, never, Scope.Scope>;
+  ) => Effect.Effect<Logging, never, Scope.Scope>;
 }
-
-const attached = new WeakMap<Events["Service"], Attachments>();
-
-export const attachmentsOf = (
-  events: Events["Service"]
-): Effect.Effect<Attachments> =>
-  Effect.suspend(() => {
-    const attachments = attached.get(events);
-
-    return attachments === undefined
-      ? Effect.die(
-          new Error(
-            "This Event.Events serves no event implementation: provide Event.layerMemory or Stored.layerEvents"
-          )
-        )
-      : Effect.succeed(attachments);
-  });
 
 type Emitting = Stream.Stream<ErasedEmitted & KeyOptions>;
 
@@ -119,7 +117,7 @@ interface Held {
 }
 
 interface Kept {
-  readonly log: Log<ErasedEmitted>;
+  readonly store: LogStore<ErasedEmitted>;
   readonly waiting: Set<Held>;
   feeding: boolean;
 }
@@ -168,37 +166,54 @@ export const makeEvents = (
       );
     }
 
-    const signalOf = (names: readonly string[]): Signal => {
-      const keys = names.map((name) => `${build}\u0000${name}`);
+    const scoped = (names: readonly string[]) =>
+      names.map((name) => `${build}\u0000${name}`);
 
-      return {
-        wake: Effect.contextWith((context) => {
-          const current = Context.getOrUndefined(
-            context,
-            Reactivity.Reactivity
-          );
+    const wake = (names: readonly string[]): Effect.Effect<void> =>
+      Effect.contextWith((context) => {
+        const current = Context.getOrUndefined(context, Reactivity.Reactivity);
 
-          return (
-            current?.registerUnsafe === reactivity.registerUnsafe
-              ? current
-              : reactivity
-          ).invalidate([...keys, build]);
-        }),
-        wakes: Effect.flatMap(Queue.sliding<undefined>(1), (woken) =>
+        return (
+          current?.registerUnsafe === reactivity.registerUnsafe
+            ? current
+            : reactivity
+        ).invalidate([...scoped(names), build]);
+      });
+
+    const append = (
+      event: Event.Any,
+      kept: Kept,
+      value: ErasedEmitted,
+      key: string | undefined
+    ) =>
+      Effect.andThen(
+        kept.store.append({ value, key }),
+        wake(namesOf(event, key))
+      );
+
+    const wakesOf =
+      (event: Event.Any): Wakes =>
+      (key) =>
+        Effect.flatMap(Queue.sliding<undefined>(1), (woken) =>
           Effect.as(
             Effect.acquireRelease(
               Effect.sync(() =>
-                reactivity.registerUnsafe(keys, () => {
-                  Queue.offerUnsafe(woken, undefined);
-                })
+                reactivity.registerUnsafe(
+                  scoped(
+                    key === undefined
+                      ? [everyKey(event)]
+                      : [noKey(event), ofKey(event, key)]
+                  ),
+                  () => {
+                    Queue.offerUnsafe(woken, undefined);
+                  }
+                )
               ),
               (unregister) => Effect.sync(unregister)
             ),
             Queue.take(woken)
           )
-        ),
-      };
-    };
+        );
 
     const checks = new Map<Event.Any, Set<object>>();
 
@@ -214,7 +229,7 @@ export const makeEvents = (
 
     const isCheck = (event: Event.Any) => (checks.get(event)?.size ?? 0) > 0;
 
-    const feed = (kept: Kept): Effect.Effect<void> =>
+    const feed = (event: Event.Any, kept: Kept): Effect.Effect<void> =>
       Effect.suspend(() => {
         const [next] = kept.feeding ? [] : kept.waiting;
 
@@ -225,22 +240,32 @@ export const makeEvents = (
         kept.waiting.delete(next);
         kept.feeding = true;
 
-        const fed = Effect.andThen(
-          kept.log.feed(
-            Stream.map(next.emit, ({ key, ...value }) => ({ value, key }))
+        const fed = next.emit.pipe(
+          Stream.runForEach(({ key, ...value }) =>
+            append(event, kept, value, key)
           ),
-          Effect.suspend(() => {
-            kept.feeding = false;
+          Effect.matchCauseEffect({
+            onFailure: (cause) =>
+              Cause.hasInterruptsOnly(cause) ? Effect.void : reported(cause),
+            onSuccess: () =>
+              Effect.logWarning(
+                "A log source's emit stream ended: it appends nothing more"
+              ),
+          }),
+          Effect.andThen(
+            Effect.suspend(() => {
+              kept.feeding = false;
 
-            return feed(kept);
-          })
+              return feed(event, kept);
+            })
+          )
         );
 
         return Effect.asVoid(Effect.forkIn(fed, scope));
       });
 
-    const fedBy = (kept: Kept, emit: Emitting) =>
-      Effect.tap(holding(kept.waiting, { emit }), () => feed(kept));
+    const fedBy = (event: Event.Any, kept: Kept, emit: Emitting) =>
+      Effect.tap(holding(kept.waiting, { emit }), () => feed(event, kept));
 
     const events = Events.of({
       notify: (event, notifyOptions) =>
@@ -253,21 +278,16 @@ export const makeEvents = (
             );
           }
 
-          const key = notifyOptions?.key;
+          const names = namesOf(event, notifyOptions?.key);
 
-          const names = [
-            everyKey(event),
-            key === undefined ? noKey(event) : ofKey(event, key),
-          ];
-
-          return Effect.andThen(revisions.bump(names), signalOf(names).wake);
+          return Effect.andThen(revisions.bump(names), wake(names));
         }),
       publish: (event, emitted, publishOptions) =>
         Effect.suspend(() => {
           const kept = logs.get(event);
 
           if (kept !== undefined) {
-            return kept.log.append(emitted, publishOptions?.key);
+            return append(event, kept, emitted, publishOptions?.key);
           }
 
           return isCheck(event)
@@ -278,51 +298,41 @@ export const makeEvents = (
               )
             : Effect.void;
         }),
-    });
-
-    attached.set(events, {
-      check: (event) =>
-        Effect.map(holding(checkOf(event), {}), (): Checking => ({
-          wakes: (key) =>
-            signalOf(
+      [attach]: {
+        check: (event) =>
+          Effect.map(holding(checkOf(event), {}), (): Checking => ({
+            wakes: wakesOf(event),
+            revision: (key) =>
               key === undefined
-                ? [everyKey(event)]
-                : [noKey(event), ofKey(event, key)]
-            ).wakes,
-          revision: (key) =>
-            key === undefined
-              ? Effect.map(
-                  Effect.all([revisions.epoch, revisions.get(everyKey(event))]),
-                  ([epoch, count]) => `${epoch}:${count}`
-                )
-              : Effect.map(
-                  Effect.all([
-                    revisions.epoch,
-                    revisions.get(noKey(event)),
-                    revisions.get(ofKey(event, key)),
-                  ]),
-                  ([epoch, unkeyed, keyed]) =>
-                    `${epoch}:${unkeyed + keyed}:${key}`
-                ),
-        })),
-      log: (event, bounds, emit) =>
-        Effect.suspend(() => {
-          const kept = logs.get(event) ?? {
-            log: makeLog(
-              makeLogStore(options.log(event), bounds),
-              signalOf([everyKey(event)])
-            ),
-            waiting: new Set(),
-            feeding: false,
-          };
+                ? Effect.map(
+                    revisions.get(everyKey(event)),
+                    (count) => `${revisions.epoch}:${count}`
+                  )
+                : Effect.map(
+                    Effect.all([
+                      revisions.get(noKey(event)),
+                      revisions.get(ofKey(event, key)),
+                    ]),
+                    ([unkeyed, keyed]) =>
+                      `${revisions.epoch}:${unkeyed + keyed}:${key}`
+                  ),
+          })),
+        log: (event, bounds, emit) =>
+          Effect.suspend(() => {
+            const kept = logs.get(event) ?? {
+              store: makeLogStore(options.log(event), bounds),
+              waiting: new Set(),
+              feeding: false,
+            };
 
-          logs.set(event, kept);
+            logs.set(event, kept);
 
-          return Effect.as(
-            emit === undefined ? Effect.void : fedBy(kept, emit),
-            kept.log
-          );
-        }),
+            return Effect.as(
+              emit === undefined ? Effect.void : fedBy(event, kept, emit),
+              { wakes: wakesOf(event), read: kept.store.read }
+            );
+          }),
+      },
     });
 
     return events;
