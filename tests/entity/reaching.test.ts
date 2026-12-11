@@ -528,6 +528,13 @@ describe("ActionEntity.reaching's headers", () => {
   );
 });
 
+class ReloadedPersistenceError extends Schema.Error<
+  ReloadedPersistenceError,
+  { readonly brand: unique symbol }
+>(ClusterError.PersistenceError.identifier)(
+  ClusterError.PersistenceError.fields
+) {}
+
 const unreachable = Layer.effect(
   Sharding.Sharding,
   Effect.map(Sharding.Sharding, (sharding) =>
@@ -540,7 +547,7 @@ const unreachable = Layer.effect(
             new Proxy(clientFor(entityId), {
               get: () => () =>
                 Effect.fail(
-                  new ClusterError.PersistenceError({
+                  new ReloadedPersistenceError({
                     cause: new Error("storage down"),
                   })
                 ),

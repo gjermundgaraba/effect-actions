@@ -1,4 +1,4 @@
-import { Cause, Effect, Match, Predicate, Stream } from "effect";
+import { Cause, Effect, Match, Predicate, Schema, Stream } from "effect";
 import { HttpClientError } from "effect/http";
 import { RpcClientError } from "effect/rpc";
 
@@ -11,10 +11,7 @@ import type { Transport } from "../contract/watch.js";
 
 type StreamMethod = (cursor: string | null) => Stream.Stream<Pushed, unknown>;
 
-const isRpcClientError = (
-  error: unknown
-): error is RpcClientError.RpcClientError =>
-  error instanceof RpcClientError.RpcClientError;
+const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
 
 const isAnsweredReason = (
   cause: unknown

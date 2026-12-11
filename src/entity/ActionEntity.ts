@@ -526,11 +526,14 @@ type NativeHandler = (
   | Stream.Stream<unknown, unknown, unknown>
 >;
 
-type ClusterFailure =
-  | ClusterError.MailboxFull
-  | ClusterError.PersistenceError
-  | ClusterError.AlreadyProcessingMessage
-  | ClusterError.EntityNotAssignedToRunner;
+const ClusterFailures = Schema.Union([
+  ClusterError.MailboxFull,
+  ClusterError.PersistenceError,
+  ClusterError.AlreadyProcessingMessage,
+  ClusterError.EntityNotAssignedToRunner,
+]);
+
+type ClusterFailure = typeof ClusterFailures.Type;
 
 /**
  * Whether a failure is one of those Effect's entity client fails with when the entity could not
@@ -540,11 +543,7 @@ type ClusterFailure =
  * Worker calling Effect's `Entity.client` itself, tells them apart with it, to answer them with a
  * 503 or end the call with a defect.
  */
-export const isClusterFailure = (error: unknown): error is ClusterFailure =>
-  error instanceof ClusterError.MailboxFull ||
-  error instanceof ClusterError.PersistenceError ||
-  error instanceof ClusterError.AlreadyProcessingMessage ||
-  error instanceof ClusterError.EntityNotAssignedToRunner;
+export const isClusterFailure = Schema.is(ClusterFailures);
 
 const assertOutsideSqlTransactions = (
   address: { readonly entityType: string; readonly entityId: string },
