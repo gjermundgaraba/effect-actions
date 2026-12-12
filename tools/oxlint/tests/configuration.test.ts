@@ -28,6 +28,27 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "flags flatMap only when the callback keeps or drops the original item",
+    files: {
+      "src/contract/positive.ts":
+        "export const positive = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x] : []);\n",
+      "packages/auth/src/auth/negative.ts":
+        "export const negative = (xs: readonly number[]) => xs.flatMap((x) => x >= 0 ? [] : [x]);\n",
+      "src/contract/allowed.ts": [
+        "export const indices = (xs: readonly number[]) => xs.flatMap((x, i) => x > 0 ? [i] : []);",
+        "",
+        "export const repeated = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x, x] : []);",
+        "",
+      ].join("\n"),
+      "tests/sample.ts":
+        "export const fixture = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x] : []);\n",
+    },
+    findings: [
+      "packages/auth/src/auth/negative.ts: effect-actions(prefer-filter)",
+      "src/contract/positive.ts: effect-actions(prefer-filter)",
+    ],
+  },
+  {
     name: "rejects literal failure reasons only for Effect APIs in library code",
     files: {
       "src/contract/send.ts":

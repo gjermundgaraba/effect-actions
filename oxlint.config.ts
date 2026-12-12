@@ -45,6 +45,7 @@ const lint: ReturnType<typeof config> = config({
       rules: {
         "effect-actions/named-parameters": "error",
         "effect-actions/no-literal-failures": "error",
+        "effect-actions/prefer-filter": "warn",
         "effecttsgo/yield-in-call-argument": "error",
       },
     },

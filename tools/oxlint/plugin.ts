@@ -150,10 +150,55 @@ const noLiteralFailures = defineRule({
   },
 });
 
+const preferFilter = defineRule({
+  create(context) {
+    return {
+      CallExpression({ callee, arguments: [callback] }) {
+        if (
+          callee.type !== "MemberExpression" ||
+          callee.computed ||
+          callee.property.name !== "flatMap" ||
+          callback?.type !== "ArrowFunctionExpression" ||
+          callback.async ||
+          callback.body.type !== "ConditionalExpression"
+        ) {
+          return;
+        }
+
+        const [item] = callback.params;
+        const { consequent, alternate } = callback.body;
+
+        if (
+          item?.type !== "Identifier" ||
+          consequent.type !== "ArrayExpression" ||
+          alternate.type !== "ArrayExpression"
+        ) {
+          return;
+        }
+
+        const kept = [...consequent.elements, ...alternate.elements];
+
+        if (
+          kept.length === 1 &&
+          kept[0]?.type === "Identifier" &&
+          kept[0].name === item.name
+        ) {
+          context.report({
+            node: callee.property,
+            message:
+              "Use filter to keep matching items, or partition if you need both groups.",
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,
+    "prefer-filter": preferFilter,
   },
 });
