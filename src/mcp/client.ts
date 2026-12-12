@@ -278,8 +278,8 @@ export function client(
       input?: Event.Any["input"]["Type"],
       options?: Event.WatchOptions<unknown>
     ) =>
-      Stream.unwrap(
-        Effect.map(sentInput(event, input), ({ json }) =>
+      sentInput(event, input).pipe(
+        Effect.map(({ json }) =>
           watching(
             transportOf(
               {
@@ -292,7 +292,8 @@ export function client(
             ),
             options
           )
-        )
+        ),
+        Stream.unwrap
       );
 
     return {

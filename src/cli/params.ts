@@ -616,8 +616,9 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
               decode({ ...Record.getSomes(parsed), [field]: value(text) })
             ),
         }),
-      stdinHelp: Option.getOrUndefined(
-        Option.map(fromStdin, ({ help }) => help)
+      stdinHelp: fromStdin.pipe(
+        Option.map(({ help }) => help),
+        Option.getOrUndefined
       ),
     };
   }

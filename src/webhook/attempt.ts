@@ -64,9 +64,9 @@ const sent = <A, E>(
       HttpClientRequest.bodyText(body, "application/json")
     );
 
-    const answered = Effect.flatMap(
-      Effect.mapError(client.execute(request), () => unreached),
-      (response): Effect.Effect<A, AttemptFailed> =>
+    const answered = client.execute(request).pipe(
+      Effect.mapError(() => unreached),
+      Effect.flatMap((response): Effect.Effect<A, AttemptFailed> =>
         response.status >= 200 && response.status < 300
           ? answer(response)
           : Effect.fail(
@@ -75,6 +75,7 @@ const sent = <A, E>(
                 final: response.status === 410 || response.status === 413,
               })
             )
+      )
     );
 
     return yield* outbound(answered).pipe(

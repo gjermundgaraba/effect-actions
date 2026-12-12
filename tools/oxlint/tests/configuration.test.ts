@@ -28,6 +28,46 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "counts Effect steps without treating constructors as transformations",
+    files: {
+      "src/contract/chain.ts":
+        'import { Option } from "effect";\n\nexport const result = (x: Option.Option<number>) => x.pipe(Option.map((n) => n + 1)).pipe(Option.getOrUndefined);\n',
+      "src/contract/mixed.ts":
+        'import { Option } from "effect";\n\nexport const result = (x: Option.Option<number>) => Option.map(x, (n) => n + 1).pipe(Option.map((n) => n * 2), Option.getOrUndefined);\n',
+      "src/contract/nested.ts":
+        'import { Array } from "effect";\n\nexport const visible = (xs: readonly number[]) => Array.map(Array.filter(xs, (x) => x > 0), (x) => x + 1);\n',
+      "src/contract/single.ts":
+        'import { Stream as S } from "effect";\n\nexport const head = (stream: S.Stream<string>) => stream.pipe(S.runHead);\n',
+      "packages/auth/src/auth/one.ts":
+        'import { pipe as apply, Option } from "effect";\n\nexport const next = (x: Option.Option<number>) => apply(x, Option.map((n) => n + 1));\n',
+      "src/contract/allowed.ts": [
+        'import { Effect, Option, Schema } from "effect";',
+        "",
+        "export const rows = Schema.optional(Schema.Array(Schema.Unknown));",
+        "",
+        "export const next = (x: number) => Option.map(Option.some(x), (n) => n + 1);",
+        "",
+        "export const result = (x: Option.Option<number>) => x.pipe(Option.map((n) => n + 1), Option.getOrUndefined);",
+        "",
+        "export const loaded = Effect.gen(function* () {",
+        "  const value = yield* Effect.succeed(1);",
+        "",
+        "  return value + 1;",
+        "}).pipe(Effect.orDie);",
+        "",
+      ].join("\n"),
+      "examples/single.ts":
+        'import { Stream } from "effect";\n\nexport const head = (stream: Stream.Stream<string>) => stream.pipe(Stream.runHead);\n',
+    },
+    findings: [
+      "packages/auth/src/auth/one.ts: effect-actions(choose-pipes-by-step-count)",
+      "src/contract/chain.ts: effecttsgo(unnecessary-pipe-chain)",
+      "src/contract/mixed.ts: effect-actions(choose-pipes-by-step-count)",
+      "src/contract/nested.ts: effect-actions(choose-pipes-by-step-count)",
+      "src/contract/single.ts: effect-actions(choose-pipes-by-step-count)",
+    ],
+  },
+  {
     name: "keeps Effect module names distinct from native values in library code",
     files: {
       "src/contract/named.ts":

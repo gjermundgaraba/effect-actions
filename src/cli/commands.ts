@@ -197,7 +197,8 @@ const progressLinesOf = (
     Schema.fromJsonString(Schema.toCodecJson(progress))
   );
 
-  return (value) => Effect.flatMap(Effect.orDie(encode(value)), Console.log);
+  return (value) =>
+    encode(value).pipe(Effect.orDie, Effect.flatMap(Console.log));
 };
 
 const printedOf = (action: Action.Any) => {
@@ -212,16 +213,19 @@ const printedOf = (action: Action.Any) => {
       render: Render,
       print: (line: string) => void
     ) =>
-      Effect.flatMap(Effect.orDie(encode(value)), (encoded) =>
-        render === undefined && silent
-          ? Effect.void
-          : Effect.sync(() => {
-              print(
-                render === undefined
-                  ? JSON.stringify(encoded, null, 2)
-                  : render(value)
-              );
-            })
+      encode(value).pipe(
+        Effect.orDie,
+        Effect.flatMap((encoded) =>
+          render === undefined && silent
+            ? Effect.void
+            : Effect.sync(() => {
+                print(
+                  render === undefined
+                    ? JSON.stringify(encoded, null, 2)
+                    : render(value)
+                );
+              })
+        )
       );
   }
 
@@ -230,9 +234,11 @@ const printedOf = (action: Action.Any) => {
   );
 
   return (each: ErasedValue, render: Render, print: (line: string) => void) =>
-    Effect.map(Effect.orDie(encode(each)), (json) => {
-      print(render === undefined ? json : render(each));
-    });
+    encode(each).pipe(
+      Effect.orDie,
+      Effect.map((json) => (render === undefined ? json : render(each))),
+      Effect.map(print)
+    );
 };
 
 export const command = <A extends Action.Any, E, R>(
@@ -389,10 +395,13 @@ export const watchCommand = <E, R>(
             Stream.runForEach(
               watch(value, Option.getOrUndefined(from)),
               (received) =>
-                Effect.flatMap(Effect.orDie(encode(received)), (line) =>
-                  Effect.sync(() => {
-                    stdout.log(line);
-                  })
+                encode(received).pipe(
+                  Effect.orDie,
+                  Effect.flatMap((line) =>
+                    Effect.sync(() => {
+                      stdout.log(line);
+                    })
+                  )
                 )
             )
           ),

@@ -445,11 +445,11 @@ const makeDelivery = (
   const delivered = (subscription: Held, envelope: Envelope) =>
     Effect.flatMap(attempted(subscription, envelope), (accepted) => {
       if (accepted) {
-        return Effect.as(
-          Effect.flatMap(Clock.currentTimeMillis, (at) =>
+        return Clock.currentTimeMillis.pipe(
+          Effect.flatMap((at) =>
             transitioned(subscription, { _tag: "Delivered", at })
           ),
-          true
+          Effect.as(true)
         );
       }
 
@@ -574,10 +574,9 @@ const makeDelivery = (
     Effect.raceFirst(
       pushed(
         (from) =>
-          Stream.unwrap(
-            Effect.map(subscription.feed.open(input), (opened) =>
-              opened.stream(from)
-            )
+          subscription.feed.open(input).pipe(
+            Effect.map((opened) => opened.stream(from)),
+            Stream.unwrap
           ),
         cursor,
         deliverTo(subscription, confirmation),

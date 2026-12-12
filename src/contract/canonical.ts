@@ -15,7 +15,7 @@ export const canonicalInput = (
   schema: Codec,
   input: ErasedValue
 ): Effect.Effect<string> =>
-  Effect.map(
-    Effect.orDie(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(input)),
-    canonical
+  Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(input).pipe(
+    Effect.orDie,
+    Effect.map(canonical)
   );

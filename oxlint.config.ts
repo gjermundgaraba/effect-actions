@@ -45,6 +45,7 @@ const lint: ReturnType<typeof config> = config({
         ...sourceOrLintProbe("packages/*/src/**/*.ts"),
       ],
       rules: {
+        "effect-actions/choose-pipes-by-step-count": "warn",
         "effect-actions/keep-effect-import-names": "error",
         "effect-actions/named-parameters": "error",
         "effect-actions/no-literal-failures": "error",

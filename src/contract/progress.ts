@@ -110,17 +110,18 @@ export const streamReportedTo = <A, E, R>(
     return handle(undefined);
   }
 
-  return Stream.unwrap(
-    Effect.map(buffering(progress, sink), ({ reporting, drained }) =>
+  return buffering(progress, sink).pipe(
+    Effect.map(({ reporting, drained }) =>
       handle(reporting).pipe(
         Stream.onEnd(drained),
         Stream.catchCause((cause) =>
           drainsAfter(cause)
-            ? Stream.unwrap(Effect.as(drained, Stream.failCause(cause)))
+            ? drained.pipe(Effect.as(Stream.failCause(cause)), Stream.unwrap)
             : Stream.failCause(cause)
         )
       )
-    )
+    ),
+    Stream.unwrap
   );
 };
 

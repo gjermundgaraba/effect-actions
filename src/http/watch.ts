@@ -86,21 +86,20 @@ export const transportOf = <R>(
     name: event.name,
     poll: (cursor) => answered(poll({ payload: { input, cursor } })),
     stream: (cursor) =>
-      Stream.unwrap(
-        answered(stream({ payload: { input, cursor } })).pipe(
-          Effect.map((answer) =>
-            Stream.isStream(answer)
-              ? read(answer)
-              : Stream.fromIterable(
-                  fedOf({
-                    items: answer.events,
-                    truncated: answer.truncated,
-                    from: cursor,
-                    to: answer.cursor ?? cursor,
-                  })
-                )
-          )
-        )
+      answered(stream({ payload: { input, cursor } })).pipe(
+        Effect.map((answer) =>
+          Stream.isStream(answer)
+            ? read(answer)
+            : Stream.fromIterable(
+                fedOf({
+                  items: answer.events,
+                  truncated: answer.truncated,
+                  from: cursor,
+                  to: answer.cursor ?? cursor,
+                })
+              )
+        ),
+        Stream.unwrap
       ),
     webhook: webhooks,
     transient: isTransient,

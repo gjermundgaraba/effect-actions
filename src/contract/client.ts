@@ -115,7 +115,8 @@ const methodOf = (
     const success = received(action.success);
 
     return checked(action, receivedInput, (input, onProgress) =>
-      Effect.catchCause(run(input, progressSink(onProgress)), declared).pipe(
+      run(input, progressSink(onProgress)).pipe(
+        Effect.catchCause(declared),
         Effect.flatMap((value) => Effect.orDie(success(value)))
       )
     );
@@ -166,20 +167,19 @@ const polledOn =
       (cause) =>
         !Cause.hasInterruptsOnly(cause) && refusalIn(cause) === undefined,
       (cause) =>
-        Effect.as(
+        reported(cause).pipe(
           Effect.andThen(
-            reported(cause),
             Effect.logWarning(
               `${surface} event "${name}" failed to read, and resumes`
             )
           ),
-          {
+          Effect.as({
             events: [],
             cursor,
             truncated: false,
             hasMore: false,
             nextPoll: defaultNextPoll,
-          }
+          })
         )
     );
 
@@ -192,35 +192,32 @@ const watcherOf =
       return Elements.fail(SubscriptionError.of(event.name, new NotServed()));
     }
 
-    return Elements.unwrap(
-      Effect.map(
-        Effect.flatMap(sentInput(event, input), ({ value }) =>
-          feed.open(value)
-        ),
-        (opened) =>
-          watching(
-            {
-              name: event.name,
-              transient: Function.constFalse,
-              poll: polledOn(
-                "In process",
-                event.name
-              )((cursor) => opened.poll(cursor)),
-              stream: (cursor) =>
-                Elements.unwrap(
-                  Effect.map(
-                    queuedPush(opened.stream, cursor, Effect.succeed, {
-                      ending: Function.identity,
-                      positions: "watermark",
-                      capacity: 1,
-                    }),
-                    (queue) => Elements.fromQueue(queue)
-                  )
-                ).pipe(readOn("In process", event.name)),
-            },
-            options
-          )
-      )
+    return sentInput(event, input).pipe(
+      Effect.flatMap(({ value }) => feed.open(value)),
+      Effect.map((opened) =>
+        watching(
+          {
+            name: event.name,
+            transient: Function.constFalse,
+            poll: polledOn(
+              "In process",
+              event.name
+            )((cursor) => opened.poll(cursor)),
+            stream: (cursor) =>
+              queuedPush(opened.stream, cursor, Effect.succeed, {
+                ending: Function.identity,
+                positions: "watermark",
+                capacity: 1,
+              }).pipe(
+                Effect.map((queue) => Elements.fromQueue(queue)),
+                Elements.unwrap,
+                readOn("In process", event.name)
+              ),
+          },
+          options
+        )
+      ),
+      Elements.unwrap
     );
   };
 
