@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Cause,
   Context,
   DateTime,
@@ -318,7 +319,7 @@ export function make(
       binding.events.some(({ name }) => name === tag)
   );
 
-  if (taken.length > 0) {
+  if (Arr.isArrayNonEmpty(taken)) {
     throw new Error(
       `ActionEntity.make: the native rpcs of ${type}, ${taken.join(", ")}, are named after an action, an event type, an event's poll, subscribe or unsubscribe, or the entity's wake, ${wakeTag} (rename them)`
     );

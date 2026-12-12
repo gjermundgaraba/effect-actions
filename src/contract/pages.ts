@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Schema, Stream } from "effect";
+import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect";
 
 import type * as Event from "./Event.js";
 import { Checked, Gap, OccurrenceOf } from "./occurrence.js";
@@ -57,7 +57,7 @@ interface Delivered {
 }
 
 const gapSkippingNoneOf = ({ items, from, to }: Delivered) =>
-  items.length === 0 ? to : from;
+  Arr.isReadonlyArrayEmpty(items) ? to : from;
 
 export const fedOf = (delivered: Delivered): readonly Fed[] => [
   ...(delivered.truncated

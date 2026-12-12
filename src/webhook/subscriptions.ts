@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Cause,
   Clock,
   Context,
@@ -191,7 +192,7 @@ const checkFeeds = (
       served.has(event.name) && served.get(event.name)?.event !== event
   );
 
-  if (namesake.length > 0) {
+  if (Arr.isArrayNonEmpty(namesake)) {
     return Effect.die(
       new Error(
         `Webhook.layer serves ${named(namesake)} for two event types of that name (give each event type a name of its own, or each surface its own Webhook.layer)`
@@ -205,7 +206,7 @@ const checkFeeds = (
 
   const unkept = feeds.filter(({ keyed }) => keyed.schema === undefined);
 
-  if (unkept.length > 0) {
+  if (Arr.isArrayNonEmpty(unkept)) {
     return Effect.die(
       new Error(
         `Webhook.layer persists webhook subscriptions, but the authentication of ${named(unkept)} has no schema to keep a subscriber's identity by (give its Authentication.make a schema)`
@@ -218,7 +219,7 @@ const checkFeeds = (
       served.has(event.name) && served.get(event.name)?.schema !== keyed.schema
   );
 
-  if (twice.length > 0) {
+  if (Arr.isArrayNonEmpty(twice)) {
     return Effect.die(
       new Error(
         `Webhook.layer persists webhook subscriptions, but ${named(twice)} is served by two authentications with different schemas (serve each event with one authentication, or give them one schema)`

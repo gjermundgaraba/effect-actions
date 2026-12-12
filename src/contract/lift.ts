@@ -1,4 +1,4 @@
-import { Predicate, Schema, SchemaAST } from "effect";
+import { Array as Arr, Predicate, Schema, SchemaAST } from "effect";
 
 import { unsuspended } from "./ast.js";
 import type { Codec, ErasedValue } from "./codec.js";
@@ -45,7 +45,7 @@ const wholeSuccessMediaOf = (suspended: SchemaAST.AST) => {
     [...ast.elements, ...ast.rest].map(kindOfUnsuspended)
   );
 
-  return kind === undefined || others.length > 0
+  return kind === undefined || Arr.isArrayNonEmpty(others)
     ? undefined
     : { kind, many: true };
 };
@@ -60,7 +60,7 @@ const mediaFieldOf = (field: SchemaAST.AST) => {
     );
 
     const kind =
-      definedMember === undefined || otherDefinedMembers.length > 0
+      definedMember === undefined || Arr.isArrayNonEmpty(otherDefinedMembers)
         ? undefined
         : kindOfUnsuspended(definedMember);
 
@@ -97,16 +97,16 @@ export const liftOf = (success: Codec): Lift | undefined => {
       lifted === undefined ? [Schema.make<Codec>(member)] : []
     );
 
-    const [only, ...more] = others;
+    if (Arr.isArrayNonEmpty(media)) {
+      if (Arr.isArrayNonEmpty(others)) {
+        return {
+          _tag: "Either",
+          fields: media,
+          otherwise: others.length === 1 ? others[0] : Schema.Union(others),
+        };
+      }
 
-    if (media.length > 0) {
-      return only === undefined
-        ? { _tag: "Media", fields: media, rest: undefined }
-        : {
-            _tag: "Either",
-            fields: media,
-            otherwise: more.length === 0 ? only : Schema.Union(others),
-          };
+      return { _tag: "Media", fields: media, rest: undefined };
     }
   }
 
@@ -120,7 +120,7 @@ export const liftOf = (success: Codec): Lift | undefined => {
     return field === undefined ? [] : [{ name: String(name), ...field }];
   });
 
-  if (fields.length === 0) {
+  if (Arr.isArrayEmpty(fields)) {
     return undefined;
   }
 
@@ -134,7 +134,7 @@ export const liftOf = (success: Codec): Lift | undefined => {
     _tag: "Media",
     fields,
     rest:
-      rest.length === 0 && ast.indexSignatures.length === 0
+      Arr.isArrayEmpty(rest) && Arr.isReadonlyArrayEmpty(ast.indexSignatures)
         ? undefined
         : Schema.make<Codec>(
             new SchemaAST.Objects(rest, ast.indexSignatures, annotationsOfRest)

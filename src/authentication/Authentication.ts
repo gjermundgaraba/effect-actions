@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Context,
   Effect,
   Function,
@@ -8,7 +9,7 @@ import {
   Redacted,
   Schema,
 } from "effect";
-import type { Array as Arr, Scope } from "effect";
+import type { Scope } from "effect";
 import {
   HttpEffect,
   HttpRouter,
@@ -254,7 +255,7 @@ const refusingOf = (
         (scheme) => challengeOf(scheme, chosen) ?? []
       );
 
-      return challenges.length === 0 ? undefined : challenges.join(", ");
+      return Arr.isArrayEmpty(challenges) ? undefined : challenges.join(", ");
     },
     refused,
     response: (error) => {

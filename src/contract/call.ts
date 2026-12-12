@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema, Stream } from "effect";
+import { Array as Arr, Effect, Predicate, Schema, Stream } from "effect";
 
 import type * as Action from "./Action.js";
 import type { Codec, ErasedValue } from "./codec.js";
@@ -42,9 +42,10 @@ const inputOf = (
   action: Pick<Action.Any, "input">,
   args: readonly ErasedValue[]
 ): Effect.Effect<ErasedValue, Schema.SchemaError> =>
-  args.length === 0
-    ? Schema.decodeEffect(Schema.toCodecJson(action.input))({})
-    : Effect.succeed(args[0]);
+  Arr.match(args, {
+    onEmpty: () => Schema.decodeEffect(Schema.toCodecJson(action.input))({}),
+    onNonEmpty: ([input]) => Effect.succeed(input),
+  });
 
 export const jsonRoundTrip = <S extends Codec>(schema: S) => {
   const codec = Schema.toCodecJson(schema);

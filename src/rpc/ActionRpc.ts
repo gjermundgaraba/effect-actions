@@ -1,4 +1,12 @@
-import { Duration, Effect, Layer, Predicate, Schedule, Schema } from "effect";
+import {
+  Array as Arr,
+  Duration,
+  Effect,
+  Layer,
+  Predicate,
+  Schedule,
+  Schema,
+} from "effect";
 import type { Context, Scope, Stream, Types } from "effect";
 import type { HttpRouter, HttpServerRequest } from "effect/http";
 import {
@@ -447,8 +455,9 @@ export function layer(
 
   const natives = [...nativeOf(binding.rpcs).requests.values()];
 
-  const authentication =
-    natives.length === 0 ? selected.authentication : binding.authentication;
+  const authentication = Arr.isArrayEmpty(natives)
+    ? selected.authentication
+    : binding.authentication;
 
   const handlers = Layer.unwrap(
     Effect.gen(function* () {

@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Cause,
   Context,
   Effect,
@@ -47,7 +48,7 @@ export const challenge = (
       : [`${name}="${value.replaceAll(/["\\]/gu, "\\$&")}"`]
   );
 
-  return given.length === 0 ? scheme : `${scheme} ${given.join(", ")}`;
+  return Arr.isArrayEmpty(given) ? scheme : `${scheme} ${given.join(", ")}`;
 };
 
 export const bearer = (

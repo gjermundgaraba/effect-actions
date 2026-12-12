@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Semaphore } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Semaphore } from "effect";
 
 export interface Entry<A> {
   readonly seq: number;
@@ -132,7 +132,7 @@ const seqIn = (epoch: string, cursor: string): number | undefined => {
   const parsed = Number(seq);
 
   return named === epoch &&
-    rest.length === 0 &&
+    Arr.isArrayEmpty(rest) &&
     Number.isSafeInteger(parsed) &&
     parsed >= 0
     ? parsed

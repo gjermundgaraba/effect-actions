@@ -6,6 +6,7 @@ import type { BetterAuthOptions } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import {
+  Array as Arr,
   Cause,
   Context,
   Data,
@@ -305,7 +306,7 @@ const planned = Effect.fnUntraced(function* ({
 
   const problems = [...migrations.schemaProblems, ...migrations.unsafeChanges];
 
-  if (problems.length > 0) {
+  if (Arr.isArrayNonEmpty(problems)) {
     return yield* new SchemaDrift({ problems });
   }
 
@@ -619,7 +620,7 @@ const defaultLookup = (auth: Instance): Resolver<never> => {
 const forward = (headers: Headers | undefined) => {
   const cookies = headers?.getSetCookie() ?? [];
 
-  return cookies.length === 0
+  return Arr.isArrayEmpty(cookies)
     ? Effect.void
     : HttpEffect.appendPreResponseHandler((_request, response) =>
         Effect.succeed(
