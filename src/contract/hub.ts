@@ -70,28 +70,27 @@ const namesOf = (event: Event.Any, key: string | undefined) =>
   ] as const;
 
 /**
- * Where an event's occurrences are announced as they happen: `notify` wakes the subscribers of a
- * check source to read now, and `publish` appends an occurrence to a log source, both reaching
- * the subscribers of one `key` or every one. Domain code yields it as it yields a store, and an
- * entrypoint provides one implementation: `Event.layerMemory`, kept in a process's memory, or
- * `Stored.layerEvents`, kept in a database.
- * Every surface serving events and `Action.client` watching them need it.
+ * Announce changes with `notify` for a `check` or `current` source, or append an occurrence
+ * with `publish` for a `log` source. Both wake subscribers according to `KeyOptions` and the
+ * transaction rules on `layerMemory` and `Stored.layerEvents`. Provide one of these layers
+ * around the handlers that announce changes, the surfaces that serve events and any
+ * `Action.client` that watches them.
  *
  * **Gotchas**
  *
  * - The handlers announcing and the surfaces serving must share one, as they share a store: built separately, as a test building its handlers under a `provide` of their own does, each has its own, and an announcement reaches no subscriber of the other.
- * - An event no implementation attached here has no subscribers here: `publish` does nothing for it, and `notify` only moves its revision, so a current source attached later answers the change.
- * - `notify` of a log source and `publish` to a check source die naming the other: a check source reads your store, so write there and notify; a log source keeps what you publish.
+ * - Before a source first attaches, `publish` does nothing and `notify` only advances the revision. A current source attached later can still read the change.
+ * - Calling `notify` on a log source or `publish` on a check or current source is a defect. Write to your store before calling `notify`.
  */
 export class Events extends Context.Service<
   Events,
   {
-    /** Wakes the subscribers of `event`'s check source to read it now, rather than at their next poll. */
+    /** Signals subscribers to read `event`'s check or current source again. */
     readonly notify: (
       event: Event.Any,
       options?: KeyOptions
     ) => Effect.Effect<void>;
-    /** Appends `emitted` to `event`'s log, delivering it to the log source's subscribers now. */
+    /** Appends `emitted` to `event`'s log and signals its subscribers. */
     readonly publish: <E extends Event.Any>(
       event: E,
       emitted: Event.Emitted<E>,

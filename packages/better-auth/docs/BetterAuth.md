@@ -4,7 +4,7 @@ How a Better Auth instance signs in the callers of protected actions. The packag
 
 ## Declare the credentials
 
-A descriptor's `security` names the credentials the instance accepts as a record of Effect's native schemes: the session cookie, a Bearer token and an API key in the header its API key plugin reads. A scheme resolves through `getSession`, as Better Auth's plugins decide, unless the provider gives it a lookup of its own, such as an OAuth access token's. Declare only what the instance accepts, as each scheme is a scheme in OpenAPI and a challenge on a 401; `BetterAuth.layer` reads the schemes by kind, so their names are yours. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
+A descriptor's `security` names the credentials the instance accepts as a record of Effect's native schemes: the session cookie, a Bearer token and an API key in the header its API key plugin reads. A scheme resolves through `getSession`, as Better Auth's plugins decide, unless the provider gives it a lookup of its own, such as an OAuth access token's. Declare only what the instance accepts. OpenAPI lists each scheme. Cookie and header API keys add no challenge to a 401. A browser-safe contracts package declaring the descriptor needs only the core package. A lookup that fails for any reason but the credential, such as the database, is the built-in `Action.Unavailable`, a 503, never a 401, and needs no declaring.
 
 ```ts example=better-auth-notes/src/identity/Identity.ts
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -196,7 +196,9 @@ The notes' store, [better-auth-notes/src/platform/notes.ts](../examples/better-a
 
 ## Which credential wins
 
-effect-actions decodes the first scheme declared whose credential a request presents, and Better Auth sees the request with only the header carrying the credential the descriptor chose, a cookie scheme's being the whole `cookie` header, so Better Auth's other cookies such as `dont_remember` still reach it: a descriptor of Bearer alone never signs a browser's cookie or an API key in, and a token whose signature fails is refused, never falling back to the cookie sent with it. A `lookup` entry replaces `getSession` for the scheme it names, the others keeping it.
+The first declared scheme with a credential wins. In this example the session cookie comes first, then Bearer, then the API key. A rejected cookie ends the lookup even if the request also carries a valid access token.
+
+The lookup receives the full `cookie` header for a session (including cookies such as `dont_remember`), only `authorization` for Bearer, and no headers for an API key. `BetterAuth.apiKeyGetter` reads the key from the lookup's request object. A `lookup` entry replaces `getSession` only for the scheme it names.
 
 Better Auth's own routes, those `Auth.routes` serves, see every header the client sends; an API key is a session to the actions' lookup alone, as `BetterAuth.apiKeyGetter` says.
 
@@ -212,7 +214,7 @@ An OAuth client, such as an MCP client or a phone app, signs its user in through
 
 ## Test as a signed-in user
 
-`Testing.signedIn` saves a user and opens a session on any instance, with Better Auth's `testUtils()` helpers and no plugin in its options: give a client its `headers`, the cookie, or its `token` as a Bearer token where the Bearer scheme keeps `getSession`. Better Auth reads the wall clock, not `TestClock`.
+`Testing.signedIn` saves a user and opens a session on any instance, with Better Auth's `testUtils()` helpers and no plugin in its options: give a client its `headers`, the cookie, or its `token` as a Bearer token when the instance uses `bearer()` and the scheme keeps `getSession`. The example uses OAuth for Bearer, so use `Testing.accessToken` there. Better Auth reads the wall clock, not `TestClock`.
 
 ```ts example=better-auth-notes/test/routes.test.ts
 import { SqliteClient } from "@effect/sql-sqlite-node";

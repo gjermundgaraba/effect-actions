@@ -83,8 +83,8 @@ export type { Client, ClientOptions } from "./client.js";
 export type { Params, RequestOptions } from "./request.js";
 
 /**
- * The request headers a browser MCP client sends that CORS must allow, every revision's and its
- * credential's: pass as `HttpRouter.cors`'s `allowedHeaders`, spread beside the application's own.
+ * MCP request headers and `Authorization` for `HttpRouter.cors`'s `allowedHeaders`. Add any
+ * application headers the browser sends, including custom API key headers.
  */
 export const allowedHeaders: readonly string[] = [
   "Content-Type",
@@ -177,7 +177,7 @@ export interface LayerHttpOptions<
    *
    * **Gotchas**
    *
-   * - A credential a request presents is still verified, on a public tool's call too: an expired or invalid one answers 401, its challenge naming `invalid_token`, on which a client refreshes it or signs in again.
+   * - A presented credential is verified even on a public tool call. An `Unauthenticated` refusal answers 401. Only a rejected Bearer token adds `invalid_token` to the challenge.
    * - `tools/list` names every tool, protected ones included: to list only the public ones to a request sending no credential, provide around the endpoint a `McpServer.visibility` returning `false` for a protected tool's `target` when, under Bearer, `headers["authorization"]` is absent, as the endpoint verifies a credential sent before it answers the listing. Or serve public tools on an endpoint of their own.
    * - A client shown no protected tool never calls one, so it never gets the 401 that starts its sign-in: hide them only from clients that sign in before listing, such as one configured with a token.
    * - A client of a 2025 revision opens a session, which on an endpoint serving a protected tool only a signed-in caller does: it signs in for every request there, a public tool's call and `tools/list` included.

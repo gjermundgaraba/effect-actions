@@ -21,7 +21,7 @@ export const Greet = Action.make("greet", {
 });
 ```
 
-[notes-service/src/notes/Notes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts) adds declared errors with their statuses, described fields and the list; [kitchen-sink/src/issues/Issues.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/issues/Issues.ts) uses every option. The rules of each option, `input`'s optional fields and `error`'s tags included, are on `Action.Options`; where an action must be listed to be served, and matching by object identity, are on `Action.make`. The list each surface takes lives in one file beside the contracts ([kitchen-sink/src/Actions.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/Actions.ts)).
+[notes-service/src/notes/Notes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts) adds declared errors with their statuses, described fields and the list; [kitchen-sink/src/issues/Issues.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/issues/Issues.ts) shows progress, a streamed result and MCP hints. The rules of each option, `input`'s optional fields and `error`'s tags included, are on `Action.Options`; where an action must be listed to be served, and matching by object identity, are on `Action.make`. The list each surface takes lives in one file beside the contracts ([kitchen-sink/src/Actions.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/Actions.ts)).
 
 - **List an action as a tool only where a model may hold what it takes and returns.** A tool call passes both through the model's context, and `ActionToolkit`, through Effect's toolkit, records its arguments on the current span, a `Schema.Redacted` value included, where `Toolkit.RecordToolArguments` is `true`, which also records an MCP tool call's arguments on its request span.
 
@@ -126,9 +126,11 @@ A handler fails with the errors its action lists in `error`, and with the four b
 - **Map a client's `HttpClientError` and `SchemaError` to one declared error a caller can act on** ([mcp-tools/src/platform/print-farm.ts](node_modules/@gjermundgaraba/effect-actions/examples/mcp-tools/src/platform/print-farm.ts)). As defects, a model reads only a generic text.
 - **Internal failures are never sent** over HTTP, MCP and RPC: what reaches the log and the call's `ErrorReporter`s is on `ActionHttp.layer`, `ActionMcp.layerHttp` and `ActionRpc.layer`; a Toolkit and a CLI make a defect the call's.
 
-## Answer a retried call once
+## Retry a write with an idempotency key
 
-A write a caller may send again, after a dropped connection or a timeout, names a string field of its input as its `idempotencyKey`, as `CreateNote` names `requestId` in [notes-service/src/notes/Notes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts). The caller makes the key at random for the call and sends it again on each retry: a repeat with the same input is answered as the first call was, its handler run once, on every surface, since the key travels with the input. An implementation of such an action requires `Action.Idempotency` at startup, where the answers are kept: provide `Action.layerIdempotency` around the surfaces, as `Event.layerMemory` is provided, or `Stored.layerIdempotency` over the `SqlClient` `Stored.layerEvents` uses, to keep answers across restarts, such as in a cluster entity's `services`. What is kept, whose a key is, and what a repeat with another input answers, are on the option; why a crash after the handler's write runs a repeat again is on `Action.Idempotency`.
+For a write that callers may retry, name a string input field as the action's `idempotencyKey`. [CreateNote](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts) uses `requestId`. Generate a random key once per operation and send the same input and key on each retry. See [Retry a creation](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/README.md#retry-a-creation) for a CLI example.
+
+Provide `Action.layerIdempotency` around the surfaces that share answers, or `Stored.layerIdempotency` over a persistent `SqlClient` to keep answers across restarts. The option's JSDoc explains which calls share a key and which outcomes can be replayed. See `Action.Idempotency` for concurrent servers and crashes between a write and saving the answer.
 
 ## Call actions in process
 

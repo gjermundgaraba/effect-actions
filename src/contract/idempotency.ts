@@ -55,8 +55,8 @@ export class Idempotency extends Context.Service<
 >()("effect-actions/Action/Idempotency") {}
 
 /**
- * `Idempotency` in the server's memory, each answer kept 24 hours after it was kept: lost when
- * the server stops, and kept apart from every other server's.
+ * In-memory `Idempotency` for one server. A write evicts answers at least 24 hours old.
+ * Stopping the server discards all answers.
  */
 export const layerIdempotency: Layer.Layer<Idempotency> = Layer.sync(
   Idempotency

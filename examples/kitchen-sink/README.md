@@ -1,6 +1,6 @@
 # kitchen-sink
 
-The reference application: one multi-tenant issue tracker that uses every module of the library and nearly every option. Members of a workspace file, discuss and close issues, and attach screenshots, over HTTP, MCP, Effect RPC, a CLI and an assistant, in process and behind a route. Operators suspend workspaces on a second port, or from a console on the host.
+A multi-tenant issue tracker. Members file, discuss and close issues and attach screenshots over HTTP, Effect RPC or the CLI. MCP tools can retrieve attachments. The assistant can list and read issues and, with approval, comment on them or close them. Operators suspend workspaces on a second port, or from a console on the host.
 
 The [index](#index) maps each export and option to the file that shows it.
 
@@ -43,7 +43,7 @@ vp test examples/kitchen-sink
 | `X-Operator-Key: ops-key` | operator `ops` | list, suspend and resume workspaces |
 | `X-Operator-Key: support-key` | operator `support` | list workspaces |
 
-Every surface takes either credential, the token first when a request sends both. A bearer request names its workspace in `X-Workspace: acme`; a session names its own. `kay` (token `kay`, session `kay-at-acme`) is a member of acme granted no scope yet. Either also opens `GET /attachments/<id>`, the image for a page of the web app.
+The members' HTTP routes, MCP endpoint and RPC methods accept either a bearer token or a session cookie. The token takes precedence when a request sends both. A bearer request names its workspace in `X-Workspace: acme`; a session names its own. `kay` (token `kay`, session `kay-at-acme`) is a member of acme granted no scope yet. Members with `issues:read` can use either credential to download an image at `GET /attachments/<id>`.
 
 ## Layout
 
@@ -73,6 +73,7 @@ src/
 │   └── assistant.ts       the actions as a model's Toolkit, with approval
 ├── assistant/             the model loop, served: a turn per request
 │   ├── Assistant.ts       contract: a turn, askAssistant and answerAssistant
+│   ├── approvals.ts       open approval requests from the chat history
 │   ├── conversations.ts   Conversations: each member's Chat, one turn at a time, ended where a turn fails
 │   ├── demo-model.ts      DEMO ONLY: a scripted model
 │   └── handlers.ts        the loop, approvals across requests, what a turn reports
@@ -122,7 +123,7 @@ test/
 | --- | --- |
 | How one request is authenticated, placed in a tenant, authorized | `src/identity/authenticate.ts`, `src/identity/workspace-header.ts`, `src/identity/authorize.ts`, `src/routes.ts` |
 | Two audiences on two ports over one set of services | `src/server.ts`, `src/routes.ts`, `test/routes.test.ts` |
-| Which actions each surface serves, and why one is no tool | `src/Actions.ts` |
+| Which actions the member routes serve and which become MCP tools | `src/Actions.ts`, `src/routes.ts` |
 | A limit before decoding and a limit in the handlers | `src/identity/quota.ts`, `src/issues/write-limit.ts` |
 | An image for a model and a client (an action), and for a page (a route) | `src/attachments/` |
 | A caller the host names itself | `src/stdio.ts`, `src/ops.ts`, `src/agent.ts` |
@@ -155,15 +156,14 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `implement`: several actions sharing a builder | `src/issues/handlers.ts` |
 | Startup services and per-request services | `src/issues/handlers.ts` |
 | A rate limit in handlers, shared by several | `src/issues/write-limit.ts`, `src/issues/handlers.ts`, `src/attachments/handlers.ts` |
-| `implement`: `authorize`, a rule from `readOnly` | `src/identity/authorize.ts` |
-| `implement`: `authorize`, an Effect building it | `src/admin/authorize.ts` |
+| `implement`: `authorize`, a rule from `readOnly` | `src/issues/handlers.ts`, `src/identity/authorize.ts` |
+| `implement`: `authorize`, an Effect building it | `src/admin/handlers.ts`, `src/admin/authorize.ts` |
 | `allowAll` | `src/identity/handlers.ts` |
 | `Forbidden` with `scopes`, and without | `src/identity/authorize.ts`, `src/admin/authorize.ts` |
 | `Unauthenticated` | `src/identity/directory.ts`, `src/admin/authenticate.ts` |
 | `InvalidInput` with `issues`, from a handler | `src/attachments/handlers.ts` |
 | `layer`, one builder run for an implementation two ports serve | `src/routes.ts` (`builders`), `src/server.ts`, `test/routes.test.ts` |
 | `client` | `src/agent.ts`, `test/issues/issues.test.ts` |
-| `client`: `contracts` | `test/issues/issues.test.ts` |
 | `Any`, an authorizer's parameter | `src/identity/authorize.ts` |
 
 ### Authentication
@@ -175,14 +175,14 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `make`: `security`, an API key in a header | `src/admin/Admin.ts` (`OperatorKey`) |
 | `layer`, a verifier built from startup services | `src/identity/authenticate.ts` |
 | `layer`, a plain verifier | `src/admin/authenticate.ts` |
-| `layer`: an Effect building `verify` and its `protectedResource` from `Config` | `src/identity/authenticate.ts` (`authenticate`) |
+| `layer`: an Effect building `verify` and its `protectedResource` from `Config` | `src/identity/authenticate.ts` (`authenticate`), `src/config.ts` |
 | `ProtectedResource` | `src/identity/authenticate.ts` |
 | A request service the verifier reads, and its order | `src/identity/workspace-header.ts`, `src/routes.ts` (`publicRoutes`) |
 | `protect`, a route of the host's own | `src/attachments/download.ts` |
 | A trusted identity no verifier returns | `src/admin/Admin.ts`, `src/admin/authenticate.ts`, `src/ops.ts` |
 | A verifier's declared error over MCP | `test/identity/identity.test.ts` |
 | A test replacing a verifier's service | `test/identity/identity.test.ts` (`issuerDown`) |
-| `make`: `principal`, one subscriber per workspace | `src/identity/Identity.ts` (`Login`) |
+| `make`: `principal`, a principal per workspace and member | `src/identity/Identity.ts` (`Login`) |
 
 ### Event
 
@@ -190,7 +190,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | --- | --- |
 | `make`: `description`, `input` that filters and shapes, `payload`, `caller` | `src/issues/Issues.ts` (`IssueChanged`) |
 | `implement`: a log source fed by a keyed `emit`, `key` reading the caller, `match`, `transform`, `maxAge` | `src/issues/events.ts` |
-| `implement`: `authorize`, one rule for actions and events | `src/identity/authorize.ts` |
+| `implement`: `authorize`, one rule for actions and events | `src/issues/events.ts`, `src/identity/authorize.ts` |
 | `watch` in process, `Forbidden` for a subscriber | `test/issues/events.test.ts` |
 
 ### Webhook
@@ -217,7 +217,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `fetchClient` | `src/sdk.ts` |
 | Declared errors handled by tag | `src/seed.ts`, `src/sdk.ts` |
 | An event at `events/<name>`, polled or streamed | `src/Api.ts` |
-| `layer`: an event given to one layer of a binding | `src/routes.ts` (`events`, `api`) |
+| `layer`: an event given to one layer of a binding | `src/routes.ts` (`IssueChanged`, `api`) |
 | A stream action's route and method, with `onProgress` | `test/issues/export.test.ts` |
 | An event's `subscribe` route | `test/issues/events.test.ts` |
 
@@ -234,16 +234,16 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | --- | --- |
 | `layerHttp`, public and protected tools together | `src/routes.ts` (`mcp`) |
 | `layerHttp`: `authentication`, `instructions` | `src/routes.ts` (`mcp`) |
-| `layerHttp`: `contracts`, one action left off | `src/routes.ts` (`mcp`), `src/Actions.ts` (`Tools`) |
+| `layerHttp`: `contracts`, a subset of member actions and the event | `src/routes.ts` (`mcp`), `src/Actions.ts` (`Tools`) |
 | `layerHttp`: `allowedOrigins` | `src/routes.ts` (`mcp`) |
-| `layerHttp`: `features`, a resource and a prompt | `src/issues/guide.ts` |
+| `layerHttp`: `features`, a resource and a prompt | `src/routes.ts` (`mcp`), `src/issues/guide.ts` |
 | CORS for a browser MCP client | `src/cors.ts` |
 | `runStdio`, the host naming the caller | `src/stdio.ts` |
 | An image block from a media field | `src/attachments/Attachments.ts` (`GetAttachment`) |
 | `client`: `transformClient` | `test/routes.test.ts` |
 | `client`, decoding an image | `test/attachments/attachments.test.ts` |
 | `client`: `authentication`, a verifier's error | `test/identity/identity.test.ts` |
-| `request`: `headers`, `url` | `test/attachments/attachments.test.ts`, `test/routes.test.ts` |
+| `request`: `headers` | `test/attachments/attachments.test.ts` |
 | `layerHttp`: an event, polled, streamed or by webhook | `src/routes.ts` (`mcp`) |
 
 ### ActionRpc
@@ -253,7 +253,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `make`: `authentication`, `error` | `src/Rpc.ts` |
 | `layer`: `middleware` | `src/routes.ts` (`rpc`), `src/identity/quota.ts` (`RpcQuota`) |
 | A WebSocket protocol | `src/server.ts` (`socket`) |
-| `client`, over a WebSocket | `src/browser.ts` |
+| `socketClient`, over a WebSocket | `src/browser.ts` |
 | A credential per message | `test/identity/session.test.ts` (`as`) |
 | An event as a stream rpc | `src/Rpc.ts` |
 | A stream action's method | `test/issues/export.test.ts` |
@@ -274,9 +274,9 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 
 | Export or option | File |
 | --- | --- |
-| `remote`: `name`, `commands`, `client` | `src/cli.ts` |
+| `remote`: `name`, `commands`, `connection` | `src/cli.ts` |
 | `commands`: `stdin`, `positional`, `aliases`, `render`, `name`, `description` | `src/cli.ts` |
-| A client from `Config`, its credentials optional | `src/cli.ts` |
+| Connection options from `Config`, with optional credentials | `src/cli.ts` |
 | `make`, with a trusted identity the host supplies | `src/ops.ts` |
 | `logToStderr` | `src/cli.ts`, `src/ops.ts`, `src/stdio.ts` |
 | `render` of each element of a stream action | `src/cli.ts` (`exportIssues`) |
@@ -295,7 +295,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `Action.client`, a caller per call | `test/issues/issues.test.ts` |
 | A scripted `LanguageModel` | `test/issues/assistant.test.ts`, `test/support/scripted.ts` |
 | A test replacing the model the routes are given | `test/assistant/assistant.test.ts` (`served`) |
-| An error's message asserted beside its fields | `test/issues/issues.test.ts` |
+| An error's message asserted beside its fields | `test/identity/identity.test.ts` |
 
 ## Not shown
 
@@ -304,13 +304,13 @@ Left out because this application has no honest place for them:
 - A policy's `allows`, for a request the router never routes, such as a Worker's `fetch`.
 - `Authentication.admit` and `refusalResponse`. They serve a caller the router never routes, such as a Node `upgrade` handler. Every caller here is routed: the socket is Effect's own WebSocket route, authenticated per message.
 - A descriptor with `HttpApiSecurity.basic`, and an API key in the query.
-- `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.contracts`. `mcp._meta`.
-- `ActionCli.command` and `remoteCommand`, one action as one command; `make`'s and `remote`'s `contracts`. Both CLIs here are aggregates of every action, and the remote one reads its client from `Config`. `subcommands` and `toUserError`, a command written by hand: [notes-service](../notes-service/) has two.
+- `Action.implement` with a plain record of handlers: every implementation of several actions here has a builder. `implementation.contracts`, the `contracts` option of `Action.client` and `mcp._meta`.
+- `ActionCli.command` and `remoteCommand`, one action as one command; `make`'s and `remote`'s `contracts`. Both CLIs here are aggregates of every action, and the remote one reads its connection options from `Config`. `subcommands` and `toUserError`, a command written by hand: [notes-service](../notes-service/) has two.
 - `ActionRpc.layer`'s `contracts` and `ActionRpc.client`'s options.
 - A binding's other fields, `Http.actions`, `Http.error` and `Http.authentication`.
 - `ActionMcp`'s `path`, `description`, `websiteUrl`, `icons`, `extensions`, `allowSubscriptions` and `requestScoped` ([notes-service](../notes-service/) has it), and `McpCallError`; `fetchClient`'s `fetch`.
 - `needsApproval` as an Effect reading the caller: the rule here is a boolean of the action.
 - `Action.InvalidInput.fromSchemaError`, the `Action.Refusal` and `Action.BuiltIn` schemas, and the helper types: `Action.Issue`, `Errors`, `Handlers`, `Client`, `AnyImplementation`, `BuildServices`, `ActionHttp.Client`, `Authentication.Any`.
 - A handler sending MCP notifications through `McpServer.McpServer`, and one reading `McpSchema.McpRequestContext`.
-- An event's `check` source and `subscription`, and a watch's `resume` and `mode`; and `Webhook.delivery`, `layerReceiver` and `persist`: [build-events](../build-events/) has them. No example sets a `subscription`'s `lease` or an occurrence's `timestamp`: the defaults (5 minutes, and when the occurrence arrived) serve both.
+- An event's `check` or `current` source and `subscription`, and a watch's `resume` and `mode`; and `Webhook.delivery`, `layerReceiver` and `persist`: [build-events](../build-events/) has them. No example sets a `subscription`'s `lease` or an occurrence's `timestamp`: the defaults (5 minutes, and when the occurrence arrived) serve both.
 - A tenant taken from a subdomain. The workspace is a header, so the OAuth resource the server publishes is one fixed URL.

@@ -23,8 +23,9 @@ export interface SignedIn {
 /**
  * Saves a user with `email` and any other `fields` in the service's instance's database, and opens
  * a session through the service's `api`, joining the caller's transaction on `BetterAuth.database`.
- * The instance need not install `testUtils()`. Give a client the returned `headers` or its `token`
- * as a Bearer token in `transformClient`.
+ * The instance need not install `testUtils()`. Give a client the returned `headers` in
+ * `transformClient`. The session `token` works as a Bearer token with the `bearer()` plugin
+ * and the default session lookup. For OAuth use `accessToken`.
  *
  * **Gotchas**
  *

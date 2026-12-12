@@ -82,7 +82,7 @@ export const BuildFinished = Event.make("build.finished", {
 
 export const PipelineStatus = Event.make("pipeline.status", {
   description:
-    "How a pipeline's last build ended: first as it is, then each time one finishes.",
+    "The pipeline's latest build status, first as it is and then whenever it changes.",
   input: { pipeline: Pipeline },
   payload: {
     status: Schema.NullOr(Status).annotate({

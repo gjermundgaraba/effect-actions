@@ -90,7 +90,7 @@ A server outside the cluster that forwards a socket's calls into the entity, suc
 
 ## Watch an event
 
-The client's `watch(event, input, options)` follows an event by polling its rpc, as `Action.client`'s does, so an entity holds no stream open for a watcher and a runtime may put an idle entity to sleep. The rules are on `ActionEntity.client`, and what ends a watch on `ActionEntity.WatchError`.
+The client's `watch(event, input, options)` follows an event by polling its `<event>/poll` rpc, so an entity holds no stream open for a watcher and a runtime may put an idle entity to sleep. The rules are on `ActionEntity.client`, and what ends a watch on `ActionEntity.WatchError`.
 
 ## Deliver its events by webhook
 

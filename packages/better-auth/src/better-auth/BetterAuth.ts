@@ -46,8 +46,8 @@ export interface Instance {
 }
 
 /**
- * Why a Better Auth call failed: it refused the call, below 500, or it could not answer now, such
- * as its database failing or its 429 rate limit, which a caller waits out and tries again.
+ * The service classifies an `APIError` below 500 as `Refused`, except for 429. Rate limits,
+ * server errors and other failures such as a database outage are `Unavailable`.
  */
 export type Reason =
   | {
@@ -343,8 +343,8 @@ export type ServiceClass<
   R,
 > = Context.ServiceClass<Self, Id, Auth<A>> & {
   /**
-   * Builds the instance and awaits its `$context`, so a bad secret or an unreachable database
-   * fails the build with `BetterAuthError`.
+   * Builds the instance and awaits its `$context`. A rejected context fails the build with
+   * `BetterAuthError`.
    */
   readonly layer: Layer.Layer<
     Self,
@@ -510,13 +510,13 @@ export interface Resolver<
   Q extends Authentication.ProtectedResource | undefined = undefined,
 > {
   /**
-   * Resolves a request to what `identity` takes: a `null` response, or an `APIError` below 500,
-   * refuses the caller; any other failure is `Action.Unavailable`.
+   * Resolves a request for `identity`. A `null` response or a `Refused` error (see `Reason`)
+   * becomes `Action.Unauthenticated`. Other failures, including 429, become `Action.Unavailable`.
    *
    * **Gotchas**
    *
-   * - Its `request` carries no body, and of the headers only the one carrying the credential the descriptor chose, such as `cookie` or `authorization`: the body stays the action's to read, and no other credential reaches Better Auth; pass `request`, not only its headers, to an `auth.api` call, or an instance with a dynamic `baseURL: { allowedHosts }` fails every lookup, and `apiKeyGetter` reads no API key.
-   * - An API key scheme's request carries no key header: its entry reads the key with `apiKeyGetter({ request })`.
+   * - The lookup receives a bodyless request with the full `cookie` header, the `authorization` header or no headers for a header API key. Pass that same `request` to `auth.api`. Passing only its headers breaks dynamic `baseURL: { allowedHosts }` resolution and loses the API key.
+   * - For a header API key, read it with `apiKeyGetter({ request })`.
    */
   readonly resolve: (request: Request) => Promise<Lookup<L>>;
   /** The OAuth protected resource to publish: its rules are on `Authentication.LayerOptions`. */
