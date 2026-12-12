@@ -35,7 +35,7 @@ const cases = [
       "packages/auth/src/auth/negative.ts":
         "export const negative = (xs: readonly number[]) => xs.flatMap((x) => x >= 0 ? [] : [x]);\n",
       "src/contract/allowed.ts": [
-        "export const doubled = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x * 2] : []);",
+        "export const indices = (xs: readonly number[]) => xs.flatMap((x, i) => x > 0 ? [i] : []);",
         "",
         "export const repeated = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x, x] : []);",
         "",
