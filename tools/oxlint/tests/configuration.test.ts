@@ -33,9 +33,9 @@ const cases = [
       "src/contract/send.ts":
         "export const send = (id: number, key: string, at: number, body: string) => ({ id, key, at, body });\n",
       "packages/auth/src/auth/retry.ts":
-        "export const retry = (id: string, since: number, at: number) => ({ id, since, at });\n",
+        "export default function retry(id: string, since: number, at: number) { return { id, since, at }; }\n",
       "src/contract/flags.ts":
-        "export const flags = (id: string, dryRun: boolean, force: boolean = dryRun) => ({ id, dryRun, force });\n",
+        "export const flags = function (id: string, dryRun: boolean, force: boolean = dryRun) { return { id, dryRun, force }; };\n",
       "src/contract/allowed.ts": [
         "export const tag = (id: string, key: string, at: number) => ({ id, key, at });",
         "",

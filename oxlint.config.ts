@@ -1,8 +1,8 @@
 import { config } from "@clanker-stuff/oxlint-config";
 
 const sourceOrLintProbe = (glob: string) => [
-  `src/${glob}`,
-  `tools/oxlint/tests/probe-*/*/src/${glob}`,
+  glob,
+  `tools/oxlint/tests/probe-*/*/${glob}`,
 ];
 
 const packageNameImport = {
@@ -39,9 +39,8 @@ const lint: ReturnType<typeof config> = config({
   overrides: [
     {
       files: [
-        ...sourceOrLintProbe("**/*.ts"),
-        "packages/*/src/**/*.ts",
-        "tools/oxlint/tests/probe-*/*/packages/*/src/**/*.ts",
+        ...sourceOrLintProbe("src/**/*.ts"),
+        ...sourceOrLintProbe("packages/*/src/**/*.ts"),
       ],
       rules: {
         "effect-actions/named-parameters": "error",
@@ -241,7 +240,7 @@ const lint: ReturnType<typeof config> = config({
       rules: { "effecttsgo/catch-conditional-refail-to-catch-if": "off" },
     },
     {
-      files: sourceOrLintProbe("**"),
+      files: sourceOrLintProbe("src/**"),
       rules: {
         "no-restricted-imports": [
           "error",
@@ -265,7 +264,7 @@ const lint: ReturnType<typeof config> = config({
       },
     },
     {
-      files: sourceOrLintProbe("contract/**"),
+      files: sourceOrLintProbe("src/contract/**"),
       rules: {
         "no-restricted-imports": [
           "error",
@@ -283,10 +282,7 @@ const lint: ReturnType<typeof config> = config({
       },
     },
     {
-      files: [
-        "packages/*/src/**",
-        "tools/oxlint/tests/probe-*/*/packages/*/src/**",
-      ],
+      files: sourceOrLintProbe("packages/*/src/**"),
       rules: {
         "no-restricted-imports": [
           "error",
