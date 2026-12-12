@@ -1,11 +1,5 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
-import type {
-  Definition,
-  ESTree,
-  Reference,
-  Scope,
-  SourceCode,
-} from "vite-plus/lint/plugins";
+import type { Definition, ESTree, SourceCode } from "vite-plus/lint/plugins";
 
 const namedParameters = defineRule({
   create(context) {
@@ -117,49 +111,49 @@ const effectImport = (binding: Definition | undefined) => {
   return undefined;
 };
 
-const effectBinding = (
+const variableOf = (sourceCode: SourceCode, target: ESTree.Node) =>
+  sourceCode
+    .getScope(target)
+    .references.find(({ identifier }) => identifier === target)?.resolved;
+
+const calledFunction = (
   sourceCode: SourceCode,
-  target: ESTree.IdentifierReference
-) =>
-  effectImport(
-    sourceCode
-      .getScope(target)
-      .references.find(({ identifier }) => identifier === target)?.resolved
-      ?.defs[0]
-  );
+  callee: ESTree.CallExpression["callee"]
+) => {
+  if (callee.type === "Identifier") {
+    return effectImport(variableOf(sourceCode, callee)?.defs[0]);
+  }
+
+  if (callee.type !== "MemberExpression" || callee.computed) {
+    return undefined;
+  }
+
+  const binding =
+    callee.object.type === "Identifier"
+      ? effectImport(variableOf(sourceCode, callee.object)?.defs[0])
+      : undefined;
+
+  return {
+    module: binding?.member === undefined ? binding?.module : undefined,
+    member: callee.property.name,
+  };
+};
 
 const noLiteralFailures = defineRule({
   create(context) {
-    const isFail = (callee: ESTree.CallExpression["callee"]) => {
-      const direct = callee.type === "Identifier";
-
-      if (
-        !direct &&
-        (callee.type !== "MemberExpression" ||
-          callee.computed ||
-          callee.property.name !== "fail")
-      ) {
-        return false;
-      }
-
-      const target = direct ? callee : callee.object;
-
-      if (target.type !== "Identifier") {
-        return false;
-      }
-
-      const binding = effectBinding(context.sourceCode, target);
-
-      return (
-        binding !== undefined &&
-        failureModules.has(binding.module) &&
-        binding.member === (direct ? "fail" : undefined)
-      );
-    };
-
     return {
       CallExpression({ callee, arguments: [reason] }) {
-        if (reason && isLiteralFailure(reason) && isFail(callee)) {
+        if (!reason || !isLiteralFailure(reason)) {
+          return;
+        }
+
+        const called = calledFunction(context.sourceCode, callee);
+
+        if (
+          called?.member === "fail" &&
+          called.module !== undefined &&
+          failureModules.has(called.module)
+        ) {
           context.report({
             node: reason,
             message:
@@ -221,6 +215,7 @@ const predicates = new Set([
   "find",
   "findFirst",
   "findFirstIndex",
+  "findFirstWithIndex",
   "findIndex",
   "findLast",
   "findLastIndex",
@@ -243,97 +238,78 @@ const mutators = new Set([
   "unshift",
 ]);
 
-const mutationOf = (ref: Reference, scope: Scope) => {
-  if (ref.from.variableScope !== scope) {
-    return undefined;
-  }
-
-  if (ref.isWrite() && ref.resolved?.scope !== scope) {
-    return ref.identifier;
-  }
-
-  let target: ESTree.Node = ref.identifier;
-
-  while (
-    target.parent.type === "MemberExpression" &&
-    target.parent.object === target
-  ) {
-    target = target.parent;
-  }
-
-  if (target.type !== "MemberExpression") {
-    return undefined;
-  }
-
-  const { parent } = target;
-
-  if (
-    (parent.type === "AssignmentExpression" && parent.left === target) ||
-    parent.type === "UpdateExpression" ||
-    (parent.type === "UnaryExpression" && parent.operator === "delete")
-  ) {
-    return target;
-  }
-
-  if (
-    parent.type === "CallExpression" &&
-    parent.callee === target &&
-    !target.computed &&
-    mutators.has(target.property.name) &&
-    !effectImport(ref.resolved?.defs[0])
-  ) {
-    return target;
-  }
-
-  return undefined;
-};
-
 const noPredicateMutation = defineRule({
-  create(context) {
+  create({ sourceCode, report }) {
+    const check = (target: ESTree.Node) => {
+      const scope = sourceCode.getScope(target).variableScope;
+      const fn = scope.block;
+
+      if (
+        (fn.type !== "ArrowFunctionExpression" &&
+          fn.type !== "FunctionExpression") ||
+        fn.parent.type !== "CallExpression" ||
+        !fn.parent.arguments.includes(fn)
+      ) {
+        return;
+      }
+
+      const called = calledFunction(sourceCode, fn.parent.callee);
+
+      if (
+        called?.member === undefined ||
+        !predicates.has(called.member) ||
+        (called.module === "Option" && called.member === "some")
+      ) {
+        return;
+      }
+
+      let root = target;
+
+      while (root.type === "MemberExpression") {
+        root = root.object;
+      }
+
+      if (root.type === "Identifier") {
+        const variable = variableOf(sourceCode, root);
+        const binding = variable?.defs[0];
+
+        if (
+          effectImport(binding) ||
+          (variable?.scope.variableScope === scope &&
+            (root === target || binding?.type !== "Parameter"))
+        ) {
+          return;
+        }
+      } else if (root.type !== "ThisExpression") {
+        return;
+      }
+
+      report({
+        node: target,
+        message:
+          "Move this mutation outside the predicate so the result does not depend on evaluation order.",
+      });
+    };
+
     return {
-      CallExpression({ callee, arguments: args }) {
+      AssignmentExpression({ left }) {
+        check(left);
+      },
+      UpdateExpression({ argument }) {
+        check(argument);
+      },
+      UnaryExpression({ argument, operator }) {
+        if (operator === "delete") {
+          check(argument);
+        }
+      },
+      CallExpression({ callee }) {
         if (
-          callee.type !== "MemberExpression" ||
-          callee.computed ||
-          !predicates.has(callee.property.name)
+          callee.type === "MemberExpression" &&
+          !callee.computed &&
+          mutators.has(callee.property.name)
         ) {
-          return;
-        }
-
-        const fn = args.find(
-          (arg) =>
-            arg.type === "ArrowFunctionExpression" ||
-            arg.type === "FunctionExpression"
-        );
-
-        if (!fn) {
-          return;
-        }
-
-        if (
-          callee.property.name === "some" &&
-          callee.object.type === "Identifier" &&
-          effectBinding(context.sourceCode, callee.object)?.module === "Option"
-        ) {
-          return;
-        }
-
-        const scope = context.sourceCode.getScope(fn);
-
-        const parameters = context.sourceCode
-          .getDeclaredVariables(fn)
-          .flatMap((param) => param.references);
-
-        for (const ref of [...scope.through, ...parameters]) {
-          const target = mutationOf(ref, scope);
-
-          if (target) {
-            context.report({
-              node: target,
-              message:
-                "Move this mutation outside the predicate so the result does not depend on evaluation order.",
-            });
-          }
+          check(callee);
         }
       },
     };

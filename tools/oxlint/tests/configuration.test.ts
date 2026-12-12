@@ -30,6 +30,8 @@ const cases = [
   {
     name: "keeps mutations of captured state and input objects out of inline predicates",
     files: {
+      "src/contract/cache.ts":
+        'import { filter as keep } from "effect/Array";\n\nexport class Cache {\n  readonly seen = new Set<number>();\n\n  select(ids: readonly number[]) {\n    return keep(ids, (id) => this.seen.delete(id));\n  }\n}\n',
       "src/contract/count.ts":
         "let count = 0;\n\nexport const first = [1, 2].find(() => {\n  count += 1;\n\n  return count > 1;\n});\n",
       "src/contract/items.ts":
@@ -55,6 +57,7 @@ const cases = [
     },
     findings: [
       "packages/auth/src/auth/seen.ts: effect-actions(no-predicate-mutation)",
+      "src/contract/cache.ts: effect-actions(no-predicate-mutation)",
       "src/contract/count.ts: effect-actions(no-predicate-mutation)",
       "src/contract/items.ts: effect-actions(no-predicate-mutation)",
     ],
