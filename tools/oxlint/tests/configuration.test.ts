@@ -33,7 +33,9 @@ const cases = [
       "src/contract/empty.ts":
         "export const empty = (items: readonly string[]) => items.length === 0;\n",
       "packages/auth/src/auth/nonempty.ts":
-        "export const nonempty = (items: readonly string[]) => items.length >= 1;\n",
+        "export const nonempty = (items: readonly string[]) => items.length > 0;\n",
+      "src/contract/at-least-one.ts":
+        "export const atLeastOne = (items: readonly string[]) => items.length >= 1;\n",
       "src/contract/allowed.ts": [
         'import { Array as Arr } from "effect";',
         "",
@@ -49,6 +51,7 @@ const cases = [
     },
     findings: [
       "packages/auth/src/auth/nonempty.ts: effect-actions(prefer-effect-array-helpers)",
+      "src/contract/at-least-one.ts: effect-actions(prefer-effect-array-helpers)",
       "src/contract/empty.ts: effect-actions(prefer-effect-array-helpers)",
     ],
   },
