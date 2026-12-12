@@ -196,8 +196,8 @@ catalogs:
       specifier: 4.2.1
       version: 4.2.1
     '@effect/tsgo':
-      specifier: 0.74.3
-      version: 0.74.3
+      specifier: 0.77.1
+      version: 0.77.1
     '@effect/vitest':
       specifier: 4.2.1
       version: 4.2.1
@@ -224,7 +224,7 @@ importers:
     devDependencies:
       '@clanker-stuff/oxlint-config':
         specifier: 'catalog:'
-        version: 0.6.1(@effect/tsgo@0.74.3)(ultracite@8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))))(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))
+        version: 0.6.1(@effect/tsgo@0.77.1)(ultracite@8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))))(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))
@@ -233,7 +233,7 @@ importers:
         version: 4.2.1(effect@4.2.1)
       '@effect/tsgo':
         specifier: 'catalog:'
-        version: 0.74.3
+        version: 0.77.1
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
@@ -467,43 +467,43 @@ packages:
     peerDependencies:
       effect: ^4.2.1
 
-  '@effect/tsgo-darwin-arm64@0.74.3':
-    resolution: {integrity: sha512-MKJ7fqUyJQxT/Nc8cBm8wPGUGobwf0b0+tf/0MyATDEPIkNXZw5nwDuEXwQEOp03rLpk6ADUkYF+8MpgFrdjxA==}
+  '@effect/tsgo-darwin-arm64@0.77.1':
+    resolution: {integrity: sha512-1mnBCy0J5GZHx3BIfuMO/Dxl+OLjFJhn0SDt/2Xa+zfIp/jru5jjeO6cCjrbW1wQVo7h9twiFLJ8PMq91YZMEw==}
     cpu: [arm64]
     os: [darwin]
 
-  '@effect/tsgo-darwin-x64@0.74.3':
-    resolution: {integrity: sha512-z5bSFlUjmLTPl0KgJil2Xv5UDyXPq7b5tmEszJyXvirnIR/gh0DiuhEjmfZFil528A2s4AGLEd6gpwA/EEIwlw==}
+  '@effect/tsgo-darwin-x64@0.77.1':
+    resolution: {integrity: sha512-u9Jow7muqJ/OH3zvgskvGRpaPcX+zM9ffEX/brw8SsxG5D4V6CofVz53x+pp62hX4FPaBSrk3+rTidgfG1rBWg==}
     cpu: [x64]
     os: [darwin]
 
-  '@effect/tsgo-linux-arm64@0.74.3':
-    resolution: {integrity: sha512-tWOowCDuTxlpubfYy2ReBoKtLGXuC6HR9RyDg24ziMekOK1h8BnDB4QwqJgikPSK5Vb8J8LU9y8D1F4jvU7aaQ==}
+  '@effect/tsgo-linux-arm64@0.77.1':
+    resolution: {integrity: sha512-KhsCJ1fNqEfhmTetiD2rb0c4tOs/qDU8YwvAq1XKJsFp+CoQu9RG6AKK41yw1gr0iOtsCCMRXvyMeQkThkBCxA==}
     cpu: [arm64]
     os: [linux]
 
-  '@effect/tsgo-linux-arm@0.74.3':
-    resolution: {integrity: sha512-i86ZUBDpHeflFV2tdJGQu9+ezQAMrfdRfHJQefQ1spR/VQxvb3FOOqovjNnhnS8dqwLx6dajyQC7BjSWsDPYkw==}
+  '@effect/tsgo-linux-arm@0.77.1':
+    resolution: {integrity: sha512-u2PwADSWo4eo4Lg3jhkUy7wVtYq327Tbd9270aXxQykmbtydQN6KtRZU0X3vW3rl+KWAGyiAD7FiGAXDNKsxxw==}
     cpu: [arm]
     os: [linux]
 
-  '@effect/tsgo-linux-x64@0.74.3':
-    resolution: {integrity: sha512-dwEfioTSIxe3BYrfcJFMJ2yZmhd5p2jMOd9ER3RAqWXG+syClXOTQOdrY12/bCihBgejgj7QBgmNhSztbAB55Q==}
+  '@effect/tsgo-linux-x64@0.77.1':
+    resolution: {integrity: sha512-2+PdJ8+fAsWEcA7CGWB5i6XPdpx8oGHkMLfJ7/k5o2hMzKwMYOqLed53XpUj990inLYs4P8fOP9hGPn5AooJZg==}
     cpu: [x64]
     os: [linux]
 
-  '@effect/tsgo-win32-arm64@0.74.3':
-    resolution: {integrity: sha512-uYAg1zXTYItknhWPGF9jsuphXzI7ohIWkh7WMTIyzmzS0+jNF6C6kMBRMeWUlSf6tWvk0OcgKW/1A78OnfQELw==}
+  '@effect/tsgo-win32-arm64@0.77.1':
+    resolution: {integrity: sha512-4nBFIiCkmgLthEWdIhGtb6ZC7LP24yIdKdS4yeBns59xw6MVetgmAX0IS5UkMfIvXad/tprYrP8qbdN+Qm5/7A==}
     cpu: [arm64]
     os: [win32]
 
-  '@effect/tsgo-win32-x64@0.74.3':
-    resolution: {integrity: sha512-iwZzR0+TN4oETzKQQNNKBbKo9/bE2Lz6orMHgRF3c7EhSw0HnhgEXO21/TzeFDK6CUL5+4Vzx9chfvXOi5ERqg==}
+  '@effect/tsgo-win32-x64@0.77.1':
+    resolution: {integrity: sha512-anhR1adD4fdeWDEo9A61tT1rATZhfcuHSmD940FgauJJcTcTH2ldluNJpT1MMS5Jtw0JpQjScm5qrdfrTwZwvA==}
     cpu: [x64]
     os: [win32]
 
-  '@effect/tsgo@0.74.3':
-    resolution: {integrity: sha512-DU3lRVLPhtbmXHf8tbnnv41wmCVeqQ8WxGt/cygqZG3pqAQ0/C1OT/t4h3A7JqrqFNLqfS7ADN7PGiN1B7yBuw==}
+  '@effect/tsgo@0.77.1':
+    resolution: {integrity: sha512-q2R5JNJwHiSu8SL/M28mN3mA4NgDIBfza5ARYhMUmqt0VrRgEizOXim5CIMup60gueULI7gH78t8+38FIppOXA==}
     hasBin: true
 
   '@effect/vitest@4.2.1':
@@ -2304,9 +2304,9 @@ snapshots:
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
 
-  '@clanker-stuff/oxlint-config@0.6.1(@effect/tsgo@0.74.3)(ultracite@8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))))(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))':
+  '@clanker-stuff/oxlint-config@0.6.1(@effect/tsgo@0.77.1)(ultracite@8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))))(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))':
     dependencies:
-      '@effect/tsgo': 0.74.3
+      '@effect/tsgo': 0.77.1
       ultracite: 8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)))
       vite-plus: 1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
 
@@ -2338,36 +2338,36 @@ snapshots:
     dependencies:
       effect: 4.2.1
 
-  '@effect/tsgo-darwin-arm64@0.74.3':
+  '@effect/tsgo-darwin-arm64@0.77.1':
     optional: true
 
-  '@effect/tsgo-darwin-x64@0.74.3':
+  '@effect/tsgo-darwin-x64@0.77.1':
     optional: true
 
-  '@effect/tsgo-linux-arm64@0.74.3':
+  '@effect/tsgo-linux-arm64@0.77.1':
     optional: true
 
-  '@effect/tsgo-linux-arm@0.74.3':
+  '@effect/tsgo-linux-arm@0.77.1':
     optional: true
 
-  '@effect/tsgo-linux-x64@0.74.3':
+  '@effect/tsgo-linux-x64@0.77.1':
     optional: true
 
-  '@effect/tsgo-win32-arm64@0.74.3':
+  '@effect/tsgo-win32-arm64@0.77.1':
     optional: true
 
-  '@effect/tsgo-win32-x64@0.74.3':
+  '@effect/tsgo-win32-x64@0.77.1':
     optional: true
 
-  '@effect/tsgo@0.74.3':
+  '@effect/tsgo@0.77.1':
     optionalDependencies:
-      '@effect/tsgo-darwin-arm64': 0.74.3
-      '@effect/tsgo-darwin-x64': 0.74.3
-      '@effect/tsgo-linux-arm': 0.74.3
-      '@effect/tsgo-linux-arm64': 0.74.3
-      '@effect/tsgo-linux-x64': 0.74.3
-      '@effect/tsgo-win32-arm64': 0.74.3
-      '@effect/tsgo-win32-x64': 0.74.3
+      '@effect/tsgo-darwin-arm64': 0.77.1
+      '@effect/tsgo-darwin-x64': 0.77.1
+      '@effect/tsgo-linux-arm': 0.77.1
+      '@effect/tsgo-linux-arm64': 0.77.1
+      '@effect/tsgo-linux-x64': 0.77.1
+      '@effect/tsgo-win32-arm64': 0.77.1
+      '@effect/tsgo-win32-x64': 0.77.1
 
   '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.1.2)':
     dependencies:
