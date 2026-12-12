@@ -28,6 +28,40 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "requires names for repeated primitive arguments after the subject in each library",
+    files: {
+      "src/contract/send.ts":
+        "export const send = (id: number, key: string, at: number, body: string) => ({ id, key, at, body });\n",
+      "packages/auth/src/auth/retry.ts":
+        "export default function retry(id: string, since: number, at: number) { return { id, since, at }; }\n",
+      "src/contract/flags.ts":
+        "export const flags = function (id: string, dryRun: boolean, force: boolean = dryRun) { return { id, dryRun, force }; };\n",
+      "src/contract/allowed.ts": [
+        "export const tag = (id: string, key: string, at: number) => ({ id, key, at });",
+        "",
+        "export const send = (id: number, { key, body }: { readonly key: string; readonly body: string }) => ({ id, key, body });",
+        "",
+        "export const callbacks = [(id: number, a: string, b: string) => ({ id, a, b })];",
+        "",
+        "export const format: (id: number, a: string, b: string) => string = (id: number, a: string, b: string) => [id, a, b].join('/');",
+        "",
+      ].join("\n"),
+      "src/contract/overloaded.ts": [
+        "export function route(id: number, a: string, b: string): number;",
+        "export function route(id: number, a: string, b: string, c: string): string;",
+        "export function route(id: number, a: string, b: string, c?: string) { return c === undefined ? id : [a, b, c].join('/'); }",
+        "",
+      ].join("\n"),
+      "examples/send.ts":
+        "export const send = (id: number, a: string, b: string) => ({ id, a, b });\n",
+    },
+    findings: [
+      "packages/auth/src/auth/retry.ts: effect-actions(named-parameters)",
+      "src/contract/flags.ts: effect-actions(named-parameters)",
+      "src/contract/send.ts: effect-actions(named-parameters)",
+    ],
+  },
+  {
     name: "rejects module mocking through the repository's test import",
     files: {
       "users.ts": "export const users = 1;\n",

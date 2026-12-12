@@ -32,7 +32,7 @@
     "examples/**/*.ts",
     "tests/**/*.ts",
     "scripts/**/*.ts",
-    "tools/oxlint/tests/**/*.ts",
+    "tools/oxlint/**/*.ts",
     "tools/*.ts",
     "vite.config.ts",
     "oxlint.config.ts",

@@ -1,8 +1,8 @@
 import { config } from "@clanker-stuff/oxlint-config";
 
 const sourceOrLintProbe = (glob: string) => [
-  `src/${glob}`,
-  `tools/oxlint/tests/probe-*/*/src/${glob}`,
+  glob,
+  `tools/oxlint/tests/probe-*/*/${glob}`,
 ];
 
 const packageNameImport = {
@@ -25,6 +25,7 @@ const lintingProbes = process.env["LINT_PROBE"] !== undefined;
 
 const lint: ReturnType<typeof config> = config({
   env: { browser: false },
+  jsPlugins: ["./tools/oxlint/plugin.ts"],
   testBlocks: [
     "it.effect",
     "it.effect.prop",
@@ -37,8 +38,14 @@ const lint: ReturnType<typeof config> = config({
   ignorePatterns: lintingProbes ? [] : ["tools/oxlint/tests/probe-*/**"],
   overrides: [
     {
-      files: ["src/**/*.ts", "packages/*/src/**/*.ts"],
-      rules: { "effecttsgo/yield-in-call-argument": "error" },
+      files: [
+        ...sourceOrLintProbe("src/**/*.ts"),
+        ...sourceOrLintProbe("packages/*/src/**/*.ts"),
+      ],
+      rules: {
+        "effect-actions/named-parameters": "error",
+        "effecttsgo/yield-in-call-argument": "error",
+      },
     },
     { env: { browser: true }, files: ["**/src/browser.ts"] },
     {
@@ -233,7 +240,7 @@ const lint: ReturnType<typeof config> = config({
       rules: { "effecttsgo/catch-conditional-refail-to-catch-if": "off" },
     },
     {
-      files: sourceOrLintProbe("**"),
+      files: sourceOrLintProbe("src/**"),
       rules: {
         "no-restricted-imports": [
           "error",
@@ -257,7 +264,7 @@ const lint: ReturnType<typeof config> = config({
       },
     },
     {
-      files: sourceOrLintProbe("contract/**"),
+      files: sourceOrLintProbe("src/contract/**"),
       rules: {
         "no-restricted-imports": [
           "error",
@@ -275,10 +282,7 @@ const lint: ReturnType<typeof config> = config({
       },
     },
     {
-      files: [
-        "packages/*/src/**",
-        "tools/oxlint/tests/probe-*/*/packages/*/src/**",
-      ],
+      files: sourceOrLintProbe("packages/*/src/**"),
       rules: {
         "no-restricted-imports": [
           "error",

@@ -146,13 +146,15 @@ const callTool = (endpoint: Endpoint, action: Action.Any) => {
     Effect.gen(function* () {
       const { reply, body } = yield* exchange(
         endpoint,
-        method,
-        name,
         {
-          arguments: input,
-          ...(sink === undefined
-            ? {}
-            : { _meta: { progressToken: "progress" } }),
+          method,
+          name,
+          params: {
+            arguments: input,
+            ...(sink === undefined
+              ? {}
+              : { _meta: { progressToken: "progress" } }),
+          },
         },
         decodeReply,
         sink

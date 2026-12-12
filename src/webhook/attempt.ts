@@ -4,17 +4,16 @@ import type { HttpClientResponse } from "effect/http";
 
 import type { CallbackCategory } from "../contract/Event.js";
 import { standardWebhooksSignature } from "./signing.js";
+import type { Envelope } from "./signing.js";
 
 export class AttemptFailed extends Data.TaggedError("AttemptFailed")<{
   readonly category: CallbackCategory;
   readonly final: boolean;
 }> {}
 
-export interface Posting {
+export interface Posting extends Envelope {
   readonly url: URL;
   readonly subscriptionId: string;
-  readonly webhookId: string;
-  readonly body: string;
   readonly keys: readonly Uint8Array[];
 }
 
@@ -47,12 +46,11 @@ const sent = <A, E>(
 
     const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
 
-    const signed = yield* standardWebhooksSignature(
-      keys,
+    const signed = yield* standardWebhooksSignature(keys, {
       webhookId,
       timestamp,
-      body
-    );
+      body,
+    });
 
     const client = HttpClient.withScope(delivering);
 

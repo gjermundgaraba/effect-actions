@@ -138,9 +138,7 @@ export const transportOf = <R>(
   ): Effect.Effect<A, unknown, R> =>
     exchange(
       watched,
-      method,
-      name,
-      { arguments: input, ...params },
+      { method, name, params: { arguments: input, ...params } },
       decodeReply
     ).pipe(
       Effect.flatMap(({ reply }) =>
@@ -223,7 +221,11 @@ export const transportOf = <R>(
   const stream = (cursor: string | null): Stream.Stream<Fed, unknown, R> =>
     Stream.unwrap(
       Effect.map(
-        sent(watched, "events/stream", name, { arguments: input, cursor }),
+        sent(watched, {
+          method: "events/stream",
+          name,
+          params: { arguments: input, cursor },
+        }),
         (response) =>
           isEventStream(response)
             ? read(response)

@@ -47,24 +47,9 @@ const retryAtOf = (failedSince: number, at: number) =>
     })
   );
 
-export const healthTransition = (retryForMs: number) => {
-  const failed = (
-    lastDeliveryAt: number | null,
-    lastError: CallbackCategory,
-    failedSince: number,
-    at: number
-  ): Health =>
-    at - failedSince >= retryForMs
-      ? { _tag: "Suspended", lastDeliveryAt, lastError, failedSince }
-      : {
-          _tag: "Failing",
-          lastDeliveryAt,
-          lastError,
-          failedSince,
-          retryAt: retryAtOf(failedSince, at),
-        };
-
-  return (health: Health, event: HealthEvent): Health => {
+export const healthTransition =
+  (retryForMs: number) =>
+  (health: Health, event: HealthEvent): Health => {
     if (health._tag === "Suspended") {
       return event._tag === "Refreshed"
         ? {
@@ -97,14 +82,23 @@ export const healthTransition = (retryForMs: number) => {
           };
     }
 
-    return failed(
-      health.lastDeliveryAt,
-      event.category,
-      health._tag === "Failing" ? health.failedSince : event.at,
-      event.at
-    );
+    const failedSince =
+      health._tag === "Failing" ? health.failedSince : event.at;
+
+    const failure = {
+      lastDeliveryAt: health.lastDeliveryAt,
+      lastError: event.category,
+      failedSince,
+    };
+
+    return event.at - failedSince >= retryForMs
+      ? { _tag: "Suspended", ...failure }
+      : {
+          _tag: "Failing",
+          ...failure,
+          retryAt: retryAtOf(failedSince, event.at),
+        };
   };
-};
 
 export const iso = (millis: number) =>
   DateTime.formatIso(DateTime.makeUnsafe(millis));
