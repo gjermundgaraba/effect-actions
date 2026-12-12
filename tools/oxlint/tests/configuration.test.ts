@@ -30,6 +30,10 @@ const cases = [
   {
     name: "counts Effect steps without treating constructors as transformations",
     files: {
+      "src/contract/chain.ts":
+        'import { Option } from "effect";\n\nexport const result = (x: Option.Option<number>) => x.pipe(Option.map((n) => n + 1)).pipe(Option.getOrUndefined);\n',
+      "src/contract/mixed.ts":
+        'import { Option } from "effect";\n\nexport const result = (x: Option.Option<number>) => Option.map(x, (n) => n + 1).pipe(Option.map((n) => n * 2), Option.getOrUndefined);\n',
       "src/contract/nested.ts":
         'import { Array } from "effect";\n\nexport const visible = (xs: readonly number[]) => Array.map(Array.filter(xs, (x) => x > 0), (x) => x + 1);\n',
       "src/contract/single.ts":
@@ -57,6 +61,8 @@ const cases = [
     },
     findings: [
       "packages/auth/src/auth/one.ts: effect-actions(choose-pipes-by-step-count)",
+      "src/contract/chain.ts: effecttsgo(unnecessary-pipe-chain)",
+      "src/contract/mixed.ts: effect-actions(choose-pipes-by-step-count)",
       "src/contract/nested.ts: effect-actions(choose-pipes-by-step-count)",
       "src/contract/single.ts: effect-actions(choose-pipes-by-step-count)",
     ],

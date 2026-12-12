@@ -130,13 +130,15 @@ export const webhookCallsOf = (
 
   return (call) => ({
     subscribe: ({ input, delivery, cursor, ttlMs }) =>
-      Effect.orDie(encodeSubscription({ input, delivery, cursor, ttlMs })).pipe(
+      encodeSubscription({ input, delivery, cursor, ttlMs }).pipe(
+        Effect.orDie,
         Effect.flatMap((json) => call.unary(subscribeTag(event.name), json)),
         Effect.catchIf(isDeclared, failed),
         Effect.flatMap((json) => Effect.orDie(decode(json)))
       ),
     unsubscribe: ({ input, delivery: { url } }) =>
-      Effect.orDie(encodeCancellation({ input, delivery: { url } })).pipe(
+      encodeCancellation({ input, delivery: { url } }).pipe(
+        Effect.orDie,
         Effect.flatMap((json) => call.unary(unsubscribeTag(event.name), json)),
         Effect.catchIf(isDeclared, failed),
         Effect.asVoid

@@ -844,9 +844,10 @@ export function admit(
     authentication.identity
   )
 ): Effect.Effect<unknown, unknown, unknown> {
-  return Effect.flatMap(providerOf(authentication), (provider) =>
-    provider.admit(run)
-  ).pipe(requesting(request));
+  return providerOf(authentication).pipe(
+    Effect.flatMap((provider) => provider.admit(run)),
+    requesting(request)
+  );
 }
 
 type Provides<I> = unknown extends I ? never : I;

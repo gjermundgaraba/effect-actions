@@ -590,10 +590,35 @@ const choosePipesByStepCount = defineRule({
         : count === 2 && binarySteps.has(member);
     };
 
+    const pipeOf = (node: ESTree.Node) => {
+      if (node.type !== "CallExpression") {
+        return undefined;
+      }
+
+      const { callee, arguments: args } = node;
+      const called = calledFunction(sourceCode, callee);
+
+      if (
+        called?.module === "pipe" ||
+        (called?.module === "Function" && called.member === "pipe")
+      ) {
+        const [subject, ...steps] = args;
+
+        return { subject, steps };
+      }
+
+      return callee.type === "MemberExpression" && called?.member === "pipe"
+        ? { subject: callee.object, steps: args }
+        : undefined;
+    };
+
     return {
       CallExpression(node) {
-        const { callee, arguments: args, parent } = node;
-        const [first, second] = args;
+        const {
+          callee,
+          arguments: [first],
+          parent,
+        } = node;
 
         if (isStep(first) && isStep(node)) {
           report({
@@ -604,46 +629,48 @@ const choosePipesByStepCount = defineRule({
           return;
         }
 
-        const called = calledFunction(sourceCode, callee);
+        const pipe = pipeOf(node);
 
-        const method =
-          callee.type === "MemberExpression" &&
-          called?.member === "pipe" &&
-          called.module !== "Function";
-
-        if (
-          !method &&
-          called?.module !== "pipe" &&
-          !(called?.module === "Function" && called.member === "pipe")
-        ) {
+        if (!pipe?.subject || pipe.steps.length === 0) {
           return;
         }
 
-        const subject = method ? callee.object : first;
-        const step = method ? first : second;
+        const { subject, steps } = pipe;
 
-        if (
-          !step ||
-          !subject ||
-          args.length !== (method ? 1 : 2) ||
-          subject.loc.start.line !== subject.loc.end.line ||
-          !isStep(step, true)
-        ) {
+        const outer =
+          parent.type === "MemberExpression" ? parent.parent : parent;
+
+        if (pipeOf(subject) || pipeOf(outer)?.subject === node) {
           return;
         }
 
-        const nested =
+        if (
           isStep(subject) ||
           (parent.type === "CallExpression" &&
             parent.arguments[0] === node &&
-            isStep(parent));
+            isStep(parent))
+        ) {
+          report({
+            node: callee,
+            message: "Include the adjacent step in this pipe.",
+          });
 
-        report({
-          node: step,
-          message: nested
-            ? "Put both steps in the same pipe."
-            : "Call this one step directly with the value first.",
-        });
+          return;
+        }
+
+        const [step] = steps;
+
+        if (
+          steps.length === 1 &&
+          subject.loc.start.line === subject.loc.end.line &&
+          step &&
+          isStep(step, true)
+        ) {
+          report({
+            node: step,
+            message: "Call this one step directly with the value first.",
+          });
+        }
       },
     };
   },

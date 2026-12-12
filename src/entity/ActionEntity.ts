@@ -577,15 +577,16 @@ const makeSelfWake = (
   makeWake((payload) =>
     Effect.andThen(
       assertOutsideSqlTransactions(address, sharding),
-      Effect.flatMap(entity.client, (clientFor) => {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const self = clientFor(address.entityId) as RpcClient.RpcClient<
-          typeof WakeRpc,
-          ClusterFailure
-        >;
+      entity.client.pipe(
+        Effect.flatMap((clientFor) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          const self = clientFor(address.entityId) as RpcClient.RpcClient<
+            typeof WakeRpc,
+            ClusterFailure
+          >;
 
-        return self[wakeTag](payload, { discard: true });
-      }).pipe(
+          return self[wakeTag](payload, { discard: true });
+        }),
         Effect.catchIf(isClusterFailure, ({ _tag }) =>
           Effect.fail(
             new Action.Unavailable({
