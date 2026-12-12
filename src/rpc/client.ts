@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Schema, Stream } from "effect";
+import { Array, Effect, Schema, Stream } from "effect";
 import type { Duration } from "effect";
 
 import type * as Action from "../contract/Action.js";
@@ -275,7 +275,7 @@ export const methodsOf = (
       actions.map(([name, method]) => [name, method(reach)] as const)
     );
 
-    if (Arr.isReadonlyArrayEmpty(binding.events)) {
+    if (Array.isReadonlyArrayEmpty(binding.events)) {
       return methods;
     }
 

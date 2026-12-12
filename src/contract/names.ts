@@ -1,10 +1,10 @@
-import { Array as Arr } from "effect";
+import { Array } from "effect";
 
 import type * as Action from "./Action.js";
 
 const namePattern = "[A-Za-z0-9_-]{1,128}";
 
-const validName = new RegExp(`^${namePattern}$`, "u");
+const validName = new globalThis.RegExp(`^${namePattern}$`, "u");
 
 const reserved = [
   ["then", "which would make a client a thenable, awaited as a promise"],
@@ -29,7 +29,7 @@ export const assertName = (name: string): void => {
 
 const eventNamePattern = "[a-z0-9_-]+(\\.[a-z0-9_-]+)*";
 
-const validEventName = new RegExp(`^${eventNamePattern}$`, "u");
+const validEventName = new globalThis.RegExp(`^${eventNamePattern}$`, "u");
 
 export const assertEventName = (name: string): void => {
   if (name.length > 128 || !validEventName.test(name)) {
@@ -92,7 +92,7 @@ export const assertKnown = (
 ): void => {
   const unknown = keys.filter((key) => !names.includes(key));
 
-  if (Arr.isArrayNonEmpty(unknown)) {
+  if (Array.isArrayNonEmpty(unknown)) {
     throw new Error(`Unknown ${what}: ${unknown.join(", ")} (${fix})`);
   }
 };

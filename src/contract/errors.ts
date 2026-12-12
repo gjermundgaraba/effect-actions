@@ -64,7 +64,7 @@ export class InvalidInput extends Schema.TaggedError<
         path: (found.path ?? []).map((segment) => {
           const key = Predicate.isPropertyKey(segment) ? segment : segment.key;
 
-          return Predicate.isSymbol(key) ? String(key) : key;
+          return Predicate.isSymbol(key) ? globalThis.String(key) : key;
         }),
         message: found.message,
       })),

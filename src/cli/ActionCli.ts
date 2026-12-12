@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Effect, Logger, Runtime, Stream } from "effect";
+import { Array, Cause, Effect, Logger, Runtime, Stream } from "effect";
 import { Command } from "effect/cli";
 import type { CliError } from "effect/cli";
 import type { HttpClient, HttpClientError } from "effect/http";
@@ -277,7 +277,7 @@ const aggregateCommand = (
         Object.hasOwn(commands, action.name) ? commands[action.name] : undefined
       ),
     })),
-    ...(Arr.isReadonlyArrayEmpty(watches)
+    ...(Array.isReadonlyArrayEmpty(watches)
       ? []
       : [
           {

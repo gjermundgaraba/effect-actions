@@ -41,7 +41,7 @@ export const clientOf = (
   handler: (request: Request) => Promise<Response>
 ): Layer.Layer<HttpClient.HttpClient> => {
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
+    const request = new globalThis.Request(input, init);
 
     if (!request.headers.has("host")) {
       request.headers.set("host", new URL(request.url).host);

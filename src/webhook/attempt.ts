@@ -57,7 +57,7 @@ const sent = <A, E>(
     const request = HttpClientRequest.post(url).pipe(
       HttpClientRequest.setHeaders({
         "webhook-id": webhookId,
-        "webhook-timestamp": String(timestamp),
+        "webhook-timestamp": globalThis.String(timestamp),
         "webhook-signature": signed,
         "x-mcp-subscription-id": subscriptionId,
       }),

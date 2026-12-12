@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Filter, Layer, Option } from "effect";
+import { Array, Effect, Filter, Layer, Option } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone, assertAuthentication } from "./caller.js";
@@ -86,7 +86,7 @@ export const assertHeld = <C extends Pick<Contract, "name">>(
 ): void => {
   const missing = listed.filter((contract) => !held.includes(contract));
 
-  if (Arr.isArrayNonEmpty(missing)) {
+  if (Array.isArrayNonEmpty(missing)) {
     const names = new Set(held.map(({ name }) => name));
     const sameName = missing.some(({ name }) => names.has(name));
 
@@ -113,7 +113,7 @@ const pickedOf = (entries: readonly Entry[]): Picked => ({
 });
 
 const entriesOf = (served: Served): readonly Entry[] =>
-  Arr.ensure(served).flatMap((app) => Implementation.entriesOf(app));
+  Array.ensure(served).flatMap((app) => Implementation.entriesOf(app));
 
 const pick = (
   entries: readonly Entry[],
@@ -191,7 +191,7 @@ export const servedOf = (
   unknown
 > =>
   Effect.gen(function* () {
-    const [actions, events] = Arr.partition(entries, Filter.tagged("Action"));
+    const [actions, events] = Array.partition(entries, Filter.tagged("Action"));
 
     const bound = yield* Effect.forEach(actions, ({ contract, prepared }) =>
       Effect.map(

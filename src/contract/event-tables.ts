@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Array, Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 
 import type { RevisionStorage } from "./hub.js";
@@ -168,7 +168,7 @@ export const sqlRevisions = (sql: SqlClient.SqlClient) =>
           Effect.orDie
         ),
       bump: (names) =>
-        sql`INSERT INTO ${counts} ${sql.insert(Arr.map(names, (name) => ({ name, count: 1 })))}
+        sql`INSERT INTO ${counts} ${sql.insert(Array.map(names, (name) => ({ name, count: 1 })))}
           ON CONFLICT (name) DO UPDATE SET count = ${counts}.count + 1`.pipe(
           Effect.asVoid,
           Effect.orDie

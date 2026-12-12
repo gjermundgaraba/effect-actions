@@ -28,6 +28,38 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "keeps Effect module names distinct from native values in library code",
+    files: {
+      "src/contract/named.ts":
+        'import { Array as Arr } from "effect";\n\nexport const first = Arr.head;\n',
+      "packages/auth/src/auth/namespace.ts":
+        'import * as R from "effect/Record";\n\nexport const fields = R.keys({ a: 1 });\n',
+      "src/contract/native.ts":
+        "export const check = (value: unknown) => Array.isArray(value);\n",
+      "src/contract/allowed.ts": [
+        'import { Array, Option as O } from "effect";',
+        "",
+        "export const first = (items: readonly string[]) => O.getOrNull(Array.head(items));",
+        "",
+        "export const check = (value: unknown) => globalThis.Array.isArray(value);",
+        "",
+        "export const local = (String: (n: number) => string) => String(1);",
+        "",
+        "export type Values = Record<string, Array<number>>;",
+        "",
+        'export const key: unique symbol = Symbol("key");',
+        "",
+      ].join("\n"),
+      "tests/sample.ts":
+        'import { Array as Arr } from "effect";\n\nexport const fixture = Arr.map([1], String);\n',
+    },
+    findings: [
+      "packages/auth/src/auth/namespace.ts: effect-actions(keep-effect-import-names)",
+      "src/contract/named.ts: effect-actions(keep-effect-import-names)",
+      "src/contract/native.ts: eslint(no-restricted-globals)",
+    ],
+  },
+  {
     name: "reports empty and nonempty array checks and leaves counts alone",
     files: {
       "src/contract/empty.ts":
@@ -37,13 +69,13 @@ const cases = [
       "src/contract/at-least-one.ts":
         "export const atLeastOne = (items: readonly string[]) => items.length >= 1;\n",
       "src/contract/allowed.ts": [
-        'import { Array as Arr } from "effect";',
+        'import { Array } from "effect";',
         "",
         "export const one = (items: readonly string[]) => items.length === 1;",
         "",
         "export const many = (items: readonly string[]) => items.length > 1;",
         "",
-        'export const first = (items: readonly string[]): string => Arr.isReadonlyArrayNonEmpty(items) ? items[0] : "";',
+        'export const first = (items: readonly string[]): string => Array.isReadonlyArrayNonEmpty(items) ? items[0] : "";',
         "",
       ].join("\n"),
       "tests/sample.ts":
@@ -99,7 +131,7 @@ const cases = [
       "src/contract/items.ts":
         "export const active = [{ active: false }].filter((item) => {\n  item.active = true;\n\n  return item.active;\n});\n",
       "packages/auth/src/auth/seen.ts":
-        'import { Array as Arr } from "effect";\n\nconst seen = new Set<number>();\n\nexport const found = Arr.some([1, 2], (id) => seen.delete(id));\n',
+        'import { Array } from "effect";\n\nconst seen = new Set<number>();\n\nexport const found = Array.some([1, 2], (id) => seen.delete(id));\n',
       "src/contract/allowed.ts": [
         'import { HashSet, Option as O } from "effect";',
         "",

@@ -1,5 +1,5 @@
 import { Cause, Context, Effect, Layer, Queue, Stream } from "effect";
-import type { Array as Arr, Scope } from "effect";
+import type { Array, Scope } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
@@ -36,7 +36,7 @@ export interface RevisionStorage {
   readonly epoch: string;
   readonly get: (name: string) => Effect.Effect<number>;
   readonly bump: (
-    names: Arr.NonEmptyReadonlyArray<string>
+    names: Array.NonEmptyReadonlyArray<string>
   ) => Effect.Effect<void>;
 }
 

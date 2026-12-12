@@ -1,5 +1,7 @@
 import { config } from "@clanker-stuff/oxlint-config";
 
+import { effectGlobals } from "./tools/oxlint/effect-globals.ts";
+
 const sourceOrLintProbe = (glob: string) => [
   glob,
   `tools/oxlint/tests/probe-*/*/${glob}`,
@@ -43,6 +45,7 @@ const lint: ReturnType<typeof config> = config({
         ...sourceOrLintProbe("packages/*/src/**/*.ts"),
       ],
       rules: {
+        "effect-actions/keep-effect-import-names": "error",
         "effect-actions/named-parameters": "error",
         "effect-actions/no-literal-failures": "error",
         "effect-actions/no-predicate-mutation": "error",
@@ -50,6 +53,13 @@ const lint: ReturnType<typeof config> = config({
         "effect-actions/prefer-filter": "warn",
         "effect-actions/use-named-combinators": "warn",
         "effecttsgo/yield-in-call-argument": "error",
+        "no-restricted-globals": [
+          "error",
+          ...effectGlobals.map((name) => ({
+            name,
+            message: `Use globalThis.${name} for the native value so ${name} is reserved for Effect.`,
+          })),
+        ],
       },
     },
     { env: { browser: true }, files: ["**/src/browser.ts"] },

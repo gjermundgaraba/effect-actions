@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate, Schema, SchemaAST } from "effect";
+import { Array, Predicate, Schema, SchemaAST } from "effect";
 import type { Types } from "effect";
 
 import type * as Action from "./Action.js";
@@ -55,7 +55,7 @@ const schemasOf = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
     return [owner];
   }
 
-  const resolved = Arr.lastNonEmpty(chain);
+  const resolved = Array.lastNonEmpty(chain);
 
   return SchemaAST.isUnion(resolved)
     ? resolved.types.flatMap(schemasOf)

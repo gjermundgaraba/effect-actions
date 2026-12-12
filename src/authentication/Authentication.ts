@@ -1,5 +1,5 @@
 import {
-  Array as Arr,
+  Array,
   Context,
   Effect,
   Function,
@@ -73,7 +73,7 @@ export interface ProtectedResource {
    */
   readonly resource: string;
   /** Where clients get tokens, your authorization servers' issuers: nonempty. */
-  readonly authorizationServers: Arr.NonEmptyReadonlyArray<string>;
+  readonly authorizationServers: Array.NonEmptyReadonlyArray<string>;
   /**
    * Every scope the resource accepts, each an OAuth scope token, which a client requests when a
    * 401 names none.
@@ -87,7 +87,7 @@ export interface ProtectedResource {
    *
    * - Give it whenever some actions need scopes others do not, or a user who only reads is asked to consent to writes on first login.
    */
-  readonly scopesRequired?: Arr.NonEmptyReadonlyArray<string>;
+  readonly scopesRequired?: Array.NonEmptyReadonlyArray<string>;
   /** A human-readable name of the resource, published as `resource_name`. */
   readonly resourceName?: string;
 }
@@ -255,7 +255,7 @@ const refusingOf = (
         (scheme) => challengeOf(scheme, chosen) ?? []
       );
 
-      return Arr.isArrayEmpty(challenges) ? undefined : challenges.join(", ");
+      return Array.isArrayEmpty(challenges) ? undefined : challenges.join(", ");
     },
     refused,
     response: (error) => {

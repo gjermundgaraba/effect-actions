@@ -1,6 +1,8 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 import type { Definition, ESTree, SourceCode } from "vite-plus/lint/plugins";
 
+import { effectGlobals } from "./effect-globals.ts";
+
 const namedParameters = defineRule({
   create(context) {
     const check = (fn: ESTree.Function | ESTree.ArrowFunctionExpression) => {
@@ -498,9 +500,49 @@ const preferEffectArrayHelpers = defineRule({
   },
 });
 
+const sharedNames = new Set([...effectGlobals, "Iterable", "Record", "Symbol"]);
+
+const keepEffectImportNames = defineRule({
+  create(context) {
+    return {
+      ImportDeclaration({ source, specifiers }) {
+        if (source.value !== "effect" && !source.value.startsWith("effect/")) {
+          return;
+        }
+
+        for (const specifier of specifiers) {
+          const { local } = specifier;
+          let name;
+
+          if (specifier.type === "ImportSpecifier") {
+            name =
+              specifier.imported.type === "Identifier"
+                ? specifier.imported.name
+                : specifier.imported.value;
+          } else if (specifier.type === "ImportNamespaceSpecifier") {
+            name = source.value.split("/").at(-1);
+          }
+
+          if (
+            name !== undefined &&
+            sharedNames.has(name) &&
+            local.name !== name
+          ) {
+            context.report({
+              node: local,
+              message: `Import ${name} under its Effect name so it is consistent across files.`,
+            });
+          }
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
+    "keep-effect-import-names": keepEffectImportNames,
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,
     "no-predicate-mutation": noPredicateMutation,

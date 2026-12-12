@@ -43,7 +43,7 @@ const resultOf = (raw: typeof Raw.Type): QueryResult<unknown> => {
       rows: [...(raw.rows ?? [])],
       ...(affected === undefined || affected === null
         ? {}
-        : { numAffectedRows: BigInt(affected) }),
+        : { numAffectedRows: globalThis.BigInt(affected) }),
     };
   }
 

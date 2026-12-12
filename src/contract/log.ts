@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Duration, Effect, Semaphore } from "effect";
+import { Array, Clock, Duration, Effect, Semaphore } from "effect";
 
 export interface Entry<A> {
   readonly seq: number;
@@ -129,11 +129,11 @@ const cursorAt = (epoch: string, seq: number) => `${epoch}${separator}${seq}`;
 
 const seqIn = (epoch: string, cursor: string): number | undefined => {
   const [named, seq, ...rest] = cursor.split(separator);
-  const parsed = Number(seq);
+  const parsed = globalThis.Number(seq);
 
   return named === epoch &&
-    Arr.isArrayEmpty(rest) &&
-    Number.isSafeInteger(parsed) &&
+    Array.isArrayEmpty(rest) &&
+    globalThis.Number.isSafeInteger(parsed) &&
     parsed >= 0
     ? parsed
     : undefined;
@@ -146,7 +146,7 @@ export const makeLogStore = <A>(
     maxEvents = defaultBounds.maxEvents,
   }: Bounds = {}
 ): LogStore<A> => {
-  if (!Number.isSafeInteger(maxEvents) || maxEvents < 1) {
+  if (!globalThis.Number.isSafeInteger(maxEvents) || maxEvents < 1) {
     throw new Error(
       `Invalid log maxEvents: ${maxEvents} (give a positive integer)`
     );

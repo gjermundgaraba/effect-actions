@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Predicate, Schema, Stream } from "effect";
+import { Array, Effect, Predicate, Schema, Stream } from "effect";
 
 import type * as Action from "./Action.js";
 import type { Codec, ErasedValue } from "./codec.js";
@@ -42,7 +42,7 @@ const inputOf = (
   action: Pick<Action.Any, "input">,
   args: readonly ErasedValue[]
 ): Effect.Effect<ErasedValue, Schema.SchemaError> =>
-  Arr.match(args, {
+  Array.match(args, {
     onEmpty: () => Schema.decodeEffect(Schema.toCodecJson(action.input))({}),
     onNonEmpty: ([input]) => Effect.succeed(input),
   });
