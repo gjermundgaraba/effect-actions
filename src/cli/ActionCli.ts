@@ -186,15 +186,16 @@ const overClient = <A extends Action.Any>(
   makeCommand(
     action,
     (input, onProgress) =>
-      Stream.unwrap(
-        Effect.map(client, (methods) => {
+      client.pipe(
+        Effect.map((methods) => {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           const method = methods[action.name] as CheckedMethod<unknown>;
 
           const answer = method(input, { onProgress });
 
           return Stream.isStream(answer) ? answer : Stream.fromEffect(answer);
-        })
+        }),
+        Stream.unwrap
       ),
     options,
     errors
@@ -252,8 +253,9 @@ const watched = (
   watchCommand(
     event,
     (input, cursor) =>
-      Stream.unwrap(
-        Effect.map(client, (methods) => methods.watch(event, input, { cursor }))
+      client.pipe(
+        Effect.map((methods) => methods.watch(event, input, { cursor })),
+        Stream.unwrap
       ),
     errors
   );

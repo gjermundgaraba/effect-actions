@@ -539,9 +539,120 @@ const keepEffectImportNames = defineRule({
   },
 });
 
+const stepModules = new Set(["Array", "Effect", "Option", "Result", "Stream"]);
+
+const unarySteps = new Set([
+  "getOrUndefined",
+  "getSomes",
+  "orDie",
+  "runHead",
+  "unwrap",
+]);
+
+const binarySteps = new Set([
+  "andThen",
+  "as",
+  "catchCause",
+  "filter",
+  "flatMap",
+  "map",
+  "mapError",
+  "match",
+  "matchCauseEffect",
+  "matchEffect",
+  "tap",
+]);
+
+const choosePipesByStepCount = defineRule({
+  create({ sourceCode, report }) {
+    const isStep = (node: ESTree.Node | undefined, piped = false) => {
+      if (!node) {
+        return false;
+      }
+
+      const call = node.type === "CallExpression" ? node : undefined;
+
+      const { module, member } =
+        calledFunction(sourceCode, call?.callee ?? node) ?? {};
+
+      if (
+        module === undefined ||
+        member === undefined ||
+        !stepModules.has(module)
+      ) {
+        return false;
+      }
+
+      const count = (call?.arguments.length ?? 0) + (piped ? 1 : 0);
+
+      return count === 1
+        ? unarySteps.has(member)
+        : count === 2 && binarySteps.has(member);
+    };
+
+    return {
+      CallExpression(node) {
+        const { callee, arguments: args, parent } = node;
+        const [first, second] = args;
+
+        if (isStep(first) && isStep(node)) {
+          report({
+            node: callee,
+            message: "Use one pipe to read these steps in execution order.",
+          });
+
+          return;
+        }
+
+        const called = calledFunction(sourceCode, callee);
+
+        const method =
+          callee.type === "MemberExpression" &&
+          called?.member === "pipe" &&
+          called.module !== "Function";
+
+        if (
+          !method &&
+          called?.module !== "pipe" &&
+          !(called?.module === "Function" && called.member === "pipe")
+        ) {
+          return;
+        }
+
+        const subject = method ? callee.object : first;
+        const step = method ? first : second;
+
+        if (
+          !step ||
+          !subject ||
+          args.length !== (method ? 1 : 2) ||
+          subject.loc.start.line !== subject.loc.end.line ||
+          !isStep(step, true)
+        ) {
+          return;
+        }
+
+        const nested =
+          isStep(subject) ||
+          (parent.type === "CallExpression" &&
+            parent.arguments[0] === node &&
+            isStep(parent));
+
+        report({
+          node: step,
+          message: nested
+            ? "Put both steps in the same pipe."
+            : "Call this one step directly with the value first.",
+        });
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
+    "choose-pipes-by-step-count": choosePipesByStepCount,
     "keep-effect-import-names": keepEffectImportNames,
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,

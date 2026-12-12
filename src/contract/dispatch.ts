@@ -175,13 +175,13 @@ export const dispatch = (
     return Dispatched.Elements({
       element,
       run: (input, sink) =>
-        Stream.unwrap(
-          Effect.map(admitted, () =>
+        admitted.pipe(
+          Effect.map(() =>
             streamReportedTo(action.progress, sink, (reporting) =>
               streamed(handle(input, reporting))
             )
-          )
-        ).pipe(
+          ),
+          Stream.unwrap,
           Stream.catchCause((cause) =>
             Stream.fromEffect(declaredOrDefect(cause))
           ),

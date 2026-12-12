@@ -219,19 +219,19 @@ export const transportOf = <R>(
     );
 
   const stream = (cursor: string | null): Stream.Stream<Fed, unknown, R> =>
-    Stream.unwrap(
-      Effect.map(
-        sent(watched, {
-          method: "events/stream",
-          name,
-          params: { arguments: input, cursor },
-        }),
-        (response) =>
-          isEventStream(response)
-            ? read(response)
-            : Stream.fromIterableEffect(Effect.flatMap(response.text, framed))
-      )
-    ).pipe(receivedFrom("MCP", name));
+    sent(watched, {
+      method: "events/stream",
+      name,
+      params: { arguments: input, cursor },
+    }).pipe(
+      Effect.map((response) =>
+        isEventStream(response)
+          ? read(response)
+          : Stream.fromIterableEffect(Effect.flatMap(response.text, framed))
+      ),
+      Stream.unwrap,
+      receivedFrom("MCP", name)
+    );
 
   const webhook: WebhookTransport<unknown, R | Receiving> = {
     receiver: Effect.service(Receiving),

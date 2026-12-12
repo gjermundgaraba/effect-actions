@@ -28,16 +28,19 @@ export const progressNotifier = (
 
       return {
         progress: (value) =>
-          Effect.flatMap(Effect.orDie(encode(value)), (json) => {
-            sent += 1;
+          encode(value).pipe(
+            Effect.orDie,
+            Effect.flatMap((json) => {
+              sent += 1;
 
-            return notifications["notifications/progress"]({
-              progressToken: token.value,
-              progress: sent,
-              message: JSON.stringify(json),
-              _meta: { [progressKey]: json },
-            });
-          }),
+              return notifications["notifications/progress"]({
+                progressToken: token.value,
+                progress: sent,
+                message: JSON.stringify(json),
+                _meta: { [progressKey]: json },
+              });
+            })
+          ),
       };
     }
   );

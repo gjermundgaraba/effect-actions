@@ -473,16 +473,14 @@ const registerTools = Effect.fnUntraced(function* (
               })
           ),
           Effect.flatMap((input) =>
-            call(input).pipe(
-              Effect.matchEffect({
-                onFailure: (error) =>
-                  Effect.map(encodeFailure(error), declaredErrorResult),
-                onSuccess: (success) =>
-                  Effect.map(encodeSuccess(success), (encoded) =>
-                    resultOf(encoded, success)
-                  ),
-              })
-            )
+            Effect.matchEffect(call(input), {
+              onFailure: (error) =>
+                Effect.map(encodeFailure(error), declaredErrorResult),
+              onSuccess: (success) =>
+                Effect.map(encodeSuccess(success), (encoded) =>
+                  resultOf(encoded, success)
+                ),
+            })
           ),
           Effect.catchCause(internalErrorOnDefect)
         ),

@@ -190,10 +190,8 @@ export const keepingAnswers = (
 
     return Effect.flatMap(
       Effect.all([
-        principalOf(action, keyed).pipe(
-          Effect.flatMap((principal) =>
-            sha256Hex(JSON.stringify([principal ?? null, key]))
-          )
+        Effect.flatMap(principalOf(action, keyed), (principal) =>
+          sha256Hex(JSON.stringify([principal ?? null, key]))
         ),
         Effect.flatMap(canonicalInput(action.input, input), sha256Hex),
       ]),

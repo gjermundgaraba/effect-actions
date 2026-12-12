@@ -104,11 +104,12 @@ export const sqlStorage = <A>(
                   seq,
                   {
                     at,
-                    logged: Option.getOrUndefined(
-                      Option.map(decoded, (kept) => ({
+                    logged: decoded.pipe(
+                      Option.map((kept) => ({
                         value: kept,
                         key: key ?? undefined,
-                      }))
+                      })),
+                      Option.getOrUndefined
                     ),
                   },
                 ] as const
@@ -155,8 +156,9 @@ export const sqlRevisions = (sql: SqlClient.SqlClient) =>
     yield* sql`INSERT INTO ${epochs} (id, epoch) VALUES (0, ${globalThis.crypto.randomUUID()})
       ON CONFLICT (id) DO NOTHING`;
 
-    const [{ epoch }] = yield* sql`SELECT epoch FROM ${epochs}`.pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Epochs))
+    const [{ epoch }] = yield* Effect.flatMap(
+      sql`SELECT epoch FROM ${epochs}`,
+      Schema.decodeUnknownEffect(Epochs)
     );
 
     return {

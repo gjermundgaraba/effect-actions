@@ -100,12 +100,12 @@ const reconnecting = <E, R>(
 ): Stream.Stream<Fed, E, R> => {
   let at = cursor;
 
-  const once = Stream.suspend(() => open(at)).pipe(
-    Stream.tap((fed) =>
+  const once = Stream.tap(
+    Stream.suspend(() => open(at)),
+    (fed) =>
       Effect.sync(() => {
         at = fed.cursor ?? at;
       })
-    )
   );
 
   const reopened = once.pipe(
@@ -322,8 +322,8 @@ export const watching = <E, R, SE = never>(
         ? Effect.succeed(given ?? null)
         : Effect.map(resume.store.get(key), (kept) => kept ?? null);
 
-    return Stream.unwrap(
-      Effect.map(start, (cursor) => {
+    return start.pipe(
+      Effect.map((cursor) => {
         if (Predicate.isTagged(mode, "WebhookDelivery")) {
           return webhooked(mode, cursor);
         }
@@ -339,8 +339,8 @@ export const watching = <E, R, SE = never>(
           cursor,
           mode === "stream" ? undefined : polled
         );
-      })
-    ).pipe(
+      }),
+      Stream.unwrap,
       Stream.rechunk(1),
       Stream.mapEffect(handled),
       Stream.catchCause((cause) =>

@@ -226,10 +226,9 @@ const actionMethodOf = <R>(
       ),
     Elements: () =>
       checkedStream(action, sendingValue, (payload, onProgress) =>
-        Stream.unwrap(
-          Effect.map(method({ payload }), (answer) =>
-            readElements(answer, onProgress)
-          )
+        method({ payload }).pipe(
+          Effect.map((answer) => readElements(answer, onProgress)),
+          Stream.unwrap
         )
       ),
   });
@@ -270,8 +269,8 @@ const methodsWith = <E, R>(
     };
 
     const watch: ErasedWatch<R> = (event, input, options) =>
-      Stream.unwrap(
-        Effect.map(sentInput(event, input), ({ value }) =>
+      sentInput(event, input).pipe(
+        Effect.map(({ value }) =>
           watching(
             transportOf(
               event,
@@ -282,7 +281,8 @@ const methodsWith = <E, R>(
             ),
             options
           )
-        )
+        ),
+        Stream.unwrap
       );
 
     return { ...actions, watch };

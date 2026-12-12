@@ -139,7 +139,7 @@ export const pushed = <E, DE, R>(
     const once = Stream.suspend(() =>
       Duration.isZero(wait)
         ? open(reached)
-        : Stream.unwrap(Effect.as(Effect.sleep(wait), open(reached)))
+        : Effect.sleep(wait).pipe(Effect.as(open(reached)), Stream.unwrap)
     ).pipe(
       Stream.runForEach(delivered),
       Effect.catchCauseIf(resumes, (cause) =>

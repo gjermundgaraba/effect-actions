@@ -66,11 +66,12 @@ export const makeWake = (
       );
 
     const until = (at: number) =>
-      stored(at, (sent) => sent === at).pipe(
-        Effect.matchCauseEffect({
+      Effect.matchCauseEffect(
+        stored(at, (sent) => sent === at),
+        {
           onFailure: (cause) => Effect.andThen(reported(cause), slept(at)),
           onSuccess: () => due(at),
-        })
+        }
       );
 
     const woke = (at: number) =>

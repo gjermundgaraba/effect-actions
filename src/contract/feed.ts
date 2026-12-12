@@ -238,15 +238,13 @@ const runFrom = (
 ): Run => ({
   polls,
   poll: (input, cursor, { maxEvents = logPageSize }) =>
-    Effect.map(
-      Effect.flatMap(keyOf(source, input), (key) =>
-        read(input, key, cursor, pageLimit(maxEvents))
-      ),
-      pageFrom
+    keyOf(source, input).pipe(
+      Effect.flatMap((key) => read(input, key, cursor, pageLimit(maxEvents))),
+      Effect.map(pageFrom)
     ),
   stream: (input, cursor) =>
-    Stream.unwrap(
-      Effect.flatMap(keyOf(source, input), (key) =>
+    keyOf(source, input).pipe(
+      Effect.flatMap((key) =>
         Effect.map(wakes(key), (woken) =>
           pagedFrom(
             (at) =>
@@ -260,7 +258,8 @@ const runFrom = (
               : () => woken
           )
         )
-      )
+      ),
+      Stream.unwrap
     ),
 });
 
@@ -594,13 +593,16 @@ export const guarded = (
         )
       ),
     open: (input) =>
-      Effect.as(Effect.andThen(admit, hold(input)), {
-        poll: (cursor) => polled(input, cursor, {}, Effect.void),
-        stream: (cursor) =>
-          run
-            .stream(input, cursor)
-            .pipe(Stream.withSpan(event.name, { attributes })),
-      }),
+      admit.pipe(
+        Effect.andThen(hold(input)),
+        Effect.as({
+          poll: (cursor) => polled(input, cursor, {}, Effect.void),
+          stream: (cursor) =>
+            run
+              .stream(input, cursor)
+              .pipe(Stream.withSpan(event.name, { attributes })),
+        })
+      ),
   };
 };
 

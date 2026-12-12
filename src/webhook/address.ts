@@ -58,9 +58,10 @@ export const checkedHost = (
     return Effect.void;
   }
 
-  return Effect.flatMap(
-    Effect.mapError(dns.lookup(host), Function.constUndefined),
-    (resolved) =>
+  return dns.lookup(host).pipe(
+    Effect.mapError(Function.constUndefined),
+    Effect.flatMap((resolved) =>
       resolved.every(isGlobal) ? Effect.void : Effect.fail(undefined)
+    )
   );
 };

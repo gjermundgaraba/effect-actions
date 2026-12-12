@@ -55,7 +55,7 @@ const failedOf = (error: Schema.Union<Action.Errors>) => {
   const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(error));
 
   return (failure: DeclaredFailure) =>
-    Effect.flatMap(Effect.orDie(decode(failure.json)), Effect.fail);
+    decode(failure.json).pipe(Effect.orDie, Effect.flatMap(Effect.fail));
 };
 
 type EventTransport = (
@@ -252,10 +252,11 @@ export const actionMethodOf = (
 
       return (reach) =>
         (...args) =>
-          Stream.unwrap(
-            Effect.map(reached(reach, args), ([call, json]) =>
+          reached(reach, args).pipe(
+            Effect.map(([call, json]) =>
               elementsFrom(progressed(call, json), onProgressOf(args))
-            )
+            ),
+            Stream.unwrap
           );
     },
   });
@@ -286,15 +287,16 @@ export const methodsOf = (
     ): Stream.Stream<Event.Received<Event.Any>, unknown> => {
       const feed = transport(event, binding);
 
-      return Stream.unwrap(
-        Effect.flatMap(sentInput(event, input), ({ json, value }) =>
+      return sentInput(event, input).pipe(
+        Effect.flatMap(({ json, value }) =>
           Effect.map(reach(event, value), (call) =>
             watching(feed(call)(json), {
               ...watchOptions,
               mode: watchOptions?.mode ?? watchMode,
             })
           )
-        )
+        ),
+        Stream.unwrap
       );
     };
 

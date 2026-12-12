@@ -99,13 +99,11 @@ const callBoundaryOf = (error: Schema.Union<Action.Errors>) => {
       const failure = Cause.findFail(cause);
 
       return Result.isSuccess(failure)
-        ? encode(failure.success.error).pipe(
-            Effect.matchCauseEffect({
-              onFailure: (unencoded) =>
-                concealed(Cause.combine(cause, unencoded)),
-              onSuccess: (encoded) => Effect.fail(new DeclaredFailure(encoded)),
-            })
-          )
+        ? Effect.matchCauseEffect(encode(failure.success.error), {
+            onFailure: (unencoded) =>
+              concealed(Cause.combine(cause, unencoded)),
+            onSuccess: (encoded) => Effect.fail(new DeclaredFailure(encoded)),
+          })
         : Effect.failCause(failure.failure);
     });
 };
@@ -193,8 +191,9 @@ const streamingHandlerOf = (
         input,
         {
           progress: (value) =>
-            Effect.flatMap(Effect.orDie(encodeProgress(value)), (json) =>
-              send({ _tag: "Progress", value: json })
+            encodeProgress(value).pipe(
+              Effect.orDie,
+              Effect.flatMap((json) => send({ _tag: "Progress", value: json }))
             ),
         },
         send

@@ -766,8 +766,9 @@ export const layer = <
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
 
-          const web = yield* HttpServerRequest.toWeb(request).pipe(
-            Effect.mapError(() => new Action.Unauthenticated())
+          const web = yield* Effect.mapError(
+            HttpServerRequest.toWeb(request),
+            () => new Action.Unauthenticated()
           );
 
           const found = yield* api(

@@ -338,9 +338,11 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
 
       const send = target.context.sendNotification;
 
-      const meta = Effect.map(
-        Effect.orDie(encodeServerInfo(target.context.serverInfo)),
-        (serverInfo) => ({ "io.modelcontextprotocol/serverInfo": serverInfo })
+      const meta = encodeServerInfo(target.context.serverInfo).pipe(
+        Effect.orDie,
+        Effect.map((serverInfo) => ({
+          "io.modelcontextprotocol/serverInfo": serverInfo,
+        }))
       );
 
       const webhooks = Context.getOption(built, Webhooks);
