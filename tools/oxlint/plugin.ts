@@ -1,5 +1,11 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
-import type { ESTree } from "vite-plus/lint/plugins";
+import type {
+  Definition,
+  ESTree,
+  Reference,
+  Scope,
+  SourceCode,
+} from "vite-plus/lint/plugins";
 
 const namedParameters = defineRule({
   create(context) {
@@ -81,6 +87,47 @@ const isLiteralFailure = (node: ESTree.Node): boolean => {
   );
 };
 
+const effectImport = (binding: Definition | undefined) => {
+  if (
+    binding?.type !== "ImportBinding" ||
+    binding.parent?.type !== "ImportDeclaration"
+  ) {
+    return undefined;
+  }
+
+  const source = binding.parent.source.value;
+
+  const imported =
+    binding.node.type === "ImportSpecifier" &&
+    binding.node.imported.type === "Identifier"
+      ? binding.node.imported.name
+      : undefined;
+
+  if (source === "effect" && imported !== undefined) {
+    return { module: imported, member: undefined };
+  }
+
+  if (
+    source.startsWith("effect/") &&
+    (imported !== undefined || binding.node.type === "ImportNamespaceSpecifier")
+  ) {
+    return { module: source.slice("effect/".length), member: imported };
+  }
+
+  return undefined;
+};
+
+const effectBinding = (
+  sourceCode: SourceCode,
+  target: ESTree.IdentifierReference
+) =>
+  effectImport(
+    sourceCode
+      .getScope(target)
+      .references.find(({ identifier }) => identifier === target)?.resolved
+      ?.defs[0]
+  );
+
 const noLiteralFailures = defineRule({
   create(context) {
     const isFail = (callee: ESTree.CallExpression["callee"]) => {
@@ -101,38 +148,12 @@ const noLiteralFailures = defineRule({
         return false;
       }
 
-      const binding = context.sourceCode
-        .getScope(target)
-        .references.find(({ identifier }) => identifier === target)?.resolved
-        ?.defs[0];
-
-      if (
-        binding?.type !== "ImportBinding" ||
-        binding.parent?.type !== "ImportDeclaration"
-      ) {
-        return false;
-      }
-
-      const source = binding.parent.source.value;
-
-      const imported =
-        binding.node.type === "ImportSpecifier" &&
-        binding.node.imported.type === "Identifier"
-          ? binding.node.imported.name
-          : undefined;
-
-      if (source === "effect") {
-        return (
-          !direct && imported !== undefined && failureModules.has(imported)
-        );
-      }
+      const binding = effectBinding(context.sourceCode, target);
 
       return (
-        source.startsWith("effect/") &&
-        failureModules.has(source.slice("effect/".length)) &&
-        (direct
-          ? imported === "fail"
-          : binding.node.type === "ImportNamespaceSpecifier")
+        binding !== undefined &&
+        failureModules.has(binding.module) &&
+        binding.member === (direct ? "fail" : undefined)
       );
     };
 
@@ -194,11 +215,137 @@ const preferFilter = defineRule({
   },
 });
 
+const predicates = new Set([
+  "every",
+  "filter",
+  "find",
+  "findFirst",
+  "findFirstIndex",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "some",
+]);
+
+const mutators = new Set([
+  "add",
+  "clear",
+  "copyWithin",
+  "delete",
+  "fill",
+  "pop",
+  "push",
+  "reverse",
+  "set",
+  "shift",
+  "sort",
+  "splice",
+  "unshift",
+]);
+
+const mutationOf = (ref: Reference, scope: Scope) => {
+  if (ref.from.variableScope !== scope) {
+    return undefined;
+  }
+
+  if (ref.isWrite() && ref.resolved?.scope !== scope) {
+    return ref.identifier;
+  }
+
+  let target: ESTree.Node = ref.identifier;
+
+  while (
+    target.parent.type === "MemberExpression" &&
+    target.parent.object === target
+  ) {
+    target = target.parent;
+  }
+
+  if (target.type !== "MemberExpression") {
+    return undefined;
+  }
+
+  const { parent } = target;
+
+  if (
+    (parent.type === "AssignmentExpression" && parent.left === target) ||
+    parent.type === "UpdateExpression" ||
+    (parent.type === "UnaryExpression" && parent.operator === "delete")
+  ) {
+    return target;
+  }
+
+  if (
+    parent.type === "CallExpression" &&
+    parent.callee === target &&
+    !target.computed &&
+    mutators.has(target.property.name) &&
+    !effectImport(ref.resolved?.defs[0])
+  ) {
+    return target;
+  }
+
+  return undefined;
+};
+
+const noPredicateMutation = defineRule({
+  create(context) {
+    return {
+      CallExpression({ callee, arguments: args }) {
+        if (
+          callee.type !== "MemberExpression" ||
+          callee.computed ||
+          !predicates.has(callee.property.name)
+        ) {
+          return;
+        }
+
+        const fn = args.find(
+          (arg) =>
+            arg.type === "ArrowFunctionExpression" ||
+            arg.type === "FunctionExpression"
+        );
+
+        if (!fn) {
+          return;
+        }
+
+        if (
+          callee.property.name === "some" &&
+          callee.object.type === "Identifier" &&
+          effectBinding(context.sourceCode, callee.object)?.module === "Option"
+        ) {
+          return;
+        }
+
+        const scope = context.sourceCode.getScope(fn);
+
+        const parameters = context.sourceCode
+          .getDeclaredVariables(fn)
+          .flatMap((param) => param.references);
+
+        for (const ref of [...scope.through, ...parameters]) {
+          const target = mutationOf(ref, scope);
+
+          if (target) {
+            context.report({
+              node: target,
+              message:
+                "Move this mutation outside the predicate so the result does not depend on evaluation order.",
+            });
+          }
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,
+    "no-predicate-mutation": noPredicateMutation,
     "prefer-filter": preferFilter,
   },
 });
