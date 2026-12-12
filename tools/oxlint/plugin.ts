@@ -676,10 +676,25 @@ const choosePipesByStepCount = defineRule({
   },
 });
 
+const dispatchUnionsExhaustively = defineRule({
+  create({ report }) {
+    return {
+      SwitchStatement({ discriminant }) {
+        report({
+          node: discriminant,
+          message:
+            "Replace switch with an exhaustive matcher such as Match.valueTags for a tagged union. For a partial match, name the fallback.",
+        });
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
     "choose-pipes-by-step-count": choosePipesByStepCount,
+    "dispatch-unions-exhaustively": dispatchUnionsExhaustively,
     "keep-effect-import-names": keepEffectImportNames,
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,

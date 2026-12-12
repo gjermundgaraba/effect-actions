@@ -46,6 +46,7 @@ const lint: ReturnType<typeof config> = config({
       ],
       rules: {
         "effect-actions/choose-pipes-by-step-count": "warn",
+        "effect-actions/dispatch-unions-exhaustively": "error",
         "effect-actions/keep-effect-import-names": "error",
         "effect-actions/named-parameters": "error",
         "effect-actions/no-literal-failures": "error",
