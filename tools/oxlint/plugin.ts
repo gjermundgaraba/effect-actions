@@ -362,6 +362,7 @@ const useNamedCombinators = defineRule({
         last.arguments.length === 1 &&
         last.arguments[0]?.type === "ArrowFunctionExpression" &&
         last.arguments[0].params.length === 1 &&
+        last.arguments[0].params[0]?.type !== "RestElement" &&
         last.callee.object.type === "CallExpression" &&
         isObjectCall(last.callee.object, "entries")
       ) {
