@@ -246,9 +246,9 @@ export const exchange = <A, R>(
 
     const body = Array.join(messages, "\n");
 
-    const reply = Array.flatMap(messages, (message) =>
-      Option.toArray(decodeReply(message))
-    ).at(-1);
+    const reply = Option.getOrUndefined(
+      Array.findLast(messages, (message) => decodeReply(message))
+    );
 
     return reply === undefined
       ? yield* callError(method, name, new NoReply({ body }))

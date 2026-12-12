@@ -552,13 +552,10 @@ const assertOutsideSqlTransactions = (
   sharding: Context.Context<Sharding.Sharding>
 ) =>
   Effect.gen(function* () {
-    const clients = Array.flatMap(
-      [
-        yield* Effect.serviceOption(SqlClient.SqlClient),
-        Context.getOption(sharding, SqlClient.SqlClient),
-      ],
-      Option.toArray
-    );
+    const clients = Array.getSomes([
+      yield* Effect.serviceOption(SqlClient.SqlClient),
+      Context.getOption(sharding, SqlClient.SqlClient),
+    ]);
 
     for (const sql of clients) {
       const transaction = yield* Effect.serviceOption(sql.transactionService);
