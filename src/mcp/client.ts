@@ -1,4 +1,4 @@
-import { Array, Effect, Schema, Stream } from "effect";
+import { Array, Effect, Option, Schema, Stream } from "effect";
 import { McpSchema } from "effect/ai";
 import { HttpClient } from "effect/http";
 import type { HttpClientError } from "effect/http";
@@ -124,11 +124,6 @@ type Watching<Listed extends Event.Any, D, E, R> = [Listed] extends [never]
       >;
     };
 
-type Block = McpSchema.CallToolResult["content"][number];
-
-const textOf = (block: Block | undefined): string | undefined =>
-  block?.type === "text" ? block.text : undefined;
-
 const decodeReply = replyOf(McpSchema.CallToolResult);
 
 const method = "tools/call";
@@ -173,9 +168,9 @@ const callTool = (endpoint: Endpoint, action: Action.Any) => {
 
       const { result } = reply;
 
-      const firstText = textOf(
-        result.content.find((block) => block.type === "text")
-      );
+      const firstText = Option.getOrUndefined(
+        Array.findFirst(result.content, (block) => block.type === "text")
+      )?.text;
 
       if (result.isError === true) {
         const undeclared = callError(
@@ -197,7 +192,7 @@ const callTool = (endpoint: Endpoint, action: Action.Any) => {
 
       const answersText =
         layout.text !== undefined &&
-        result.content.every((block) => block.type === "text");
+        Array.every(result.content, (block) => block.type === "text");
 
       if (answersText) {
         return firstText === undefined || result.structuredContent !== undefined
@@ -298,41 +293,44 @@ export function client(
 
     return {
       ...Object.fromEntries(
-        actions.map((action): readonly [string, CheckedMethod<unknown>] => {
-          const endpoint = {
-            http,
-            url,
-            refusedWith: gateErrors(authentication, action.caller),
-          };
+        Array.map(
+          actions,
+          (action): readonly [string, CheckedMethod<unknown>] => {
+            const endpoint = {
+              http,
+              url,
+              refusedWith: gateErrors(authentication, action.caller),
+            };
 
-          const sinkOf = (onProgress: CallOptions<unknown>["onProgress"]) =>
-            decodedSink(action.progress, onProgress);
+            const sinkOf = (onProgress: CallOptions<unknown>["onProgress"]) =>
+              decodedSink(action.progress, onProgress);
 
-          const call = callTool(endpoint, action);
+            const call = callTool(endpoint, action);
 
-          if (elementOf(action.success) !== undefined) {
+            if (elementOf(action.success) !== undefined) {
+              return [
+                action.name,
+                checkedStream(action, sendingJson, (input, onProgress) =>
+                  Stream.fromIterableEffect(
+                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+                    call(input, sinkOf(onProgress)) as Effect.Effect<
+                      readonly ErasedValue[],
+                      unknown,
+                      unknown
+                    >
+                  )
+                ),
+              ];
+            }
+
             return [
               action.name,
-              checkedStream(action, sendingJson, (input, onProgress) =>
-                Stream.fromIterableEffect(
-                  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                  call(input, sinkOf(onProgress)) as Effect.Effect<
-                    readonly ErasedValue[],
-                    unknown,
-                    unknown
-                  >
-                )
+              checked(action, sendingJson, (input, onProgress) =>
+                call(input, sinkOf(onProgress))
               ),
             ];
           }
-
-          return [
-            action.name,
-            checked(action, sendingJson, (input, onProgress) =>
-              call(input, sinkOf(onProgress))
-            ),
-          ];
-        })
+        )
       ),
       ...(Array.isReadonlyArrayEmpty(events) ? {} : { watch }),
     };

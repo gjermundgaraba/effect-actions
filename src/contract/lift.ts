@@ -42,7 +42,7 @@ const wholeSuccessMediaOf = (suspended: SchemaAST.AST) => {
   }
 
   const [kind, ...others] = new Set(
-    [...ast.elements, ...ast.rest].map(kindOfUnsuspended)
+    Array.map([...ast.elements, ...ast.rest], kindOfUnsuspended)
   );
 
   return kind === undefined || Array.isArrayNonEmpty(others)
@@ -55,7 +55,8 @@ const mediaFieldOf = (field: SchemaAST.AST) => {
   const ast = unsuspended(field);
 
   if (optional && SchemaAST.isUnion(ast) && ast.types.length === 2) {
-    const [definedMember, ...otherDefinedMembers] = ast.types.filter(
+    const [definedMember, ...otherDefinedMembers] = Array.filter(
+      ast.types,
       (member) => !SchemaAST.isUndefined(member)
     );
 
@@ -85,15 +86,16 @@ export const liftOf = (success: Codec): Lift | undefined => {
   }
 
   if (SchemaAST.isUnion(ast) && ast.encoding === undefined) {
-    const members = ast.types.map(
+    const members = Array.map(
+      ast.types,
       (member) => [member, wholeSuccessMediaOf(member)] as const
     );
 
-    const media = members.flatMap(([, lifted]) =>
+    const media = Array.flatMap(members, ([, lifted]) =>
       lifted === undefined ? [] : [{ name: undefined, ...lifted }]
     );
 
-    const others = members.flatMap(([member, lifted]) =>
+    const others = Array.flatMap(members, ([member, lifted]) =>
       lifted === undefined ? [Schema.make<Codec>(member)] : []
     );
 
@@ -114,7 +116,7 @@ export const liftOf = (success: Codec): Lift | undefined => {
     return undefined;
   }
 
-  const fields = ast.propertySignatures.flatMap(({ name, type }) => {
+  const fields = Array.flatMap(ast.propertySignatures, ({ name, type }) => {
     const field = mediaFieldOf(type);
 
     return field === undefined
@@ -126,8 +128,12 @@ export const liftOf = (success: Codec): Lift | undefined => {
     return undefined;
   }
 
-  const names = new Set<PropertyKey>(fields.map(({ name }) => name));
-  const rest = ast.propertySignatures.filter(({ name }) => !names.has(name));
+  const names = new Set<PropertyKey>(Array.map(fields, ({ name }) => name));
+
+  const rest = Array.filter(
+    ast.propertySignatures,
+    ({ name }) => !names.has(name)
+  );
 
   const { identifier: _identifierOfWholeSuccess, ...annotationsOfRest } =
     ast.annotations ?? {};
@@ -163,15 +169,18 @@ export const liftedFrom = (
   fields: readonly Field[],
   success: ErasedValue
 ): readonly Lifted[] =>
-  fields.flatMap(({ name, kind, many }) => {
+  Array.flatMap(fields, ({ name, kind, many }) => {
     const field =
       name !== undefined && Predicate.hasProperty(success, name)
         ? success[name]
         : undefined;
 
-    return mediaOf(name === undefined ? success : field, many).map((item) => ({
-      kind,
-      field: name,
-      value: item,
-    }));
+    return Array.map(
+      mediaOf(name === undefined ? success : field, many),
+      (item) => ({
+        kind,
+        field: name,
+        value: item,
+      })
+    );
   });

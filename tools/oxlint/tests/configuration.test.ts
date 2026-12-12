@@ -37,6 +37,23 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "prefers Effect helpers for array methods in library code",
+    files: {
+      "src/contract/items.ts":
+        "export const next = (xs: readonly number[]) => xs.map((n) => n + 1);\n",
+      "packages/auth/src/auth/keys.ts":
+        "export const first = (xs: string[]) => xs.find((key) => key !== '');\n",
+      "src/contract/allowed.ts":
+        'import { Array } from "effect";\n\nexport const next = (xs: readonly number[]) => Array.map(xs, (n) => n + 1);\n',
+      "tests/sample.ts":
+        "export const next = (xs: readonly number[]) => xs.map((n) => n + 1);\n",
+    },
+    findings: [
+      "packages/auth/src/auth/keys.ts: effecttsgo(prefer-effect-array)",
+      "src/contract/items.ts: effecttsgo(prefer-effect-array)",
+    ],
+  },
+  {
     name: "rejects even exhaustive switches in library code",
     files: {
       "src/contract/closed.ts": `export const label = (kind: "a" | "b") => {
@@ -103,13 +120,13 @@ const cases = [
       "packages/auth/src/auth/namespace.ts":
         'import * as R from "effect/Record";\n\nexport const fields = R.keys({ a: 1 });\n',
       "src/contract/native.ts":
-        "export const check = (value: unknown) => Array.isArray(value);\n",
+        "export const check = (value: unknown) => Number.isFinite(value);\n",
       "src/contract/allowed.ts": [
         'import { Array, Option as O } from "effect";',
         "",
         "export const first = (items: readonly string[]) => O.getOrNull(Array.head(items));",
         "",
-        "export const check = (value: unknown) => globalThis.Array.isArray(value);",
+        "export const check = (value: unknown) => globalThis.Number.isFinite(value);",
         "",
         "export const local = (String: (n: number) => string) => String(1);",
         "",
@@ -167,11 +184,11 @@ const cases = [
       "packages/auth/src/auth/effect.ts":
         'import { Effect, Result } from "effect";\n\nexport const convert = Result.match({ onFailure: (e: Error) => Effect.fail(e), onSuccess: Effect.succeed });\n',
       "src/contract/record.ts":
-        'export const fields = Object.fromEntries(Object.entries({ a: 1 }).filter(([key]) => key !== "b"));\n',
+        'import { Array } from "effect";\n\nexport const fields = Object.fromEntries(Array.filter(Object.entries({ a: 1 }), ([key]) => key !== "b"));\n',
       "src/contract/allowed.ts": [
-        'import { Effect, Option, Result } from "effect";',
+        'import { Array, Effect, Option, Result } from "effect";',
         "",
-        "export const first = Object.fromEntries(Object.entries({ a: 1 }).filter((_, index) => index === 0));",
+        "export const first = Object.fromEntries(Array.filter(Object.entries({ a: 1 }), (_, index) => index === 0));",
         "",
         "export const pair = Option.match({ onNone: () => [], onSome: (n: number) => [n, n] });",
         "",
@@ -195,23 +212,23 @@ const cases = [
       "src/contract/cache.ts":
         'import { filter as keep } from "effect/Array";\n\nexport class Cache {\n  readonly seen = new Set<number>();\n\n  select(ids: readonly number[]) {\n    return keep(ids, (id) => this.seen.delete(id));\n  }\n}\n',
       "src/contract/count.ts":
-        "let count = 0;\n\nexport const first = [1, 2].find(() => {\n  count += 1;\n\n  return count > 1;\n});\n",
+        "import { Array } from 'effect';\n\nlet count = 0;\n\nexport const first = Array.findFirst([1, 2], () => {\n  count += 1;\n\n  return count > 1;\n});\n",
       "src/contract/items.ts":
-        "export const active = [{ active: false }].filter((item) => {\n  item.active = true;\n\n  return item.active;\n});\n",
+        "import { Array } from 'effect';\n\nexport const active = Array.filter([{ active: false }], (item) => {\n  item.active = true;\n\n  return item.active;\n});\n",
       "packages/auth/src/auth/seen.ts":
         'import { Array } from "effect";\n\nconst seen = new Set<number>();\n\nexport const found = Array.some([1, 2], (id) => seen.delete(id));\n',
       "src/contract/allowed.ts": [
-        'import { HashSet, Option as O } from "effect";',
+        'import { Array, HashSet, Option as O } from "effect";',
         "",
         "const seen = new Set<number>();",
         "",
         "export const remove = O.some((id: number) => seen.delete(id));",
         "",
-        "export const known = [1, 2].every((id) => seen.has(id));",
+        "export const known = Array.every([1, 2], (id) => seen.has(id));",
         "",
-        "export const selected = [1, 2].filter((id) => {\n  let local = id;\n\n  local += 1;\n\n  return local > 2;\n});",
+        "export const selected = Array.filter([1, 2], (id) => {\n  let local = id;\n\n  local += 1;\n\n  return local > 2;\n});",
         "",
-        "export const contains = [1, 2].some((id) => HashSet.has(HashSet.add(HashSet.empty<number>(), id), 1));",
+        "export const contains = Array.some([1, 2], (id) => HashSet.has(HashSet.add(HashSet.empty<number>(), id), 1));",
         "",
       ].join("\n"),
       "tests/sample.ts":
@@ -228,13 +245,15 @@ const cases = [
     name: "flags flatMap only when the callback keeps or drops the original item",
     files: {
       "src/contract/positive.ts":
-        "export const positive = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x] : []);\n",
+        "import { Array } from 'effect';\n\nexport const positive = (xs: readonly number[]) => Array.flatMap(xs, (x) => x > 0 ? [x] : []);\n",
       "packages/auth/src/auth/negative.ts":
-        "export const negative = (xs: readonly number[]) => xs.flatMap((x) => x >= 0 ? [] : [x]);\n",
+        "import { Array } from 'effect';\n\nexport const negative = (xs: readonly number[]) => Array.flatMap(xs, (x) => x >= 0 ? [] : [x]);\n",
       "src/contract/allowed.ts": [
-        "export const indices = (xs: readonly number[]) => xs.flatMap((x, i) => x > 0 ? [i] : []);",
+        'import { Array } from "effect";',
         "",
-        "export const repeated = (xs: readonly number[]) => xs.flatMap((x) => x > 0 ? [x, x] : []);",
+        "export const indices = (xs: readonly number[]) => Array.flatMap(xs, (x, i) => x > 0 ? [i] : []);",
+        "",
+        "export const repeated = (xs: readonly number[]) => Array.flatMap(xs, (x) => x > 0 ? [x, x] : []);",
         "",
       ].join("\n"),
       "tests/sample.ts":
@@ -296,13 +315,13 @@ const cases = [
         "",
         "export const callbacks = [(id: number, a: string, b: string) => ({ id, a, b })];",
         "",
-        "export const format: (id: number, a: string, b: string) => string = (id: number, a: string, b: string) => [id, a, b].join('/');",
+        "export const format: (id: number, a: string, b: string) => string = (id: number, a: string, b: string) => `${id}/${a}/${b}`;",
         "",
       ].join("\n"),
       "src/contract/overloaded.ts": [
         "export function route(id: number, a: string, b: string): number;",
         "export function route(id: number, a: string, b: string, c: string): string;",
-        "export function route(id: number, a: string, b: string, c?: string) { return c === undefined ? id : [a, b, c].join('/'); }",
+        "export function route(id: number, a: string, b: string, c?: string) { return c === undefined ? id : `${a}/${b}/${c}`; }",
         "",
       ].join("\n"),
       "examples/send.ts":

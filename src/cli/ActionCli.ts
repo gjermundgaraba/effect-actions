@@ -1,4 +1,4 @@
-import { Array, Cause, Effect, Logger, Runtime, Stream } from "effect";
+import { Array, Cause, Effect, Logger, pipe, Runtime, Stream } from "effect";
 import { Command } from "effect/cli";
 import type { CliError } from "effect/cli";
 import type { HttpClient, HttpClientError } from "effect/http";
@@ -67,9 +67,11 @@ interface AnyBinding extends Declaring {
 export const toUserError = (calls: AnyBinding | readonly Action.Any[]) =>
   "actions" in calls
     ? failingAsDerived(
-        calls.actions.flatMap((action) => bindingErrors(action, calls))
+        Array.flatMap(calls.actions, (action) => bindingErrors(action, calls))
       )
-    : failingAsDerived(calls.flatMap((action) => projectedErrors(action)));
+    : failingAsDerived(
+        Array.flatMap(calls, (action) => projectedErrors(action))
+      );
 
 /**
  * An aggregate command of the actions `A`: its name, the actions that are its subcommands,
@@ -272,7 +274,7 @@ const aggregateCommand = (
   watches: ReadonlyArray<Command.Command<string, never, {}, unknown, unknown>>
 ) => {
   const derived = [
-    ...actions.map((action) => ({
+    ...Array.map(actions, (action) => ({
       claimant: `action ${action.name}`,
       command: project(
         action,
@@ -297,18 +299,20 @@ const aggregateCommand = (
   assertDistinct(
     "command",
     [
-      ...derived.map(({ claimant, command: derivedCommand }) => ({
+      ...Array.map(derived, ({ claimant, command: derivedCommand }) => ({
         claimant,
         name: derivedCommand.name,
       })),
-      ...own
-        .flatMap((entry) =>
+      ...pipe(
+        own,
+        Array.flatMap((entry) =>
           Command.isCommand(entry) ? [entry] : entry.commands
-        )
-        .map((subcommand) => ({
+        ),
+        Array.map((subcommand) => ({
           claimant: "subcommands",
           name: subcommand.name,
-        })),
+        }))
+      ),
     ],
     ({ name: claimed }) => claimed,
     {
@@ -319,7 +323,7 @@ const aggregateCommand = (
 
   return Command.make(name).pipe(
     Command.withSubcommands([
-      ...derived.map(({ command: derivedCommand }) => derivedCommand),
+      ...Array.map(derived, ({ command: derivedCommand }) => derivedCommand),
       ...own,
     ])
   );
@@ -334,7 +338,7 @@ const checkedCommandsOf = (
   assertKnown(
     "commands",
     Object.keys(given),
-    actions.map((action) => action.name),
+    Array.map(actions, (action) => action.name),
     "key it by the action's own name, not its command's"
   );
 
@@ -621,7 +625,7 @@ export function make(
         syntax,
         projectedErrors(action)
       ),
-    served.events.map((event) =>
+    Array.map(served.events, (event) =>
       watched(
         event,
         Action.client(implementations, { contracts: [event] }),
@@ -693,15 +697,17 @@ export function remote(
     options.name,
     contracts === undefined
       ? binding.actions
-      : binding.actions.filter((action) => contracts.includes(action)),
+      : Array.filter(binding.actions, (action) => contracts.includes(action)),
     commands,
     options.subcommands ?? [],
     (action, syntax) =>
       overClient(action, client, syntax, bindingErrors(action, binding)),
-    (contracts === undefined
-      ? binding.events
-      : binding.events.filter((event) => contracts.includes(event))
-    ).map((event) => watched(event, client, eventErrors(event, binding)))
+    Array.map(
+      contracts === undefined
+        ? binding.events
+        : Array.filter(binding.events, (event) => contracts.includes(event)),
+      (event) => watched(event, client, eventErrors(event, binding))
+    )
   );
 }
 

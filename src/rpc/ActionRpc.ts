@@ -3,6 +3,7 @@ import {
   Duration,
   Effect,
   Layer,
+  Option,
   Predicate,
   Schedule,
   Schema,
@@ -195,7 +196,7 @@ const authenticatedOf = (authentication: Authentication) =>
   );
 
 const authenticatedIn = (rpc: Rpc.AnyWithProps) =>
-  [...rpc.middlewares].find(({ key }) => key === authenticatedKey);
+  Array.findFirst(rpc.middlewares, ({ key }) => key === authenticatedKey);
 
 /**
  * Bind actions once, for servers and clients alike, each as an rpc named after it, taking
@@ -463,13 +464,15 @@ export function layer(
     Effect.gen(function* () {
       const unauthenticated =
         authentication === undefined
-          ? undefined
-          : natives.find((rpc) => authenticatedIn(rpc) === undefined);
+          ? Option.none()
+          : Array.findFirst(natives, (rpc) =>
+              Option.isNone(authenticatedIn(rpc))
+            );
 
-      if (unauthenticated !== undefined) {
+      if (Option.isSome(unauthenticated)) {
         return yield* Effect.die(
           new Error(
-            `ActionRpc.layer: the native rpc ${unauthenticated._tag} of a protected binding runs without its authentication: add it to the group ActionRpc.make is given as its rpcs, not to the binding's rpcs after`
+            `ActionRpc.layer: the native rpc ${unauthenticated.value._tag} of a protected binding runs without its authentication: add it to the group ActionRpc.make is given as its rpcs, not to the binding's rpcs after`
           )
         );
       }
@@ -482,17 +485,15 @@ export function layer(
 
       const servedActions = jsonGroup.toLayer(byName);
 
-      const authenticated = natives
-        .map(authenticatedIn)
-        .find(Predicate.isNotUndefined);
+      const authenticated = Array.findFirst(natives, authenticatedIn);
 
-      if (authenticated === undefined || authenticating === undefined) {
+      if (Option.isNone(authenticated) || authenticating === undefined) {
         return servedActions;
       }
 
       return Layer.merge(
         servedActions,
-        Layer.succeed(authenticated)(authenticating(verifyingNative))
+        Layer.succeed(authenticated.value)(authenticating(verifyingNative))
       );
     })
   ).pipe(provideServed(entries));
@@ -635,7 +636,8 @@ export function client(
           watchMode
         )(() => fixed),
         ...Object.fromEntries(
-          [...nativeOf(binding.rpcs).requests.keys()].map(
+          Array.map(
+            [...nativeOf(binding.rpcs).requests.keys()],
             (tag) =>
               [
                 tag,

@@ -243,7 +243,7 @@ const methodsWith = <E, R>(
     const native = yield* nativeOf(http, acceptingStreams(httpClient), baseUrl);
 
     const actions: Methods<R> = Object.fromEntries(
-      http.actions.map((action) => [
+      Array.map(http.actions, (action) => [
         action.name,
         actionMethodOf<R>(action, native),
       ])

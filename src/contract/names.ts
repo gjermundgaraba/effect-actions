@@ -1,4 +1,4 @@
-import { Array } from "effect";
+import { Array, pipe } from "effect";
 
 import type * as Action from "./Action.js";
 
@@ -11,18 +11,25 @@ const reserved = [
   ["watch", "every client's method for events"],
 ] as const;
 
-export const reservedNames: readonly string[] = reserved.map(([name]) => name);
+export const reservedNames: readonly string[] = Array.map(
+  reserved,
+  ([name]) => name
+);
 
-export const reservedList = reservedNames
-  .map((name) => `"${name}"`)
-  .join(" or ");
+export const reservedList = pipe(
+  reservedNames,
+  Array.map((name) => `"${name}"`),
+  Array.join(" or ")
+);
 
 export const assertName = (name: string): void => {
   if (!validName.test(name) || reservedNames.includes(name)) {
     throw new Error(
-      `Invalid action name: ${name} (use ${namePattern}, other than ${reserved
-        .map(([reservedName, why]) => `"${reservedName}", ${why}`)
-        .join(", and ")})`
+      `Invalid action name: ${name} (use ${namePattern}, other than ${pipe(
+        reserved,
+        Array.map(([reservedName, why]) => `"${reservedName}", ${why}`),
+        Array.join(", and ")
+      )})`
     );
   }
 };
@@ -65,7 +72,7 @@ export const assertDistinct = <T>(
       const by =
         claimants[0] === claimants[1]
           ? ""
-          : `, claimed by ${claimants.join(" and ")}`;
+          : `, claimed by ${Array.join(claimants, " and ")}`;
 
       throw new Error(`Duplicate ${what}: ${labelOf(other)}${by} (${fix})`);
     }
@@ -90,9 +97,9 @@ export const assertKnown = (
   names: readonly string[],
   fix: string
 ): void => {
-  const unknown = keys.filter((key) => !names.includes(key));
+  const unknown = Array.filter(keys, (key) => !names.includes(key));
 
   if (Array.isArrayNonEmpty(unknown)) {
-    throw new Error(`Unknown ${what}: ${unknown.join(", ")} (${fix})`);
+    throw new Error(`Unknown ${what}: ${Array.join(unknown, ", ")} (${fix})`);
   }
 };

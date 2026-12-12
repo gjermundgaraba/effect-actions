@@ -1,5 +1,5 @@
-import { Cause, Context, Effect, Layer, Queue, Stream } from "effect";
-import type { Array, Scope } from "effect";
+import { Array, Cause, Context, Effect, Layer, Queue, Stream } from "effect";
+import type { Scope } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 
 import type * as Event from "./Event.js";
@@ -166,7 +166,7 @@ export const makeEvents = (
     }
 
     const scoped = (names: readonly string[]) =>
-      names.map((name) => `${build}\u0000${name}`);
+      Array.map(names, (name) => `${build}\u0000${name}`);
 
     const wake = (names: readonly string[]): Effect.Effect<void> =>
       Effect.contextWith((context) => {

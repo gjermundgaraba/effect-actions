@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Duration,
   Effect,
@@ -68,7 +69,7 @@ const isRefused = Schema.is(Refusal);
 export const refusalIn = (cause: Cause.Cause<unknown>): Refusal | undefined =>
   Cause.hasDies(cause)
     ? undefined
-    : cause.reasons.flatMap((reason) =>
+    : Array.flatMap(cause.reasons, (reason) =>
         Cause.isFailReason(reason) && isRefused(reason.error)
           ? [reason.error]
           : []

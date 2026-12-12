@@ -12,7 +12,7 @@ export const members = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
   const resolved = unsuspended(ast);
 
   return SchemaAST.isUnion(resolved)
-    ? resolved.types.flatMap(members)
+    ? Array.flatMap(resolved.types, members)
     : [resolved];
 };
 
@@ -22,6 +22,6 @@ export const literalValues = (ast: SchemaAST.AST): readonly unknown[] => {
   }
 
   return SchemaAST.isEnum(ast)
-    ? ast.enums.map(([, value]) => value)
+    ? Array.map(ast.enums, ([, value]) => value)
     : [undefined];
 };

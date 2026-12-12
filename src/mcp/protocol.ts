@@ -119,13 +119,14 @@ const partsAndEncodedSideOf = (
   ...(SchemaAST.isDeclaration(ast) ? ast.typeParameters : []),
   ...(SchemaAST.isArrays(ast) ? [...ast.elements, ...ast.rest] : []),
   ...(SchemaAST.isObjects(ast)
-    ? [...ast.propertySignatures, ...ast.indexSignatures].map(
+    ? Array.map(
+        [...ast.propertySignatures, ...ast.indexSignatures],
         ({ type }) => type
       )
     : []),
   ...(SchemaAST.isUnion(ast) ? ast.types : []),
   ...(SchemaAST.isSuspend(ast) ? [ast.thunk()] : []),
-  ...(ast.encoding ?? []).map(({ to }) => to),
+  ...Array.map(ast.encoding ?? [], ({ to }) => to),
 ];
 
 const holdsMediaAnywhere = (ast: SchemaAST.AST): boolean => {
@@ -153,7 +154,8 @@ export const isMisplaced = (
   action: Action.Any,
   { structured, text }: Layout
 ): boolean =>
-  [action.input, ...action.error, structured, text].some(
+  Array.some(
+    [action.input, ...action.error, structured, text],
     (schema) => schema !== undefined && holdsMediaAnywhere(schema.ast)
   );
 
@@ -161,7 +163,7 @@ const mediaOf = (
   { name, kind, many }: Field,
   result: McpSchema.CallToolResult
 ) => {
-  const values = result.content.flatMap((block) =>
+  const values = Array.flatMap(result.content, (block) =>
     block.type === kind && block._meta?.[fieldKey] === name
       ? [{ data: Base64.encode(block.data), mimeType: block.mimeType }]
       : []
@@ -189,11 +191,14 @@ export const unliftedFrom = (
     return structuredContent;
   }
 
-  const lifted = new Set(fields.map(({ name }) => name));
+  const lifted = new Set(Array.map(fields, ({ name }) => name));
 
   return Object.fromEntries([
-    ...Object.entries(structuredContent).filter(([key]) => !lifted.has(key)),
-    ...fields.flatMap((field) => {
+    ...Array.filter(
+      Object.entries(structuredContent),
+      ([key]) => !lifted.has(key)
+    ),
+    ...Array.flatMap(fields, (field) => {
       const value = mediaOf(field, result);
 
       return field.name === undefined || value === undefined

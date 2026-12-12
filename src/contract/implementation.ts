@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Predicate } from "effect";
+import { Array, Effect, Layer, Option, Predicate } from "effect";
 import type { Context } from "effect";
 
 import type * as Action from "./Action.js";
@@ -47,7 +47,7 @@ export const authorizerOf = (
   listed: readonly Contract[],
   authorize: ErasedAuthorizer | undefined
 ): Authorizer | undefined => {
-  const holdsProtected = listed.some(({ caller }) => caller !== Anyone);
+  const holdsProtected = Array.some(listed, ({ caller }) => caller !== Anyone);
 
   if (holdsProtected && authorize === undefined) {
     throw new Error(
@@ -178,7 +178,8 @@ export class Implementation<
   constructor(entries: readonly Entry[]) {
     this.#entries = entries;
 
-    const contracts: readonly Contract[] = entries.map(
+    const contracts: readonly Contract[] = Array.map(
+      entries,
       ({ contract }) => contract
     );
 

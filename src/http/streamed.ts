@@ -1,8 +1,10 @@
 import {
+  Array,
   Cause,
   Duration,
   Effect,
   ErrorReporter,
+  Option,
   Queue,
   Schema,
   Stream,
@@ -159,26 +161,29 @@ const checkedBy = (schema: Codec) => {
 export const acceptsEventStream = (
   request: HttpServerRequest.HttpServerRequest
 ): boolean =>
-  (
+  Array.some(
     (request.headers["accept"] ?? "").match(/(?:[^",]|"(?:[^"\\]|\\.)*")+/gu) ??
-    []
-  ).some((range) => {
-    const [media, ...parameters] =
-      range.match(/(?:[^";]|"(?:[^"\\]|\\.)*")+/gu) ?? [];
+      [],
+    (range) => {
+      const [media, ...parameters] =
+        range.match(/(?:[^";]|"(?:[^"\\]|\\.)*")+/gu) ?? [];
 
-    if (media?.trim().toLowerCase() !== "text/event-stream") {
-      return false;
+      if (media?.trim().toLowerCase() !== "text/event-stream") {
+        return false;
+      }
+
+      const quality = Option.getOrUndefined(
+        Array.findFirst(parameters, (parameter) =>
+          /^\s*q\s*=/iu.test(parameter)
+        )
+      );
+
+      const weight =
+        quality === undefined ? 1 : globalThis.Number(quality.split("=")[1]);
+
+      return weight > 0 && weight <= 1;
     }
-
-    const quality = parameters.find((parameter) =>
-      /^\s*q\s*=/iu.test(parameter)
-    );
-
-    const weight =
-      quality === undefined ? 1 : globalThis.Number(quality.split("=")[1]);
-
-    return weight > 0 && weight <= 1;
-  });
+  );
 
 export const answeringWithProgress = (
   success: Action.Any["success"],

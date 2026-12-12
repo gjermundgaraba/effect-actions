@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Context,
   Data,
@@ -101,7 +102,7 @@ export const failuresThrough = (
   );
 
 const failsOnly = (cause: Cause.Cause<ErasedValue>): boolean =>
-  cause.reasons.every(Cause.isFailReason);
+  Array.every(cause.reasons, Cause.isFailReason);
 
 const noteAnswer = (cause: Cause.Cause<ErasedValue>) => {
   const error: unknown = Option.getOrUndefined(Cause.findErrorOption(cause));

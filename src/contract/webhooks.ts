@@ -113,7 +113,7 @@ export const servingWebhooks = Effect.fnUntraced(function* (
   feeds: readonly Feed[]
 ) {
   const webhooks = yield* Effect.serviceOption(Webhooks);
-  const delivered = feeds.filter(deliversByWebhook);
+  const delivered = Array.filter(feeds, deliversByWebhook);
 
   if (Option.isSome(webhooks) && Array.isArrayNonEmpty(delivered)) {
     yield* webhooks.value.serve(delivered);

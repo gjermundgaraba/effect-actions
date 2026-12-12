@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect";
+import { Array, Effect, Option } from "effect";
 
 import type { Feed } from "../contract/feed.js";
 import { deliveryUnsupported } from "../contract/subscribe.js";
@@ -13,7 +13,9 @@ const pollingRefused = ({ event }: Feed) =>
 export const heldWebhooks = Effect.fnUntraced(function* (
   feeds: readonly Feed[]
 ) {
-  const webhooks = yield* servingWebhooks(feeds.filter(({ polls }) => !polls));
+  const webhooks = yield* servingWebhooks(
+    Array.filter(feeds, ({ polls }) => !polls)
+  );
 
   return (feed: Feed): WebhookAnswers => {
     const answers = webhookAnswers(feed, webhooks);

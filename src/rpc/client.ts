@@ -269,13 +269,14 @@ export const methodsOf = (
   transport: EventTransport,
   watchMode?: "stream" | "poll"
 ) => {
-  const actions = binding.actions.map(
+  const actions = Array.map(
+    binding.actions,
     (action) => [action.name, actionMethodOf(action, binding)] as const
   );
 
   return (reach: Reach) => {
     const methods = Object.fromEntries<unknown>(
-      actions.map(([name, method]) => [name, method(reach)] as const)
+      Array.map(actions, ([name, method]) => [name, method(reach)] as const)
     );
 
     if (Array.isReadonlyArrayEmpty(binding.events)) {

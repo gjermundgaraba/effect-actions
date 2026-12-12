@@ -42,13 +42,15 @@ export const challenge = (
   scheme: string,
   parameters: ReadonlyArray<readonly [name: string, value: string | undefined]>
 ): string => {
-  const given = parameters.flatMap(([name, value]) =>
+  const given = Array.flatMap(parameters, ([name, value]) =>
     value === undefined
       ? []
       : [`${name}="${value.replaceAll(/["\\]/gu, "\\$&")}"`]
   );
 
-  return Array.isArrayEmpty(given) ? scheme : `${scheme} ${given.join(", ")}`;
+  return Array.isArrayEmpty(given)
+    ? scheme
+    : `${scheme} ${Array.join(given, ", ")}`;
 };
 
 export const bearer = (
@@ -64,7 +66,7 @@ const insufficientScopeChallenge = (
   Predicate.isTagged(error, "Forbidden") && error.scopes !== undefined
     ? bearer([
         ["error", "insufficient_scope"],
-        ["scope", error.scopes.join(" ")],
+        ["scope", Array.join(error.scopes, " ")],
         ["resource_metadata", metadataUrl],
         [
           "error_description",

@@ -1,4 +1,5 @@
 import {
+  Array,
   Context,
   DateTime,
   Effect,
@@ -48,7 +49,7 @@ export const makeWake = (
     const stored = (at: number, covers: (sent: number) => boolean) =>
       pendingLock.withPermit(
         Effect.suspend(() =>
-          [...pending].some(covers)
+          Array.some([...pending], covers)
             ? Effect.void
             : Effect.uninterruptible(
                 Effect.tap(send(new WakeAt({ at })), () =>

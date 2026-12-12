@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Console,
   Context,
@@ -29,7 +30,8 @@ const isClientError = (error: unknown): boolean =>
   (Schema.isSchemaError(error) || Cause.isNoSuchElementError(error));
 
 const reachedRouterUnhandled = (cause: Cause.Cause<unknown>): boolean =>
-  cause.reasons.some(
+  Array.some(
+    cause.reasons,
     (reason) =>
       (Cause.isFailReason(reason) &&
         !ErrorReporter.isIgnored(reason.error) &&

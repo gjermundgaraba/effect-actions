@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Duration,
   Effect,
@@ -53,7 +54,7 @@ class UnfinishedWrites extends Schema.TaggedError<
   static of(ids: readonly string[]): UnfinishedWrites {
     return new UnfinishedWrites({
       ids,
-      message: `Webhook.layer closed with subscriptions ${ids.join(", ")} unwritten after ${Duration.format(flushTimeout)}: the store keeps each one's last write`,
+      message: `Webhook.layer closed with subscriptions ${Array.join(ids, ", ")} unwritten after ${Duration.format(flushTimeout)}: the store keeps each one's last write`,
     });
   }
 }

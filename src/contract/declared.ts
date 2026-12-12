@@ -1,4 +1,4 @@
-import { Array, Predicate, Schema, SchemaAST } from "effect";
+import { Array, Option, pipe, Predicate, Schema, SchemaAST } from "effect";
 import type { Types } from "effect";
 
 import type * as Action from "./Action.js";
@@ -49,16 +49,16 @@ const ownsSomething = (ast: SchemaAST.AST): boolean =>
 
 const schemasOf = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
   const chain = suspensionChain(ast);
-  const owner = chain.find(ownsSomething);
+  const owner = Array.findFirst(chain, ownsSomething);
 
-  if (owner !== undefined) {
-    return [owner];
+  if (Option.isSome(owner)) {
+    return [owner.value];
   }
 
   const resolved = Array.lastNonEmpty(chain);
 
   return SchemaAST.isUnion(resolved)
-    ? resolved.types.flatMap(schemasOf)
+    ? Array.flatMap(resolved.types, schemasOf)
     : [resolved];
 };
 
@@ -112,19 +112,27 @@ export const eventErrors = (
 ): Action.Errors => bindingErrors({ error: [], caller: event.caller }, binding);
 
 const encodedTags = (ast: SchemaAST.AST): readonly string[] =>
-  members(SchemaAST.toEncoded(ast)).flatMap((member) => {
+  Array.flatMap(members(SchemaAST.toEncoded(ast)), (member) => {
     const tag = SchemaAST.isObjects(member)
-      ? member.propertySignatures.find((property) => property.name === "_tag")
-          ?.type
+      ? Option.getOrUndefined(
+          Array.findFirst(
+            member.propertySignatures,
+            (property) => property.name === "_tag"
+          )
+        )?.type
       : undefined;
 
     return tag === undefined
       ? []
-      : members(tag).flatMap(literalValues).filter(Predicate.isString);
+      : pipe(
+          members(tag),
+          Array.flatMap(literalValues),
+          Array.filter(Predicate.isString)
+        );
   });
 
 const builtInTags = new Set(
-  builtIns.flatMap((schema) => encodedTags(schema.ast))
+  Array.flatMap(builtIns, (schema) => encodedTags(schema.ast))
 );
 
 export const assertDistinctTags = (

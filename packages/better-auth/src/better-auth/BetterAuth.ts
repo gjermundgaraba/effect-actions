@@ -84,7 +84,7 @@ export class SchemaDrift extends Data.TaggedError("SchemaDrift")<{
   readonly problems: readonly string[];
 }> {
   override get message(): string {
-    return `Better Auth's tables drifted from its schema:\n${this.problems.join("\n")}`;
+    return `Better Auth's tables drifted from its schema:\n${Array.join(this.problems, "\n")}`;
   }
 }
 
@@ -656,7 +656,7 @@ const withChosenAlone = (
 ) => {
   const chosen = new globalThis.Request(request.url, {
     method: request.method,
-    headers: [...request.headers].filter(([name]) => name === carrier),
+    headers: Array.filter(request.headers, ([name]) => name === carrier),
     signal: request.signal,
   });
 
@@ -752,9 +752,11 @@ export const layer = <
 
       const fallback = defaultLookup(instance);
 
-      const protectedResource = [...resolvers.values()].find(
-        (resolver) => resolver.protectedResource !== undefined
-      )?.protectedResource;
+      const protectedResource = Option.getOrUndefined(
+        Array.findFirst(resolvers.values(), (resolver) =>
+          Option.fromUndefinedOr(resolver.protectedResource)
+        )
+      );
 
       const verify = ({
         scheme,

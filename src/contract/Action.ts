@@ -451,7 +451,9 @@ export function byName(actions: readonly Any[]): {
 } {
   assertOnce("action", actions);
 
-  return Object.fromEntries(actions.map((action) => [action.name, action]));
+  return Object.fromEntries(
+    Array.map(actions, (action) => [action.name, action])
+  );
 }
 
 type Target = Any | readonly Any[];
@@ -598,7 +600,7 @@ export function implement(
   options?: { readonly authorize?: ErasedAuthorizer }
 ): Implementation<Any, {}, unknown, unknown, unknown, unknown, unknown> {
   const listed = Array.ensure(actions);
-  const names = listed.map((action) => action.name);
+  const names = Array.map(listed, (action) => action.name);
 
   assertOnce("action", listed);
 
@@ -607,9 +609,9 @@ export function implement(
   const handlesOf = (built: Built): ReadonlyArray<WrittenHandler<unknown>> => {
     const handlersByName: ErasedHandlers<unknown> = Predicate.isFunction(built)
       ? Object.fromEntries(
-          globalThis.Array.isArray(actions)
+          Array.isArray(actions)
             ? []
-            : listed.map(({ name }) => [name, built])
+            : Array.map(listed, ({ name }) => [name, built])
         )
       : built;
 
@@ -622,7 +624,7 @@ export function implement(
 
     const missing: string[] = [];
 
-    const handles = listed.flatMap(({ name }) => {
+    const handles = Array.flatMap(listed, ({ name }) => {
       const handle = Object.hasOwn(handlersByName, name)
         ? handlersByName[name]
         : undefined;
@@ -638,7 +640,7 @@ export function implement(
 
     if (Array.isArrayNonEmpty(missing)) {
       throw new Error(
-        `Missing handlers: ${missing.join(", ")} (return the handler for one action, or a record with an own function per listed action)`
+        `Missing handlers: ${Array.join(missing, ", ")} (return the handler for one action, or a record with an own function per listed action)`
       );
     }
 
@@ -653,14 +655,14 @@ export function implement(
     Idempotency["Service"] | undefined,
     never,
     Idempotency
-  > = listed.some((action) => action.idempotencyKey !== undefined)
+  > = Array.some(listed, (action) => action.idempotencyKey !== undefined)
     ? Effect.service(Idempotency)
     : Effect.undefined;
 
   const shared = memoized(Effect.zip(written, idempotency));
 
   return new Implementation(
-    listed.map((action, index) =>
+    Array.map(listed, (action, index) =>
       actionEntry(
         action,
         projected(shared, ([handles, store]) =>

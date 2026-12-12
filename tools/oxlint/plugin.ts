@@ -164,14 +164,43 @@ const noLiteralFailures = defineRule({
   },
 });
 
+const arrayOperation = (
+  sourceCode: SourceCode,
+  node: ESTree.CallExpression,
+  member: "filter" | "flatMap"
+) => {
+  const called = calledFunction(sourceCode, node.callee);
+
+  if (called?.member !== member) {
+    return undefined;
+  }
+
+  const [first, second] = node.arguments;
+
+  if (called.module === "Array") {
+    return second
+      ? { input: first, callback: second }
+      : { input: undefined, callback: first };
+  }
+
+  return called.module === undefined &&
+    node.callee.type === "MemberExpression" &&
+    node.arguments.length === 1
+    ? { input: node.callee.object, callback: first }
+    : undefined;
+};
+
 const preferFilter = defineRule({
   create(context) {
     return {
-      CallExpression({ callee, arguments: [callback] }) {
+      CallExpression(node) {
+        const callback = arrayOperation(
+          context.sourceCode,
+          node,
+          "flatMap"
+        )?.callback;
+
         if (
-          callee.type !== "MemberExpression" ||
-          callee.computed ||
-          callee.property.name !== "flatMap" ||
           callback?.type !== "ArrowFunctionExpression" ||
           callback.async ||
           callback.body.type !== "ConditionalExpression"
@@ -198,9 +227,9 @@ const preferFilter = defineRule({
           kept[0].name === item.name
         ) {
           context.report({
-            node: callee.property,
+            node: node.callee,
             message:
-              "Use filter to keep matching items, or partition if you need both groups.",
+              "Use Array.filter to keep matching items, or partition if you need both groups.",
           });
         }
       },
@@ -357,18 +386,19 @@ const useNamedCombinators = defineRule({
 
       if (
         last?.type === "CallExpression" &&
-        isObjectCall(node, "fromEntries") &&
-        last.callee.type === "MemberExpression" &&
-        !last.callee.computed &&
-        last.callee.property.name === "filter" &&
-        last.arguments.length === 1 &&
-        last.arguments[0]?.type === "ArrowFunctionExpression" &&
-        last.arguments[0].params.length === 1 &&
-        last.arguments[0].params[0]?.type !== "RestElement" &&
-        last.callee.object.type === "CallExpression" &&
-        isObjectCall(last.callee.object, "entries")
+        isObjectCall(node, "fromEntries")
       ) {
-        return "Record.filter";
+        const filter = arrayOperation(sourceCode, last, "filter");
+
+        if (
+          filter?.input?.type === "CallExpression" &&
+          isObjectCall(filter.input, "entries") &&
+          filter.callback?.type === "ArrowFunctionExpression" &&
+          filter.callback.params.length === 1 &&
+          filter.callback.params[0]?.type !== "RestElement"
+        ) {
+          return "Record.filter";
+        }
       }
 
       if (last?.type !== "ObjectExpression" || last.properties.length !== 2) {

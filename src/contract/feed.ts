@@ -194,7 +194,7 @@ const pageFrom = ({
   hasMore,
   nextPoll,
 }: Delivery): Page => {
-  const events = items.filter(isOccurrence);
+  const events = Array.filter(items, isOccurrence);
 
   return {
     events,
@@ -450,7 +450,7 @@ const logRun = (
   ) =>
     Effect.map(
       Effect.forEach(read.entries, (entry) => delivered(input, key, entry)),
-      (items) => items.filter(Predicate.isNotUndefined)
+      (items) => Array.filter(items, Predicate.isNotUndefined)
     );
 
   return runFrom(
@@ -497,7 +497,7 @@ const assertSingleMode: (
 
   if (modes.length !== 1) {
     throw new Error(
-      `Event "${event.name}" source must hold exactly one of check, current or log${Array.isArrayEmpty(modes) ? "" : ` (got ${modes.join(", ")})`}`
+      `Event "${event.name}" source must hold exactly one of check, current or log${Array.isArrayEmpty(modes) ? "" : ` (got ${Array.join(modes, ", ")})`}`
     );
   }
 };

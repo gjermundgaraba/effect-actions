@@ -1,4 +1,4 @@
-import { Array, Clock, Duration, Effect, Semaphore } from "effect";
+import { Array, Clock, Duration, Effect, Option, Semaphore } from "effect";
 
 export interface Entry<A> {
   readonly seq: number;
@@ -178,8 +178,12 @@ export const makeLogStore = <A>(
     Effect.gen(function* () {
       for (let batch = 1; ; batch = 64) {
         const listed = yield* storage.list(0, batch);
-        const young = listed.findIndex(([, { at }]) => at >= now - age);
-        const dropped = young === -1 ? listed.length : young;
+
+        const dropped = Option.getOrElse(
+          Array.findFirstIndex(listed, ([, { at }]) => at >= now - age),
+          () => listed.length
+        );
+
         const newestDropped = listed[dropped - 1];
 
         if (newestDropped !== undefined) {
@@ -233,7 +237,7 @@ export const makeLogStore = <A>(
           const page = pending.slice(0, limit);
 
           return {
-            entries: page.map(([at, stored]) => ({
+            entries: Array.map(page, ([at, stored]) => ({
               seq: at,
               cursor: cursorAt(epoch, at),
               at: stored.at,

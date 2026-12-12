@@ -1,4 +1,4 @@
-import { Effect, Function, Schema, Stream } from "effect";
+import { Array, Effect, Function, Schema, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api";
 
@@ -38,7 +38,7 @@ export const eventEndpointOf = (
   HttpApiEndpoint.post(event.name, path, {
     payload: SubscriptionOf(event).pipe(HttpApiSchema.asJson()),
     success: [pageOf(event), sent],
-    error: errors.map(declared),
+    error: Array.map(errors, declared),
   }).annotate(OpenApi.Description, event.description);
 
 export const webhookEndpointsOf = (
@@ -53,7 +53,7 @@ export const webhookEndpointsOf = (
     withWebhooks
   );
 
-  const error = withWebhooks.map(declared);
+  const error = Array.map(withWebhooks, declared);
 
   return [
     HttpApiEndpoint.post(`${event.name}/subscribe`, `${path}/subscribe`, {

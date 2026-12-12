@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Context,
   Duration,
@@ -332,7 +333,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
   ) =>
     Effect.gen(function* () {
       const { feeds } = yield* servedOf(
-        serving.entries.filter(({ _tag }) => _tag === "Event"),
+        Array.filter(serving.entries, ({ _tag }) => _tag === "Event"),
         authentication
       );
 
@@ -358,7 +359,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
       ];
 
       const served = new Map(
-        feeds.map((feed) => [
+        Array.map(feeds, (feed) => [
           feed.event.name,
           listedOf(
             feed,
@@ -413,7 +414,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
         "events/list": () =>
           Effect.map(meta, (_meta) => ({
             resultType: "complete" as const,
-            events: [...served.values()].map(({ listing }) => listing),
+            events: Array.map([...served.values()], ({ listing }) => listing),
             _meta,
           })),
         "events/poll": ({ name, arguments: args, cursor, maxEvents }) =>

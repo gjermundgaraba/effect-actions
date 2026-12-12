@@ -11,6 +11,7 @@ import {
   FiberMap,
   Match,
   Option,
+  pipe,
   RcMap,
   Schedule,
   Schema,
@@ -105,7 +106,8 @@ const grantOf = (ttlMs: number | null | undefined, policy: Policy) =>
   );
 
 const trusted = (url: URL, prefixes: readonly URL[]) =>
-  prefixes.some(
+  Array.some(
+    prefixes,
     ({ origin, pathname }) =>
       url.origin === origin &&
       (url.pathname === pathname ||
@@ -144,7 +146,11 @@ const verifiedKey = ({ principal, url }: Pick<Held, "principal" | "url">) =>
   `${principal}\u0000${url.href}`;
 
 const named = (feeds: readonly WebhookFeed[]) =>
-  feeds.map(({ event }) => `"${event.name}"`).join(", ");
+  pipe(
+    feeds,
+    Array.map(({ event }) => `"${event.name}"`),
+    Array.join(", ")
+  );
 
 const asSubscriber = <A, E>(
   subscription: Held,
@@ -187,7 +193,8 @@ const checkFeeds = (
   served: ReadonlyMap<string, ServedFeed>,
   storage: Storage | undefined
 ) => {
-  const namesake = feeds.filter(
+  const namesake = Array.filter(
+    feeds,
     ({ event }) =>
       served.has(event.name) && served.get(event.name)?.event !== event
   );
@@ -204,7 +211,7 @@ const checkFeeds = (
     return Effect.void;
   }
 
-  const unkept = feeds.filter(({ keyed }) => keyed.schema === undefined);
+  const unkept = Array.filter(feeds, ({ keyed }) => keyed.schema === undefined);
 
   if (Array.isArrayNonEmpty(unkept)) {
     return Effect.die(
@@ -214,7 +221,8 @@ const checkFeeds = (
     );
   }
 
-  const twice = feeds.filter(
+  const twice = Array.filter(
+    feeds,
     ({ event, keyed }) =>
       served.has(event.name) && served.get(event.name)?.schema !== keyed.schema
   );
@@ -665,7 +673,10 @@ const restoredFrom = (
       return yield* registry.dropped(id);
     }
 
-    const feed = feeds.find(({ event }) => event.name === record.event);
+    const feed = Option.getOrUndefined(
+      Array.findFirst(feeds, ({ event }) => event.name === record.event)
+    );
+
     const schema = feed?.keyed.schema;
 
     if (feed === undefined || schema === undefined) {

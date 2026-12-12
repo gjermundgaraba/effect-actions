@@ -2,6 +2,7 @@ import {
   Array,
   Effect,
   Option,
+  pipe,
   Predicate,
   Record,
   Schema,
@@ -61,17 +62,17 @@ const jsonKindOf = (value: Schema.Json | SchemaAST.LiteralValue): JsonKind => {
     return "string";
   }
 
-  return globalThis.Array.isArray(value) ? "array" : "object";
+  return Array.isArray(value) ? "array" : "object";
 };
 
 const acceptedJsonKindsOf = (ast: SchemaAST.AST): readonly JsonKind[] =>
-  members(ast).flatMap((member): readonly JsonKind[] => {
+  Array.flatMap(members(ast), (member): readonly JsonKind[] => {
     if (SchemaAST.isLiteral(member)) {
       return [jsonKindOf(member.literal)];
     }
 
     if (SchemaAST.isEnum(member)) {
-      return member.enums.map(([, value]) => jsonKindOf(value));
+      return Array.map(member.enums, ([, value]) => jsonKindOf(value));
     }
 
     if (SchemaAST.isNull(member)) {
@@ -113,9 +114,9 @@ const jsonOfAcceptedKindOrText = (encoded: SchemaAST.AST) => {
 };
 
 const stringChoicesOf = (ast: SchemaAST.AST): readonly string[] | undefined => {
-  const accepted = members(ast).flatMap(literalValues);
+  const accepted = Array.flatMap(members(ast), literalValues);
 
-  return accepted.every(Predicate.isString) ? accepted : undefined;
+  return Array.every(accepted, Predicate.isString) ? accepted : undefined;
 };
 
 type Kind = Param.ParamKind;
@@ -148,7 +149,8 @@ const valueParam = (
 
 const withoutOptionalAbsence = (ast: SchemaAST.AST): SchemaAST.AST => {
   const present = SchemaAST.isUnion(ast)
-    ? ast.types.filter(
+    ? Array.filter(
+        ast.types,
         (member) => !SchemaAST.isNull(member) && !SchemaAST.isUndefined(member)
       )
     : [];
@@ -159,7 +161,10 @@ const withoutOptionalAbsence = (ast: SchemaAST.AST): SchemaAST.AST => {
 const optionalAddedNull = (plain: SchemaAST.AST): boolean => {
   const types = members(plain);
 
-  return types.some(SchemaAST.isUndefined) && !types.some(SchemaAST.isNull);
+  return (
+    Array.some(types, SchemaAST.isUndefined) &&
+    !Array.some(types, SchemaAST.isNull)
+  );
 };
 
 const repeatedElementOf = (
@@ -176,8 +181,9 @@ const repeatedElementOf = (
   if (
     element === undefined ||
     Array.isArrayNonEmpty(after) ||
-    !encoded.elements.every((first) => first === element) ||
-    !acceptedJsonKindsOf(element).every(
+    !Array.every(encoded.elements, (first) => first === element) ||
+    !Array.every(
+      acceptedJsonKindsOf(element),
       (kind) => kind === "string" || kind === "number"
     )
   ) {
@@ -196,7 +202,7 @@ const namedFieldsOf = (
 
   return new Map(
     fields !== undefined && SchemaAST.isObjects(fields)
-      ? fields.propertySignatures.map((property) => [
+      ? Array.map(fields.propertySignatures, (property) => [
           property.name,
           property.type,
         ])
@@ -213,7 +219,10 @@ const elementFieldsOf = (
 
   const [element, ...others] = [...array.elements, ...array.rest];
 
-  if (element === undefined || others.some((other) => other !== element)) {
+  if (
+    element === undefined ||
+    Array.some(others, (other) => other !== element)
+  ) {
     return undefined;
   }
 
@@ -248,7 +257,7 @@ const jsonHintOf = (encoded: SchemaAST.AST): string | undefined => {
 
   return fields === undefined
     ? "A JSON array."
-    : `A JSON array of {${fields.join(", ")}}.`;
+    : `A JSON array of {${Array.join(fields, ", ")}}.`;
 };
 
 const withHint = (
@@ -294,7 +303,9 @@ const fieldParam = (
         : Param.Literals(kind, name, [...literals, noElementOccurrence]);
 
     const listed = (values: readonly unknown[]) =>
-      Option.some(values.filter((given) => given !== noElementOccurrence));
+      Option.some(
+        Array.filter(values, (given) => given !== noElementOccurrence)
+      );
 
     return {
       param: optional
@@ -346,15 +357,26 @@ const isTransformedAsWhole = (ast: SchemaAST.AST): boolean =>
   undefined;
 
 const describedBeforeLastCheck = (ast: SchemaAST.AST): string | undefined =>
-  [ast.annotations, ...(ast.checks ?? []).map((check) => check.annotations)]
-    .map((annotations) => annotations?.["description"])
-    .findLast(Predicate.isString);
+  pipe(
+    [
+      ast.annotations,
+      ...Array.map(ast.checks ?? [], (check) => check.annotations),
+    ],
+    Array.map((annotations) => annotations?.["description"]),
+    Array.findLast(Predicate.isString),
+    Option.getOrUndefined
+  );
 
 const ownDescriptionOf = (ast: SchemaAST.AST): string | undefined =>
   ast.context?.annotations?.description ?? describedBeforeLastCheck(ast);
 
 const ownOrSuspendedDescriptionOf = (ast: SchemaAST.AST): string | undefined =>
-  suspensionChain(ast).map(ownDescriptionOf).find(Predicate.isString);
+  Option.getOrUndefined(
+    Array.findFirst(
+      suspensionChain(ast),
+      Option.liftNullishOr(ownDescriptionOf)
+    )
+  );
 
 const describedThroughAbsence = (ast: SchemaAST.AST): string | undefined =>
   ownOrSuspendedDescriptionOf(ast) ??
@@ -391,39 +413,33 @@ const positionalOrder = (
     fix: "list each field once",
   });
 
-  const ordered = positional.map((field) => {
-    const found = params.find((param) => param.field === field);
-
-    if (found === undefined) {
-      throw new Error(
-        `Not an input field: ${field} (positional names fields of the action's input)`
-      );
-    }
-
-    return found;
-  });
-
-  const firstOptional = ordered.findIndex((param) => param.optional);
-
-  const late = ordered.slice(
-    firstOptional === -1 ? ordered.length : firstOptional
+  const ordered = Array.map(positional, (field) =>
+    Option.getOrThrowWith(
+      Array.findFirst(params, (param) => param.field === field),
+      () =>
+        new Error(
+          `Not an input field: ${field} (positional names fields of the action's input)`
+        )
+    )
   );
 
-  const misplaced = late.find((param) => !param.optional);
+  const late = Array.dropWhile(ordered, (param) => !param.optional);
+  const misplaced = Array.findFirst(late, (param) => !param.optional);
 
-  if (misplaced !== undefined) {
+  if (Option.isSome(misplaced)) {
     throw new Error(
-      `Required positional argument after an optional one: ${misplaced.field} (list every required field first)`
+      `Required positional argument after an optional one: ${misplaced.value.field} (list every required field first)`
     );
   }
 
-  const repeatedBeforeLast = ordered
-    .slice(0, -1)
-    .find((param) => param.repeats);
+  const repeatedBeforeLast = Array.findFirst(
+    ordered.slice(0, -1),
+    (param) => param.repeats
+  );
 
-  if (repeatedBeforeLast !== undefined) {
+  if (Option.isSome(repeatedBeforeLast)) {
     throw new Error(
-      `Repeated positional argument before another one: ${repeatedBeforeLast.field} (list an array field last)`
+      `Repeated positional argument before another one: ${repeatedBeforeLast.value.field} (list an array field last)`
     );
   }
 
@@ -505,7 +521,7 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
 
   const isStructOfNamedFields =
     SchemaAST.isObjects(encoded) &&
-    encoded.indexSignatures.every((signature) =>
+    Array.every(encoded.indexSignatures, (signature) =>
       SchemaAST.isNever(signature.type)
     );
 
@@ -518,8 +534,11 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
     );
 
     const fromStdin = Option.map(Option.fromUndefinedOr(stdin), (field) => {
-      const property = encoded.propertySignatures.find(
-        ({ name }) => name === field
+      const property = Option.getOrUndefined(
+        Array.findFirst(
+          encoded.propertySignatures,
+          ({ name }) => name === field
+        )
       );
 
       if (property === undefined || SchemaAST.isOptional(property.type)) {
@@ -590,20 +609,25 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
     }
 
     const flagged = new Set(
-      params.flatMap(({ field }) => (positional.includes(field) ? [] : [field]))
+      Array.flatMap(params, ({ field }) =>
+        positional.includes(field) ? [] : [field]
+      )
     );
 
-    const stray = Object.keys(aliases).find((field) => !flagged.has(field));
+    const stray = Array.findFirst(
+      Object.keys(aliases),
+      (field) => !flagged.has(field)
+    );
 
-    if (stray !== undefined) {
+    if (Option.isSome(stray)) {
       throw new Error(
-        `Not a flag's input field: ${stray} (aliases name fields read from flags, neither positional nor stdin)`
+        `Not a flag's input field: ${stray.value} (aliases name fields read from flags, neither positional nor stdin)`
       );
     }
 
     return {
       flags: Object.fromEntries(
-        params.flatMap(({ field, param }) =>
+        Array.flatMap(params, ({ field, param }) =>
           flagged.has(field) ? [[field, param]] : []
         )
       ),
@@ -628,7 +652,7 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
 
   if (Array.isReadonlyArrayNonEmpty(positional)) {
     throw new Error(
-      `Positional arguments need named input fields: ${positional.join(", ")} ${asWhole}`
+      `Positional arguments need named input fields: ${Array.join(positional, ", ")} ${asWhole}`
     );
   }
 
@@ -636,7 +660,7 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
 
   if (Array.isArrayNonEmpty(aliasNames)) {
     throw new Error(
-      `Aliases need named input fields: ${aliasNames.join(", ")} ${asWhole}`
+      `Aliases need named input fields: ${Array.join(aliasNames, ", ")} ${asWhole}`
     );
   }
 
