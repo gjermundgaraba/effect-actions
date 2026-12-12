@@ -1,4 +1,4 @@
-import { Predicate } from "effect";
+import { Array, Option, Predicate } from "effect";
 import type { Schema, SchemaAST } from "effect";
 
 import type * as Action from "./Action.js";
@@ -7,7 +7,7 @@ import { suspensionChain } from "./ast.js";
 const statusAnnotationsOf = (
   node: SchemaAST.AST | SchemaAST.FilterGroup<unknown>
 ): Schema.Annotations.Annotations | undefined => {
-  for (const check of (node.checks ?? []).toReversed()) {
+  for (const check of Array.reverse(node.checks ?? [])) {
     if (Predicate.hasProperty(check.annotations, "httpApiStatus")) {
       return check.annotations;
     }
@@ -39,9 +39,13 @@ export const isTransientStatus = (status: number): boolean =>
   transientStatuses.has(status);
 
 export const declaredStatus = (error: Action.Errors[number]): number =>
-  suspensionChain(error.ast)
-    .map(httpApiStatusOf)
-    .find(Predicate.isNotUndefined) ?? 422;
+  Option.getOrElse(
+    Array.findFirst(
+      suspensionChain(error.ast),
+      Option.liftNullishOr(httpApiStatusOf)
+    ),
+    () => 422
+  );
 
 export const declared = (error: Action.Errors[number]): Action.Errors[number] =>
   httpApiStatusOf(error.ast) === undefined

@@ -1,4 +1,4 @@
-import { Effect, Match, Predicate, Schema, SchemaGetter } from "effect";
+import { Array, Effect, Match, Predicate, Schema, SchemaGetter } from "effect";
 import type { Context, Layer } from "effect";
 import { Prompt, Tool, Toolkit } from "effect/ai";
 
@@ -181,7 +181,7 @@ const jsonTextPartOf = (encoded: unknown) =>
   });
 
 const filePartsOf = (lifted: readonly Lifted[]) =>
-  lifted.map(({ value }) =>
+  Array.map(lifted, ({ value }) =>
     Prompt.filePart({ mediaType: value.mimeType, data: value.data })
   );
 
@@ -310,7 +310,7 @@ export function make(
     );
 
   const toolkit = Toolkit.make(
-    ...served.entries.flatMap(({ _tag, contract, prepared }) =>
+    ...Array.flatMap(served.entries, ({ _tag, contract, prepared }) =>
       _tag === "Action"
         ? [annotateFromContract(toolOf(contract, prepared.key.key), contract)]
         : []
@@ -320,7 +320,7 @@ export function make(
   const layer = toolkit.toLayer(
     Effect.map(servedOf(served.entries, undefined), ({ bound }) =>
       Object.fromEntries(
-        bound.map(([action, dispatched]) => {
+        Array.map(bound, ([action, dispatched]) => {
           const run = wholeOf(dispatched);
 
           return [

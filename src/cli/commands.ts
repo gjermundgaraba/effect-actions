@@ -1,4 +1,5 @@
 import {
+  Array,
   Console,
   Effect,
   Option,
@@ -266,22 +267,26 @@ export const command = <A extends Action.Any, E, R>(
   assertDistinct(
     "flag",
     [
-      ...Object.keys(flags).map(
+      ...Array.map(
+        Object.keys(flags),
         (field) =>
           [kebab(field), `--${kebab(field)}`, `field ${field}`] as const
       ),
       ...(render === undefined
         ? []
         : [["json", "--json", "render's --json"] as const]),
-      ...Object.entries(options?.aliases ?? {}).flatMap(([field, alias]) => {
-        const bare = Predicate.isString(alias)
-          ? alias.replace(/^-+/u, "")
-          : undefined;
+      ...Array.flatMap(
+        Object.entries(options?.aliases ?? {}),
+        ([field, alias]) => {
+          const bare = Predicate.isString(alias)
+            ? alias.replace(/^-+/u, "")
+            : undefined;
 
-        return bare === undefined
-          ? []
-          : [[bare, aliasFlag(bare), `alias of field ${field}`] as const];
-      }),
+          return bare === undefined
+            ? []
+            : [[bare, aliasFlag(bare), `alias of field ${field}`] as const];
+        }
+      ),
     ],
     ([key]) => key,
     {
@@ -294,7 +299,7 @@ export const command = <A extends Action.Any, E, R>(
     }
   );
 
-  const args = positional.map(({ param }) => param);
+  const args = Array.map(positional, ({ param }) => param);
 
   const parsedFields = (
     input: Parsed,
@@ -302,7 +307,8 @@ export const command = <A extends Action.Any, E, R>(
   ) => ({
     ...input,
     ...Object.fromEntries(
-      positional.map(
+      Array.map(
+        positional,
         ({ field }, index) => [field, values[index] ?? Option.none()] as const
       )
     ),
@@ -365,7 +371,8 @@ export const watchCommand = <E, R>(
   assertDistinct(
     "flag",
     [
-      ...Object.keys(flags).map(
+      ...Array.map(
+        Object.keys(flags),
         (field) => [kebab(field), `field ${field}`] as const
       ),
       ["cursor", "--cursor"] as const,

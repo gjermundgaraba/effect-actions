@@ -3,6 +3,7 @@ import {
   Cause,
   Effect,
   Function,
+  Option,
   Predicate,
   Schema,
   Stream as Elements,
@@ -186,7 +187,9 @@ const polledOn =
 const watcherOf =
   (feeds: readonly Feed[]): ErasedWatch =>
   (event, input, options) => {
-    const feed = feeds.find((held) => held.event === event);
+    const feed = Option.getOrUndefined(
+      Array.findFirst(feeds, (held) => held.event === event)
+    );
 
     if (feed === undefined) {
       return Elements.fail(SubscriptionError.of(event.name, new NotServed()));
@@ -275,7 +278,10 @@ export function client(
     builtWith(entries, servedOf(entries, undefined)),
     ({ bound, feeds }) => ({
       ...Object.fromEntries(
-        bound.map(([action, run]) => [action.name, methodOf(action, run)])
+        Array.map(bound, ([action, run]) => [
+          action.name,
+          methodOf(action, run),
+        ])
       ),
       ...(Array.isReadonlyArrayEmpty(feeds) ? {} : { watch: watcherOf(feeds) }),
     })

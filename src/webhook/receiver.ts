@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Predicate, Schema } from "effect";
+import { Array, Clock, Effect, Option, Predicate, Schema } from "effect";
 import type { Scope } from "effect";
 import { Base64Url } from "effect/encoding";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -90,7 +90,9 @@ export const makeReceiver = (path: `/${string}`) =>
         body: text,
       });
 
-      if (!signatures.some((each) => constantTimeEqual(each, expected))) {
+      if (
+        !Array.some(signatures, (each) => constantTimeEqual(each, expected))
+      ) {
         return unauthorized;
       }
 

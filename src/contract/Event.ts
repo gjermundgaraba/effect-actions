@@ -334,7 +334,7 @@ export const appended = <
       const through = Math.max(read.through ?? reached, reached);
 
       return {
-        events: read.items.map((data) => ({
+        events: Array.map(read.items, (data) => ({
           eventId: globalThis.String(id(data)),
           data,
         })),
@@ -767,9 +767,9 @@ export function implement(
 
   const authorizer = authorizerOf("event", listed, options?.authorize);
 
-  const sourceOf = sourcesOf(!globalThis.Array.isArray(events), sources);
+  const sourceOf = sourcesOf(!Array.isArray(events), sources);
 
   return new Implementation(
-    listed.map((event) => eventEntry(event, sourceOf(event), authorizer))
+    Array.map(listed, (event) => eventEntry(event, sourceOf(event), authorizer))
   );
 }

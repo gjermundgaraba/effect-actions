@@ -1,4 +1,4 @@
-import { Context, Effect, Option } from "effect";
+import { Array, Context, Effect, Option } from "effect";
 import { HttpClientRequest, HttpServerRequest } from "effect/http";
 import type { Headers, HttpRouter, HttpServerResponse } from "effect/http";
 import type { HttpApiSecurity } from "effect/http-api";
@@ -40,7 +40,7 @@ export interface Scheme {
 export const schemesOf = (
   authentication: Pick<Any, "name" | "security">
 ): readonly Scheme[] =>
-  Object.entries(authentication.security).map(([name, security]) => ({
+  Array.map(Object.entries(authentication.security), ([name, security]) => ({
     key: `${authentication.name}.${name}`,
     name,
     security,

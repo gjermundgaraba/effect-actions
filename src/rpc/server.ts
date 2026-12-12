@@ -1,4 +1,4 @@
-import { Cause, Effect, Queue, Result, Schema, Stream } from "effect";
+import { Array, Cause, Effect, Queue, Result, Schema, Stream } from "effect";
 import type { RpcMiddleware } from "effect/rpc";
 
 import { providerOf, requesting } from "../authentication/provider.js";
@@ -412,7 +412,8 @@ export const handlersOf = Effect.fnUntraced(function* (
   };
 
   const handlers = Object.fromEntries([
-    ...bound.map(
+    ...Array.map(
+      bound,
       ([action, run]) =>
         [
           action.name,
@@ -424,7 +425,7 @@ export const handlersOf = Effect.fnUntraced(function* (
           ),
         ] as const
     ),
-    ...feeds.flatMap((feed) => {
+    ...Array.flatMap(feeds, (feed) => {
       const steps = stepsOf(feed.event.caller);
       const errors = Schema.Union(eventErrors(feed.event, binding));
       const checkEvent: Checking = (input) => check(feed.event, input);

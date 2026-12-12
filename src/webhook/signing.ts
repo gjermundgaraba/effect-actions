@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Array, Effect, pipe } from "effect";
 import { Mac } from "effect/crypto";
 import { Base64, Hex } from "effect/encoding";
 
@@ -34,7 +34,12 @@ export const standardWebhooksSignature = (
     Effect.forEach(keys, (key) =>
       hmac(key, `${webhookId}.${timestamp}.${body}`)
     ),
-    (signed) => signed.map((bytes) => `v1,${Base64.encode(bytes)}`).join(" ")
+    (signed) =>
+      pipe(
+        signed,
+        Array.map((bytes) => `v1,${Base64.encode(bytes)}`),
+        Array.join(" ")
+      )
   );
 
 export const subscriptionId = (key: string): Effect.Effect<string> =>

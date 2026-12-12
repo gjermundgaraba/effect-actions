@@ -1,4 +1,12 @@
-import { Effect, Match, Option, Predicate, Schema, Stream } from "effect";
+import {
+  Array,
+  Effect,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+  Stream,
+} from "effect";
 import { Sse } from "effect/encoding";
 import type {
   HttpClient,
@@ -236,11 +244,11 @@ export const exchange = <A, R>(
     const response = yield* sent(endpoint, call);
     const messages = yield* bodyOf(method, name, response, sink);
 
-    const body = messages.join("\n");
+    const body = Array.join(messages, "\n");
 
-    const reply = messages
-      .flatMap((message) => Option.toArray(decodeReply(message)))
-      .at(-1);
+    const reply = Array.flatMap(messages, (message) =>
+      Option.toArray(decodeReply(message))
+    ).at(-1);
 
     return reply === undefined
       ? yield* callError(method, name, new NoReply({ body }))

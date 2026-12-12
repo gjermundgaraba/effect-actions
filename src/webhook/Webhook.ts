@@ -1,4 +1,4 @@
-import { Duration, Effect, Layer } from "effect";
+import { Array, Duration, Effect, Layer, pipe } from "effect";
 import { HttpRouter } from "effect/http";
 import type { HttpClient } from "effect/http";
 import { Dns } from "effect/net";
@@ -158,7 +158,7 @@ export function layer(
   never,
   HttpClient.HttpClient | Dns.Dns | KeyValueStore.KeyValueStore
 > {
-  const allowedCallbacks = (options.allowedCallbacks ?? []).map(trustedOf);
+  const allowedCallbacks = Array.map(options.allowedCallbacks ?? [], trustedOf);
   const maxTtl = maxTtlOf(options.maxTtl ?? "1 hour");
 
   return Layer.effect(
@@ -174,7 +174,7 @@ export function layer(
           ? yield* Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
               makeWriteBehindStorage(
                 store,
-                `effect-actions/${storePath.map(encodeURIComponent).join("/")}/`
+                `effect-actions/${pipe(storePath, Array.map(encodeURIComponent), Array.join("/"))}/`
               )
             )
           : undefined;

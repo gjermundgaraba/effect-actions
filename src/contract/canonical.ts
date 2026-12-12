@@ -1,12 +1,12 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Array, Effect, Order, Predicate, Schema } from "effect";
 
 import type { Codec, ErasedValue } from "./codec.js";
 
 export const canonical = (value: ErasedValue): string =>
   JSON.stringify(value, (_key, nested: ErasedValue) =>
-    Predicate.isObject(nested) && !globalThis.Array.isArray(nested)
+    Predicate.isObject(nested) && !Array.isArray(nested)
       ? Object.fromEntries(
-          Object.entries(nested).toSorted(([a], [b]) => (a < b ? -1 : 1))
+          Array.sortWith(Object.entries(nested), ([key]) => key, Order.String)
         )
       : nested
   );

@@ -8,6 +8,7 @@ import {
   Fiber,
   HashMap,
   Layer,
+  Option,
   Predicate,
   Record,
   Schema,
@@ -268,13 +269,13 @@ const servableToolsOf = (
 
   if (Array.isArrayNonEmpty(invalidInputs)) {
     throw new Error(
-      `MCP tool input must be one object with keys, such as a struct: ${invalidInputs.join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`
+      `MCP tool input must be one object with keys, such as a struct: ${Array.join(invalidInputs, ", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`
     );
   }
 
   if (Array.isArrayNonEmpty(misplaced)) {
     throw new Error(
-      `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of contracts)`
+      `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${Array.join(misplaced, ", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of contracts)`
     );
   }
 
@@ -422,7 +423,7 @@ const registerTools = Effect.fnUntraced(function* (
 
     const liftedFieldNames = Array.isReadonlyArrayEmpty(layout.fields)
       ? undefined
-      : new Set(layout.fields.map(({ name }) => name));
+      : new Set(Array.map(layout.fields, ({ name }) => name));
 
     const resultOf = (encoded: ErasedValue, success: ErasedValue) => {
       if (layout.text !== undefined && Predicate.isString(encoded)) {
@@ -435,7 +436,7 @@ const registerTools = Effect.fnUntraced(function* (
       const blocks =
         liftedFieldNames === undefined
           ? []
-          : liftedFrom(layout.fields, success).map(contentBlockOf);
+          : Array.map(liftedFrom(layout.fields, success), contentBlockOf);
 
       if (layout.structured === undefined) {
         return new McpSchema.CallToolResult({
@@ -493,16 +494,18 @@ const servableEventsOf = (
 ): HashMap.HashMap<string, EventSchemas> => {
   assertOnce("MCP event", events);
 
-  const reserved = events.find(({ name }) => name.startsWith("mcp."));
+  const reserved = Array.findFirst(events, ({ name }) =>
+    name.startsWith("mcp.")
+  );
 
-  if (reserved !== undefined) {
+  if (Option.isSome(reserved)) {
     throw new Error(
-      `MCP event name starts with "mcp.", which MCP keeps for its own events: ${reserved.name} (rename it, or serve it on another surface)`
+      `MCP event name starts with "mcp.", which MCP keeps for its own events: ${reserved.value.name} (rename it, or serve it on another surface)`
     );
   }
 
   return HashMap.fromIterable(
-    events.map((event) => [event.name, eventSchemasOf(event)] as const)
+    Array.map(events, (event) => [event.name, eventSchemasOf(event)] as const)
   );
 };
 
@@ -536,14 +539,14 @@ const server = <Out, E, R>(
   const register = Effect.gen(function* () {
     const registry = yield* McpServer.McpServer;
 
-    const namesClaimedByFeatures = registry.tools.flatMap(({ tool }) =>
+    const namesClaimedByFeatures = Array.flatMap(registry.tools, ({ tool }) =>
       HashMap.has(servable, tool.name) ? [tool.name] : []
     );
 
     if (Array.isArrayNonEmpty(namesClaimedByFeatures)) {
       return yield* Effect.die(
         new Error(
-          `Duplicate MCP tool: ${namesClaimedByFeatures.join(", ")}, claimed by an action and a native feature (rename the native tool, or leave the action out of contracts)`
+          `Duplicate MCP tool: ${Array.join(namesClaimedByFeatures, ", ")}, claimed by an action and a native feature (rename the native tool, or leave the action out of contracts)`
         )
       );
     }
@@ -579,7 +582,9 @@ const openOf = (
   contracts: ReadonlyArray<Pick<Action.Any, "name" | "caller">>
 ) =>
   new Set(
-    contracts.flatMap(({ name, caller }) => (caller === Anyone ? [name] : []))
+    Array.flatMap(contracts, ({ name, caller }) =>
+      caller === Anyone ? [name] : []
+    )
   );
 
 const requiresAuthentication = (

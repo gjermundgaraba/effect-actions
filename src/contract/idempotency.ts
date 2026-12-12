@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Clock,
   Context,
@@ -101,7 +102,7 @@ export const keepingAnswers = (
 
   const isTransientFailure = Schema.is(
     Schema.Union(
-      projectedErrors(action).filter((error) =>
+      Array.filter(projectedErrors(action), (error) =>
         isTransientStatus(declaredStatus(error))
       )
     )
@@ -158,7 +159,8 @@ export const keepingAnswers = (
 
         const keeps =
           Exit.isSuccess(exit) ||
-          exit.cause.reasons.every(
+          Array.every(
+            exit.cause.reasons,
             (reason) =>
               Cause.isFailReason(reason) && !isTransientFailure(reason.error)
           );

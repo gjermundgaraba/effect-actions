@@ -5,6 +5,7 @@ import {
   Function,
   Layer,
   Match,
+  Option,
   Predicate,
   Redacted,
   Schema,
@@ -114,11 +115,14 @@ const assertPublishableResource = (
   }
 
   for (const key of ["scopesSupported", "scopesRequired"] as const) {
-    const invalid = options[key]?.find((scope) => !scopeToken.test(scope));
+    const invalid = Array.findFirst(
+      options[key] ?? [],
+      (scope) => !scopeToken.test(scope)
+    );
 
-    if (invalid !== undefined) {
+    if (Option.isSome(invalid)) {
       throw new Error(
-        `Invalid scope in ${key}: "${invalid}", not an OAuth scope token: give each scope as its own element, of printable ASCII without a space, '"' or '\\'`
+        `Invalid scope in ${key}: "${invalid.value}", not an OAuth scope token: give each scope as its own element, of printable ASCII without a space, '"' or '\\'`
       );
     }
   }
@@ -217,11 +221,14 @@ const refusingOf = (
     security: authentication?.security ?? defaultSecurity,
   });
 
-  const oauth = schemes.some((scheme) => isBearer(scheme.security));
+  const oauth = Array.some(schemes, (scheme) => isBearer(scheme.security));
 
   assertPublishableResource(oauth, resource);
 
-  const scope = resource?.scopesRequired?.join(" ");
+  const scope =
+    resource?.scopesRequired === undefined
+      ? undefined
+      : Array.join(resource.scopesRequired, " ");
 
   const metadataUrl =
     resource === undefined ? undefined : metadataUrlOf(resource).href;
@@ -251,11 +258,15 @@ const refusingOf = (
         : "A credential is required.",
     }),
     challenge: (chosen) => {
-      const challenges = schemes.flatMap(
-        (scheme) => challengeOf(scheme, chosen) ?? []
-      );
+      const challenges = Array.flatMap(schemes, (scheme) => {
+        const value = challengeOf(scheme, chosen);
 
-      return Array.isArrayEmpty(challenges) ? undefined : challenges.join(", ");
+        return value === undefined ? [] : [value];
+      });
+
+      return Array.isArrayEmpty(challenges)
+        ? undefined
+        : Array.join(challenges, ", ");
     },
     refused,
     response: (error) => {
@@ -263,7 +274,9 @@ const refusingOf = (
         return refused(error);
       }
 
-      const schema = declared.find((each) => Schema.is(each)(error));
+      const schema = Option.getOrUndefined(
+        Array.findFirst(declared, (each) => Schema.is(each)(error))
+      );
 
       return schema === undefined ? undefined : responseOf(schema, error);
     },
@@ -658,7 +671,8 @@ export function layer(
 
       const read = readFrom(built.keys ?? options.keys);
 
-      const reading = refusing.schemes.map(
+      const reading = Array.map(
+        refusing.schemes,
         (scheme) => [scheme, read(scheme)] as const
       );
 
@@ -735,7 +749,7 @@ export function layer(
       return {
         descriptor: authentication,
         security: Object.fromEntries(
-          reading.map(([{ name }, security]) => [name, security])
+          Array.map(reading, ([{ name }, security]) => [name, security])
         ),
         authenticate: Effect.flatMap(decode, authenticate),
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion

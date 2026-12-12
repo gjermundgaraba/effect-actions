@@ -1,9 +1,11 @@
 import {
+  Array,
   Cause,
   Context,
   Effect,
   ErrorReporter,
   Layer,
+  pipe,
   Predicate,
   Scope,
 } from "effect";
@@ -339,13 +341,22 @@ export interface Binding<
 const credentialNames = (
   authentication: Pick<Authentication, "security"> | undefined
 ): HttpApi.RedactedNames["Service"] => {
-  const keys = Object.values(authentication?.security ?? {}).filter(
+  const keys = Array.filter(
+    Object.values(authentication?.security ?? {}),
     (security) => Predicate.isTagged(security, "ApiKey")
   );
 
   return {
-    query: keys.filter(({ in: at }) => at === "query").map(({ key }) => key),
-    headers: keys.filter(({ in: at }) => at === "header").map(({ key }) => key),
+    query: pipe(
+      keys,
+      Array.filter(({ in: at }) => at === "query"),
+      Array.map(({ key }) => key)
+    ),
+    headers: pipe(
+      keys,
+      Array.filter(({ in: at }) => at === "header"),
+      Array.map(({ key }) => key)
+    ),
   };
 };
 
@@ -385,12 +396,13 @@ const retryAfter = Layer.succeed(RetryAfter, (route) =>
 );
 
 const mountSegments = (prefix: `/${string}` | undefined): readonly string[] =>
-  (prefix ?? "/api").split("/").filter((segment) => segment !== "");
+  Array.filter((prefix ?? "/api").split("/"), (segment) => segment !== "");
 
 const absolutePath = (segments: readonly string[]): `/${string}` =>
-  `/${segments.join("/")}`;
+  `/${Array.join(segments, "/")}`;
 
-const groupName = (mount: readonly string[]): string => mount.join("/") || "/";
+const groupName = (mount: readonly string[]): string =>
+  Array.join(mount, "/") || "/";
 
 const successOf = (action: Action.Any, errors: Action.Errors) =>
   Answering.$match(answeringOf(action), {
@@ -411,7 +423,7 @@ const endpointOf = (
   HttpApiEndpoint.post(action.name, path, {
     payload: action.input.pipe(HttpApiSchema.asJson()),
     success: successOf(action, errors),
-    error: errors.map(declared),
+    error: Array.map(errors, declared),
   });
 
 const answerOf = Dispatched.$match({
@@ -464,7 +476,7 @@ const apiOf = (
   }
 ) => {
   const endpoints = [
-    ...actions.map((action) =>
+    ...Array.map(actions, (action) =>
       decorate(
         endpointOf(
           action,
@@ -474,16 +486,19 @@ const apiOf = (
         action
       )
     ),
-    ...events.flatMap((event) => {
+    ...Array.flatMap(events, (event) => {
       const path = absolutePath([...mount, "events", event.name]);
       const errors = eventErrors(event, declaring);
 
-      return [
-        eventEndpointOf(event, path, errors, sent),
-        ...(offersWebhook(event)
-          ? webhookEndpointsOf(event, path, errors)
-          : []),
-      ].map((endpoint) => decorate(endpoint, event));
+      return Array.map(
+        [
+          eventEndpointOf(event, path, errors, sent),
+          ...(offersWebhook(event)
+            ? webhookEndpointsOf(event, path, errors)
+            : []),
+        ],
+        (endpoint) => decorate(endpoint, event)
+      );
     }),
   ];
 
@@ -561,7 +576,8 @@ export function make(
           `effect-actions/Authentication/Security/${bound.authentication.name}`,
           {
             security: Object.fromEntries(
-              schemesOf(bound.authentication).map(
+              Array.map(
+                schemesOf(bound.authentication),
                 ({ key, security: scheme }) => [key, scheme]
               )
             ),
@@ -738,7 +754,7 @@ export function layer(
       );
 
       const byName = Object.fromEntries([
-        ...bound.map(([action, dispatched]) => {
+        ...Array.map(bound, ([action, dispatched]) => {
           const answer = answerOf(dispatched);
 
           return [
@@ -747,7 +763,7 @@ export function layer(
               answer(request.payload),
           ] as const;
         }),
-        ...feeds.flatMap((feed) => {
+        ...Array.flatMap(feeds, (feed) => {
           const routes: Array<readonly [string, unknown]> = [
             [feed.event.name, answering(feed)],
           ];

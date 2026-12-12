@@ -1,4 +1,11 @@
-import { ErrorReporter, Predicate, Schema, SchemaTransformation } from "effect";
+import {
+  Array,
+  ErrorReporter,
+  pipe,
+  Predicate,
+  Schema,
+  SchemaTransformation,
+} from "effect";
 import type { Effect, Stream } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
@@ -69,12 +76,14 @@ export const unsubscribeTag = (name: string) => `${name}/unsubscribe`;
 
 export const webhookRpcsOf = (events: readonly Event.Any[]) =>
   RpcGroup.make(
-    ...events
-      .filter(offersWebhook)
-      .flatMap((event) => [
+    ...pipe(
+      events,
+      Array.filter(offersWebhook),
+      Array.flatMap((event) => [
         unaryOf(subscribeTag(event.name)),
         unaryOf(unsubscribeTag(event.name)),
       ])
+    )
   );
 
 export const webhookErrors = (event: Event.Any, binding: Declaring) =>
@@ -85,14 +94,14 @@ export const erasedOf = (
   events: readonly Event.Any[]
 ) =>
   RpcGroup.make(
-    ...actions.map((action) =>
+    ...Array.map(actions, (action) =>
       streams(action) ? streamOf(action.name) : unaryOf(action.name)
     ),
-    ...events.map((event) => unaryOf(pollTag(event.name)))
+    ...Array.map(events, (event) => unaryOf(pollTag(event.name)))
   );
 
 export const eventStreamRpcsOf = (events: readonly Event.Any[]) =>
-  RpcGroup.make(...events.map((event) => streamOf(event.name)));
+  RpcGroup.make(...Array.map(events, (event) => streamOf(event.name)));
 
 const Watch = Schema.String.check(Schema.isUUID());
 

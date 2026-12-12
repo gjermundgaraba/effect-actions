@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect";
+import { Array, Effect, Option } from "effect";
 import { Headers, HttpServerRequest } from "effect/http";
 
 const ownedByTheRequest = (name: string) =>
@@ -11,8 +11,9 @@ const ownedByTheRequest = (name: string) =>
     "transfer-encoding",
     "upgrade",
   ].includes(name) ||
-  ["content-", "accept", "proxy-", "sec-websocket-", "mcp-"].some((family) =>
-    name.startsWith(family)
+  Array.some(
+    ["content-", "accept", "proxy-", "sec-websocket-", "mcp-"],
+    (family) => name.startsWith(family)
   );
 
 /**
@@ -25,7 +26,8 @@ const ownedByTheRequest = (name: string) =>
  */
 export const forwardedHeaders = (headers: Headers.Input): Headers.Headers =>
   Headers.fromInput(
-    Object.entries(Headers.fromInput(headers)).filter(
+    Array.filter(
+      Object.entries(Headers.fromInput(headers)),
       ([name]) => !ownedByTheRequest(name)
     )
   );

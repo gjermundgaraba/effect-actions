@@ -313,15 +313,16 @@ export function make(
 
   const erased = libraryRpcsOf(binding);
 
-  const taken = [...rpcs.requests.keys()].filter(
+  const taken = Array.filter(
+    rpcs.requests.keys(),
     (tag) =>
       erased.requests.has(tag) ||
-      binding.events.some(({ name }) => name === tag)
+      Array.some(binding.events, ({ name }) => name === tag)
   );
 
   if (Array.isArrayNonEmpty(taken)) {
     throw new Error(
-      `ActionEntity.make: the native rpcs of ${type}, ${taken.join(", ")}, are named after an action, an event type, an event's poll, subscribe or unsubscribe, or the entity's wake, ${wakeTag} (rename them)`
+      `ActionEntity.make: the native rpcs of ${type}, ${Array.join(taken, ", ")}, are named after an action, an event type, an event's poll, subscribe or unsubscribe, or the entity's wake, ${wakeTag} (rename them)`
     );
   }
 
@@ -551,10 +552,13 @@ const assertOutsideSqlTransactions = (
   sharding: Context.Context<Sharding.Sharding>
 ) =>
   Effect.gen(function* () {
-    const clients = [
-      yield* Effect.serviceOption(SqlClient.SqlClient),
-      Context.getOption(sharding, SqlClient.SqlClient),
-    ].flatMap(Option.toArray);
+    const clients = Array.flatMap(
+      [
+        yield* Effect.serviceOption(SqlClient.SqlClient),
+        Context.getOption(sharding, SqlClient.SqlClient),
+      ],
+      Option.toArray
+    );
 
     for (const sql of clients) {
       const transaction = yield* Effect.serviceOption(sql.transactionService);
@@ -625,7 +629,7 @@ const entityHandlersOf = (
       );
 
   return Object.fromEntries(
-    [...nativeOf(entity.protocol).requests.values()].map((rpc) => {
+    Array.map([...nativeOf(entity.protocol).requests.values()], (rpc) => {
       if (rpc._tag === wakeTag) {
         return [
           rpc._tag,
@@ -1018,7 +1022,8 @@ export function nativeClient(
   const sending = sendingWithin(entity.type, options);
   const library = libraryRpcsOf(entity.binding).requests;
 
-  const tags = [...entity.protocol.requests.keys()].filter(
+  const tags = Array.filter(
+    entity.protocol.requests.keys(),
     (tag) => !library.has(tag)
   );
 
@@ -1026,7 +1031,7 @@ export function nativeClient(
     const send = sending(entityId, clientFor(entityId));
 
     return Object.fromEntries(
-      tags.map((tag) => [
+      Array.map(tags, (tag) => [
         tag,
         (payload: unknown, callOptions?: CallOptions & QueueOptions) => {
           const answer = send(tag, payload, callOptions);
@@ -1157,7 +1162,7 @@ export const reaching = <
   const allowed = memoized(Effect.succeed<ErasedAuthorize>(Action.allowAll));
 
   return new Implementation([
-    ...binding.actions.map((action) =>
+    ...Array.map(binding.actions, (action) =>
       actionEntry(
         action,
         projected(reach, (reached) =>
@@ -1166,7 +1171,7 @@ export const reaching = <
         allowed
       )
     ),
-    ...binding.events.map((event) =>
+    ...Array.map(binding.events, (event) =>
       eventEntry(
         event,
         projected(reach, (reached) => Effect.sync(() => runOf(event, reached))),

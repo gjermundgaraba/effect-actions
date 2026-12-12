@@ -1,4 +1,4 @@
-import { Cause, Effect, Match, Predicate, Schema, Stream } from "effect";
+import { Array, Cause, Effect, Match, Predicate, Schema, Stream } from "effect";
 import { HttpClientError } from "effect/http";
 import { RpcClientError } from "effect/rpc";
 
@@ -49,7 +49,7 @@ export const isRpcTransient = Predicate.or(
           isTransient(new HttpClientError.HttpClientError({ reason: cause }))
       ),
       Match.tag("RpcClientDefect", ({ message }) =>
-        cutResponses.some((fragment) => message.includes(fragment))
+        Array.some(cutResponses, (fragment) => message.includes(fragment))
       ),
       Match.orElse(() => false)
     )
@@ -59,7 +59,8 @@ export const isUnknownTag = (tag: string) => {
   const message = `Unknown request tag: ${tag}`;
 
   return (cause: Cause.Cause<unknown>): boolean =>
-    cause.reasons.some(
+    Array.some(
+      cause.reasons,
       (reason) =>
         Cause.isDieReason(reason) &&
         (Predicate.hasProperty(reason.defect, "message")

@@ -1,4 +1,4 @@
-import { Array, Effect, Filter, Layer, Option } from "effect";
+import { Array, Effect, Filter, Layer, Option, pipe } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone, assertAuthentication } from "./caller.js";
@@ -75,20 +75,24 @@ const markingOthers = (
   contracts: ReadonlyArray<Pick<Contract, "name">>,
   names: ReadonlySet<string>
 ) =>
-  contracts
-    .map(({ name }) => (names.has(name) ? `${name} (another contract)` : name))
-    .join(", ");
+  pipe(
+    contracts,
+    Array.map(({ name }) =>
+      names.has(name) ? `${name} (another contract)` : name
+    ),
+    Array.join(", ")
+  );
 
 export const assertHeld = <C extends Pick<Contract, "name">>(
   { why, fix, holder }: (typeof notHeld)[keyof typeof notHeld],
   listed: readonly C[],
   held: readonly C[]
 ): void => {
-  const missing = listed.filter((contract) => !held.includes(contract));
+  const missing = Array.filter(listed, (contract) => !held.includes(contract));
 
   if (Array.isArrayNonEmpty(missing)) {
-    const names = new Set(held.map(({ name }) => name));
-    const sameName = missing.some(({ name }) => names.has(name));
+    const names = new Set(Array.map(held, ({ name }) => name));
+    const sameName = Array.some(missing, ({ name }) => names.has(name));
 
     throw new Error(
       `Listed in contracts, but ${why}: ${markingOthers(missing, names)} (${fix}${sameName ? `; one marked (another contract) is a contract of that name ${holder}` : ""})`
@@ -104,16 +108,16 @@ export interface Picked {
 
 const pickedOf = (entries: readonly Entry[]): Picked => ({
   entries,
-  actions: entries.flatMap((entry) =>
+  actions: Array.flatMap(entries, (entry) =>
     entry._tag === "Action" ? [entry.contract] : []
   ),
-  events: entries.flatMap((entry) =>
+  events: Array.flatMap(entries, (entry) =>
     entry._tag === "Event" ? [entry.contract] : []
   ),
 });
 
 const entriesOf = (served: Served): readonly Entry[] =>
-  Array.ensure(served).flatMap((app) => Implementation.entriesOf(app));
+  Array.flatMap(Array.ensure(served), (app) => Implementation.entriesOf(app));
 
 const pick = (
   entries: readonly Entry[],
@@ -126,10 +130,12 @@ const pick = (
   assertHeld(
     notHeld.byImplementation,
     listed,
-    entries.map(({ contract }) => contract)
+    Array.map(entries, ({ contract }) => contract)
   );
 
-  return pickedOf(entries.filter(({ contract }) => listed.includes(contract)));
+  return pickedOf(
+    Array.filter(entries, ({ contract }) => listed.includes(contract))
+  );
 };
 
 export const selectFrom = (
@@ -158,7 +164,9 @@ export const servingOf = <D extends Proving>(
   const picked =
     options.contracts === undefined
       ? pickedOf(
-          entriesOf(served).filter(({ contract }) => bound.includes(contract))
+          Array.filter(entriesOf(served), ({ contract }) =>
+            bound.includes(contract)
+          )
         )
       : pick(entriesOf(served), options.contracts);
 
@@ -174,7 +182,8 @@ export const servingOf = <D extends Proving>(
 
   return {
     ...picked,
-    authentication: [...actions, ...events].some(
+    authentication: Array.some(
+      [...actions, ...events],
       (contract) => contract.caller !== Anyone
     )
       ? binding.authentication
@@ -213,7 +222,10 @@ export const servedOf = (
 export const builderOf = (
   entries: readonly Entry[]
 ): Layer.Layer<never, unknown, unknown> =>
-  Layer.mergeAll(Layer.empty, ...entries.map(({ prepared }) => prepared.layer));
+  Layer.mergeAll(
+    Layer.empty,
+    ...Array.map(entries, ({ prepared }) => prepared.layer)
+  );
 
 export const provideServed =
   (entries: readonly Entry[]) =>

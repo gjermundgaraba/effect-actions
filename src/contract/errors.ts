@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema, SchemaIssue } from "effect";
+import { Array, Effect, Predicate, Schema, SchemaIssue } from "effect";
 
 const defaultedMessage = (fallback: string) =>
   Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(fallback)));
@@ -60,8 +60,8 @@ export class InvalidInput extends Schema.TaggedError<
   }: Schema.SchemaError): InvalidInput =>
     new InvalidInput({
       message,
-      issues: standardIssues(issue).issues.map((found) => ({
-        path: (found.path ?? []).map((segment) => {
+      issues: Array.map(standardIssues(issue).issues, (found) => ({
+        path: Array.map(found.path ?? [], (segment) => {
           const key = Predicate.isPropertyKey(segment) ? segment : segment.key;
 
           return Predicate.isSymbol(key) ? globalThis.String(key) : key;
