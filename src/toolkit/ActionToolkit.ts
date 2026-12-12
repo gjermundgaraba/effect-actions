@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema, SchemaGetter } from "effect";
+import { Effect, Match, Predicate, Schema, SchemaGetter } from "effect";
 import type { Context, Layer } from "effect";
 import { Prompt, Tool, Toolkit } from "effect/ai";
 
@@ -188,38 +188,37 @@ const filePartsOf = (lifted: readonly Lifted[]) =>
 const modelOutputOf = (success: Codec) => {
   const layout = liftOf(success);
 
-  switch (layout?._tag) {
-    case undefined: {
-      return undefined;
-    }
+  if (layout === undefined) {
+    return undefined;
+  }
 
-    case "Either": {
-      const isOtherwise = Schema.is(layout.otherwise);
+  return Match.valueTags(layout, {
+    Either: ({ fields, otherwise }) => {
+      const isOtherwise = Schema.is(otherwise);
 
       const encodeOtherwise = Schema.encodeUnknownSync(
-        Schema.toCodecJson(layout.otherwise)
+        Schema.toCodecJson(otherwise)
       );
 
       return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] =>
         isOtherwise(result)
           ? [jsonTextPartOf(encodeOtherwise(result))]
-          : filePartsOf(liftedFrom(layout.fields, result));
-    }
-
-    case "Media": {
+          : filePartsOf(liftedFrom(fields, result));
+    },
+    Media: ({ fields, rest }) => {
       const encodeRest =
-        layout.rest === undefined
+        rest === undefined
           ? undefined
-          : Schema.encodeUnknownSync(Schema.toCodecJson(layout.rest));
+          : Schema.encodeUnknownSync(Schema.toCodecJson(rest));
 
       return (result: ErasedValue): readonly Prompt.ToolModelOutputPart[] => [
         ...(encodeRest === undefined
           ? []
           : [Prompt.textPart({ text: JSON.stringify(encodeRest(result)) })]),
-        ...filePartsOf(liftedFrom(layout.fields, result)),
+        ...filePartsOf(liftedFrom(fields, result)),
       ];
-    }
-  }
+    },
+  });
 };
 
 const jsonToolOf = (action: Action.Any) => {

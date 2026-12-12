@@ -26,7 +26,35 @@ const probe = path.join(
   `probe-${process.pid}-${Date.now()}`
 );
 
+const openSwitch = `export const label = (kind: string) => {
+  switch (kind) {
+    case "a": { return 1; }
+
+    default: { return 2; }
+  }
+};
+`;
+
 const cases = [
+  {
+    name: "rejects even exhaustive switches in library code",
+    files: {
+      "src/contract/closed.ts": `export const label = (kind: "a" | "b") => {
+  switch (kind) {
+    case "a": { return 1; }
+
+    case "b": { return 2; }
+  }
+};
+`,
+      "packages/auth/src/auth/open.ts": openSwitch,
+      "tests/sample.ts": openSwitch,
+    },
+    findings: [
+      "packages/auth/src/auth/open.ts: effect-actions(dispatch-unions-exhaustively)",
+      "src/contract/closed.ts: effect-actions(dispatch-unions-exhaustively)",
+    ],
+  },
   {
     name: "counts Effect steps without treating constructors as transformations",
     files: {
