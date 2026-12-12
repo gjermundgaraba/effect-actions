@@ -28,6 +28,41 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "rejects literal failure reasons only for Effect APIs in library code",
+    files: {
+      "src/contract/send.ts":
+        'import { Effect as Fx } from "effect";\n\nexport const failed = Fx.fail("offline" as const);\n',
+      "src/contract/parse.ts":
+        'import { Result } from "effect";\n\nexport const refused = Result.fail(false);\n',
+      "packages/auth/src/auth/read.ts":
+        'import * as Stream from "effect/Stream";\n\nexport const missing = Stream.fail(-1);\n',
+      "packages/auth/src/auth/check.ts":
+        'import { fail as reject } from "effect/Effect";\n\nexport const invalid = (id: string) => reject(`Invalid ${id}`);\n',
+      "src/contract/allowed.ts": [
+        'import { Cause, Effect } from "effect";',
+        "",
+        'export const cause = Cause.fail("offline");',
+        "",
+        'export const refused = Effect.fail({ _tag: "Refused" });',
+        "",
+        'export const defect = Effect.die("bug");',
+        "",
+        "export const signal = Effect.fail(undefined);",
+        "",
+        "export const local = (Stream: { readonly fail: (code: number) => string }) => Stream.fail(1);",
+        "",
+      ].join("\n"),
+      "tests/sample.ts":
+        'import { Effect } from "effect";\n\nexport const fixture = Effect.fail("offline");\n',
+    },
+    findings: [
+      "packages/auth/src/auth/check.ts: effect-actions(no-literal-failures)",
+      "packages/auth/src/auth/read.ts: effect-actions(no-literal-failures)",
+      "src/contract/parse.ts: effect-actions(no-literal-failures)",
+      "src/contract/send.ts: effect-actions(no-literal-failures)",
+    ],
+  },
+  {
     name: "requires names for repeated primitive arguments after the subject in each library",
     files: {
       "src/contract/send.ts":

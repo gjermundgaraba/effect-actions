@@ -65,7 +65,95 @@ const namedParameters = defineRule({
   },
 });
 
+const failureModules = new Set(["Effect", "Stream", "Result"]);
+
+const isLiteralFailure = (node: ESTree.Node): boolean => {
+  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
+    return isLiteralFailure(node.expression);
+  }
+
+  return (
+    node.type === "Literal" ||
+    node.type === "TemplateLiteral" ||
+    (node.type === "UnaryExpression" &&
+      (node.operator === "-" || node.operator === "+") &&
+      node.argument.type === "Literal")
+  );
+};
+
+const noLiteralFailures = defineRule({
+  create(context) {
+    const isFail = (callee: ESTree.CallExpression["callee"]) => {
+      const direct = callee.type === "Identifier";
+
+      if (
+        !direct &&
+        (callee.type !== "MemberExpression" ||
+          callee.computed ||
+          callee.property.name !== "fail")
+      ) {
+        return false;
+      }
+
+      const target = direct ? callee : callee.object;
+
+      if (target.type !== "Identifier") {
+        return false;
+      }
+
+      const binding = context.sourceCode
+        .getScope(target)
+        .references.find(({ identifier }) => identifier === target)?.resolved
+        ?.defs[0];
+
+      if (
+        binding?.type !== "ImportBinding" ||
+        binding.parent?.type !== "ImportDeclaration"
+      ) {
+        return false;
+      }
+
+      const source = binding.parent.source.value;
+
+      const imported =
+        binding.node.type === "ImportSpecifier" &&
+        binding.node.imported.type === "Identifier"
+          ? binding.node.imported.name
+          : undefined;
+
+      if (source === "effect") {
+        return (
+          !direct && imported !== undefined && failureModules.has(imported)
+        );
+      }
+
+      return (
+        source.startsWith("effect/") &&
+        failureModules.has(source.slice("effect/".length)) &&
+        (direct
+          ? imported === "fail"
+          : binding.node.type === "ImportNamespaceSpecifier")
+      );
+    };
+
+    return {
+      CallExpression({ callee, arguments: [reason] }) {
+        if (reason && isLiteralFailure(reason) && isFail(callee)) {
+          context.report({
+            node: reason,
+            message:
+              "Fail with a tagged error so callers can distinguish the reason by its tag.",
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
-  rules: { "named-parameters": namedParameters },
+  rules: {
+    "named-parameters": namedParameters,
+    "no-literal-failures": noLiteralFailures,
+  },
 });
