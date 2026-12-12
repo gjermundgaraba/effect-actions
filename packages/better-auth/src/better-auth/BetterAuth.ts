@@ -200,18 +200,28 @@ export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
 const http = Symbol("effect-actions-better-auth/http");
 
-type Handler<R = never> = Effect.Effect<
+type Handler = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   HttpServerError.HttpServerError,
-  HttpServerRequest.HttpServerRequest | R
+  HttpServerRequest.HttpServerRequest
 >;
 
 /** The instance and its calls in the context of the calling Effect. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
+  /**
+   * Serves one request through Better Auth. To mount selected endpoints, resolve
+   * `const { handler } = yield* Auth` when building the routes and pass it to
+   * `HttpRouter.add("POST", "/api/auth/sign-out", handler)`. Each call reads its own request.
+   *
+   * **Gotchas**
+   *
+   * - With `BetterAuth.database`, serving HTTP inside a transaction on the same client dies before dispatch. Better Auth's HTTP handler runs after hooks independently of that transaction. Use `api` inside a transaction.
+   * - An OAuth server also needs its metadata route at `/.well-known/oauth-authorization-server` followed by the issuer's path.
+   */
+  readonly handler: Handler;
   readonly [http]: {
-    readonly handler: Handler;
     readonly basePath: string;
     readonly sessionCookie: string;
   };
@@ -268,8 +278,8 @@ const make = <A extends Instance>(instance: A) =>
 
     return {
       instance,
+      handler: handlerOf(instance, sql),
       [http]: {
-        handler: handlerOf(instance, sql),
         basePath,
         sessionCookie: context.authCookies.sessionToken.name,
       },
@@ -368,16 +378,6 @@ export type ServiceClass<
     Self
   >;
   /**
-   * Serves one request through Better Auth, for mounting only the endpoints an application uses
-   * with `HttpRouter.add("POST", "/api/auth/sign-out", Auth.handler)`. Provide `Auth.layer` around the server.
-   *
-   * **Gotchas**
-   *
-   * - With `BetterAuth.database`, serving HTTP inside a transaction on the same client dies before dispatch. Better Auth's HTTP handler runs after hooks independently of that transaction. Use `api` inside a transaction.
-   * - An OAuth server also needs its metadata route at `/.well-known/oauth-authorization-server` followed by the issuer's path.
-   */
-  readonly handler: Handler<Self>;
-  /**
    * Mounts `handler` for every endpoint of the instance and its plugins under Better Auth's
    * resolved base URL path, plus the OAuth authorization server's metadata at the root.
    * A request-dependent host uses `basePath`, which defaults to `/api/auth`.
@@ -419,9 +419,8 @@ export const Service =
       layer: Layer.effect(Tag, built),
       migrate: Tag.use(migrate),
       pending: Tag.use(pending),
-      handler: Tag.use((auth) => auth[http].handler),
       routes: Layer.unwrap(
-        Tag.useSync(({ [http]: { basePath, handler } }) => {
+        Tag.useSync(({ handler, [http]: { basePath } }) => {
           const base = basePath.replaceAll(/^\/+|\/+$/gu, "");
 
           return Layer.mergeAll(

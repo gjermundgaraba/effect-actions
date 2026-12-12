@@ -7,7 +7,7 @@ import type { JWTPayload } from "better-auth";
 import { organization } from "better-auth/plugins";
 import type { Layer } from "effect";
 import { Effect } from "effect";
-import type { HttpRouter } from "effect/http";
+import type { HttpRouter, HttpServerRequest } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
 
 import { CurrentUser } from "../support/app.js";
@@ -16,6 +16,10 @@ class Auth extends BetterAuth.Service<Auth>()(
   "test/Typed",
   betterAuth({ plugins: [organization()] })
 ) {}
+
+expectTypeOf<
+  Effect.Services<typeof Auth.Service.handler>
+>().toEqualTypeOf<HttpServerRequest.HttpServerRequest>();
 
 const principal = (user: { readonly id: string }) => user.id;
 

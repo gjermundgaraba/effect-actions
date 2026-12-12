@@ -51,7 +51,7 @@ The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over 
 
 Pass the instance returned by `betterAuth(...)` directly so TypeScript keeps its plugin endpoints and session fields. If you wrap it, preserve `$context` with its string `baseURL`. The same `BetterAuth.Instance` works with `OAuth.accessToken`.
 
-`Auth.layer` builds the instance and awaits its `$context`. Mount `Auth.routes` for all Better Auth endpoints, including plugin endpoints and OAuth discovery. To serve only selected endpoints, register each with `HttpRouter.add("POST", "/api/auth/sign-out", Auth.handler)` and provide `Auth.layer` around the server. Use the path Better Auth resolves from its base URL.
+`Auth.layer` builds the instance and awaits its `$context`. Mount `Auth.routes` for all Better Auth endpoints, including plugin endpoints and OAuth discovery. To serve only selected endpoints, resolve `const { handler } = yield* Auth` inside `Layer.unwrap` when building the routes. Register each with `HttpRouter.add("POST", "/api/auth/sign-out", handler)` using the path Better Auth resolves from its base URL. Provide `Auth.layer` to the route layer. Each request supplies its own headers and context.
 
 Write Better Auth's hooks and callbacks, such as `databaseHooks`, email senders and plugin callbacks, as Effects: yield `BetterAuth.callback<R>()` in the Effect building the instance, and wrap each with the `run` it gives. A callback runs with the services the instance was built with, `R`, overlaid with the request's when Better Auth calls it during one; `BetterAuth.HookRefusal` answers the caller 403 with its code, as a `before` hook refusing a sign-up, which then saves no user.
 
@@ -160,7 +160,7 @@ Bind the actions with the served descriptor and provide the provider, as [better
 
 `BetterAuth.database` shares the application's SQLite or Postgres `SqlClient`. Inside `sql.withTransaction`, call endpoints through `api` and return their result directly. To use the adapter, call `api((_, context) => context.internalAdapter.deleteUserSessions(id))`. The call runs in a savepoint. After hooks wait for the outer commit and are discarded on rollback.
 
-Mount `Auth.routes` and `Auth.handler` outside transactions on that client. Better Auth manages its own HTTP hook queue, so the handler rejects a nested request before any writes. A `before` hook written with `BetterAuth.callback` joins Better Auth's transaction.
+Mount `Auth.routes` and the service’s `handler` outside transactions on that client. Better Auth manages its own HTTP hook queue, so the handler rejects a nested request before any writes. A `before` hook written with `BetterAuth.callback` joins Better Auth's transaction.
 
 `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema. To review a schema change before it runs, such as a new plugin's or an upgrade's, read `Auth.pending`, the SQL `migrate` would run as an `Option`, and fail startup while it is `Some`, shipping the change as a migration of the application's own. Built on a `SqlClient` of its own, such as a separate file, Better Auth keeps to that database, and joins no transaction of the application's.
 
