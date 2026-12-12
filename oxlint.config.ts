@@ -38,6 +38,19 @@ const lint: ReturnType<typeof config> = config({
   overrides: [
     { env: { browser: true }, files: ["**/src/browser.ts"] },
     {
+      files: ["src/**/*.ts", "packages/*/src/**/*.ts"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            object: "Date",
+            property: "now",
+            message: "Use Clock.currentTimeMillis so tests can control time.",
+          },
+        ],
+      },
+    },
+    {
       files: [
         "src/cli/{ActionCli,commands}.ts",
         "src/contract/{Action,call,client,options,watch}.ts",
