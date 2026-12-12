@@ -109,13 +109,14 @@ export const keepingAnswers = (
 
   const running = new Map<string, Deferred.Deferred<undefined>>();
 
-  const run = (
-    id: string,
-    key: string,
-    digest: string,
-    answer: Effect.Effect<ErasedValue, ErasedValue, unknown>
-  ): Effect.Effect<ErasedValue, ErasedValue, unknown> =>
+  const run = (request: {
+    readonly id: string;
+    readonly key: string;
+    readonly digest: string;
+    readonly answer: Effect.Effect<ErasedValue, ErasedValue, unknown>;
+  }): Effect.Effect<ErasedValue, ErasedValue, unknown> =>
     Effect.gen(function* () {
+      const { id, key, digest, answer } = request;
       const first = running.get(id);
 
       if (first !== undefined) {
@@ -125,7 +126,7 @@ export const keepingAnswers = (
           })
         );
 
-        return yield* run(id, key, digest, answer);
+        return yield* run(request);
       }
 
       const claim = Deferred.makeUnsafe<undefined>();
@@ -196,7 +197,7 @@ export const keepingAnswers = (
         ),
         Effect.flatMap(canonicalInput(action.input, input), sha256Hex),
       ]),
-      ([id, digest]) => run(`${action.name}/${id}`, key, digest, answer)
+      ([id, digest]) => run({ id: `${action.name}/${id}`, key, digest, answer })
     );
   };
 };

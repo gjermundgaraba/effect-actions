@@ -84,12 +84,11 @@ export const makeReceiver = (path: `/${string}`) =>
 
       const text = yield* Effect.orElseSucceed(request.text, () => "");
 
-      const expected = yield* standardWebhooksSignature(
-        [place.key],
-        id,
+      const expected = yield* standardWebhooksSignature([place.key], {
+        webhookId: id,
         timestamp,
-        text
-      );
+        body: text,
+      });
 
       if (!signatures.some((each) => constantTimeEqual(each, expected))) {
         return unauthorized;

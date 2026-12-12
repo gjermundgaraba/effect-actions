@@ -25,6 +25,7 @@ const lintingProbes = process.env["LINT_PROBE"] !== undefined;
 
 const lint: ReturnType<typeof config> = config({
   env: { browser: false },
+  jsPlugins: ["./tools/oxlint/plugin.ts"],
   testBlocks: [
     "it.effect",
     "it.effect.prop",
@@ -37,8 +38,15 @@ const lint: ReturnType<typeof config> = config({
   ignorePatterns: lintingProbes ? [] : ["tools/oxlint/tests/probe-*/**"],
   overrides: [
     {
-      files: ["src/**/*.ts", "packages/*/src/**/*.ts"],
-      rules: { "effecttsgo/yield-in-call-argument": "error" },
+      files: [
+        ...sourceOrLintProbe("**/*.ts"),
+        "packages/*/src/**/*.ts",
+        "tools/oxlint/tests/probe-*/*/packages/*/src/**/*.ts",
+      ],
+      rules: {
+        "effect-actions/named-parameters": "error",
+        "effecttsgo/yield-in-call-argument": "error",
+      },
     },
     { env: { browser: true }, files: ["**/src/browser.ts"] },
     {

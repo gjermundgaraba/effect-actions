@@ -198,11 +198,15 @@ export interface Endpoint<R = unknown> {
   readonly refusedWith: Action.Errors;
 }
 
+interface Call {
+  readonly method: string;
+  readonly name: string;
+  readonly params: { readonly [key: string]: Schema.Json };
+}
+
 export const sent = <R>(
   { http, url, refusedWith }: Endpoint<R>,
-  method: string,
-  name: string,
-  params: { readonly [key: string]: Schema.Json }
+  { method, name, params }: Call
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, unknown, R> =>
   Effect.filterOrElse(
     http.execute(request(method, { name, ...params }, { url })),
@@ -223,14 +227,13 @@ export const sent = <R>(
 
 export const exchange = <A, R>(
   endpoint: Endpoint<R>,
-  method: string,
-  name: string,
-  params: { readonly [key: string]: Schema.Json },
+  call: Call,
   decodeReply: (message: string) => Option.Option<A>,
   sink?: Reporting
 ): Effect.Effect<{ readonly reply: A; readonly body: string }, unknown, R> =>
   Effect.gen(function* () {
-    const response = yield* sent(endpoint, method, name, params);
+    const { method, name } = call;
+    const response = yield* sent(endpoint, call);
     const messages = yield* bodyOf(method, name, response, sink);
 
     const body = messages.join("\n");

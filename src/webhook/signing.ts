@@ -21,14 +21,19 @@ const hmac = (key: Uint8Array, content: string) =>
     );
   });
 
+export interface Envelope {
+  readonly webhookId: string;
+  readonly body: string;
+}
+
 export const standardWebhooksSignature = (
   keys: readonly Uint8Array[],
-  id: string,
-  timestamp: number,
-  body: string
+  { webhookId, timestamp, body }: Envelope & { readonly timestamp: number }
 ): Effect.Effect<string> =>
   Effect.map(
-    Effect.forEach(keys, (key) => hmac(key, `${id}.${timestamp}.${body}`)),
+    Effect.forEach(keys, (key) =>
+      hmac(key, `${webhookId}.${timestamp}.${body}`)
+    ),
     (signed) => signed.map((bytes) => `v1,${Base64.encode(bytes)}`).join(" ")
   );
 

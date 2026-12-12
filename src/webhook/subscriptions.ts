@@ -41,6 +41,7 @@ import { attempt, challenged } from "./attempt.js";
 import { delivering, healthTransition, iso, statusOf } from "./health.js";
 import type { Health, HealthEvent } from "./health.js";
 import { randomToken, subscriptionId } from "./signing.js";
+import type { Envelope } from "./signing.js";
 import type { Storage, Stored } from "./stored.js";
 
 export interface Policy {
@@ -386,7 +387,7 @@ const makeDelivery = (
       return registry.kept(subscription);
     });
 
-  const post = (subscription: Held, webhookId: string, body: string) =>
+  const post = (subscription: Held, { webhookId, body }: Envelope) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.provideContext(
         attempt(
@@ -416,12 +417,11 @@ const makeDelivery = (
 
   const attempted = (
     subscription: Held,
-    webhookId: string,
-    body: string
+    envelope: Envelope
   ): Effect.Effect<boolean> =>
     retried(subscription).pipe(
       Effect.andThen(unexpired(subscription)),
-      Effect.andThen(post(subscription, webhookId, body)),
+      Effect.andThen(post(subscription, envelope)),
       Effect.as(true),
       Effect.catch(({ category, final }) =>
         Effect.gen(function* () {
@@ -435,14 +435,14 @@ const makeDelivery = (
           });
 
           return subscription.health._tag === "Failing"
-            ? yield* attempted(subscription, webhookId, body)
+            ? yield* attempted(subscription, envelope)
             : false;
         })
       )
     );
 
-  const delivered = (subscription: Held, webhookId: string, body: string) =>
-    Effect.flatMap(attempted(subscription, webhookId, body), (accepted) => {
+  const delivered = (subscription: Held, envelope: Envelope) =>
+    Effect.flatMap(attempted(subscription, envelope), (accepted) => {
       if (accepted) {
         return Effect.as(
           Effect.flatMap(Clock.currentTimeMillis, (at) =>
@@ -459,11 +459,10 @@ const makeDelivery = (
 
   const gapped = (subscription: Held, cursor: string | null) =>
     Effect.flatMap(randomToken, (token) =>
-      delivered(
-        subscription,
-        `msg_gap_${token}`,
-        JSON.stringify({ type: "gap", cursor })
-      )
+      delivered(subscription, {
+        webhookId: `msg_gap_${token}`,
+        body: JSON.stringify({ type: "gap", cursor }),
+      })
     );
 
   const deliverTo = (
@@ -522,7 +521,12 @@ const makeDelivery = (
               return yield* skipped(occurrence.cursor);
             }
 
-            if (yield* delivered(subscription, occurrence.eventId, body)) {
+            if (
+              yield* delivered(subscription, {
+                webhookId: occurrence.eventId,
+                body,
+              })
+            ) {
               return yield* moved(occurrence.cursor);
             }
 
@@ -540,11 +544,10 @@ const makeDelivery = (
     }
 
     return Effect.flatMap(randomToken, (token) =>
-      post(
-        subscription,
-        `msg_terminated_${token}`,
-        JSON.stringify({ type: "terminated", error: sentError(refusal) })
-      ).pipe(
+      post(subscription, {
+        webhookId: `msg_terminated_${token}`,
+        body: JSON.stringify({ type: "terminated", error: sentError(refusal) }),
+      }).pipe(
         Effect.retry({
           schedule: terminatedEnvelopeRetries,
           while: (failure) => !failure.final,
