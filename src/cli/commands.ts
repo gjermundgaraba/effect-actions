@@ -395,12 +395,12 @@ export const watchCommand = <E, R>(
   return Command.make(
     event.name,
     { input: flags, cursor },
-    ({ input, cursor: from }) =>
+    ({ input, cursor: maybeCursor }) =>
       Console.consoleWith((stdout) =>
         decode(input).pipe(
           Effect.flatMap((value) =>
             Stream.runForEach(
-              watch(value, Option.getOrUndefined(from)),
+              watch(value, Option.getOrUndefined(maybeCursor)),
               (received) =>
                 encode(received).pipe(
                   Effect.orDie,

@@ -165,10 +165,10 @@ export const answerFrom = <E, R>(
     Stream.runFoldEffect(
       stream,
       () => Option.none<unknown>(),
-      (final, element) =>
+      (maybeFinal, element) =>
         Progressed.$is("Final")(element)
           ? Effect.succeedSome(element.value)
-          : Effect.as(report(element.value), final)
+          : Effect.as(report(element.value), maybeFinal)
     ),
     Option.match({ onNone: () => endedEarly, onSome: Effect.succeed })
   );

@@ -148,11 +148,11 @@ export const keepingAnswers = (
           });
         }
 
-        const replayed =
+        const maybeReplay =
           kept === undefined ? Option.none() : decodeOutcome(kept.outcome);
 
-        if (Option.isSome(replayed)) {
-          return yield* replayed.value;
+        if (Option.isSome(maybeReplay)) {
+          return yield* maybeReplay.value;
         }
 
         const exit = yield* Effect.exit(answer);
@@ -165,14 +165,14 @@ export const keepingAnswers = (
               Cause.isFailReason(reason) && !isTransientFailure(reason.error)
           );
 
-        const json = keeps
+        const maybeOutcomeJson = keeps
           ? yield* Effect.option(encodeOutcome(exit))
           : Option.none();
 
-        if (Option.isSome(json)) {
+        if (Option.isSome(maybeOutcomeJson)) {
           yield* store.set(id, {
             input: digest,
-            outcome: json.value,
+            outcome: maybeOutcomeJson.value,
             at: yield* Clock.currentTimeMillis,
           });
         }

@@ -111,9 +111,9 @@ export const recordStepUp = <A, E, R>(
 ): Effect.Effect<A, E, R> =>
   Effect.tapError(call, (error) =>
     isStepUp(error)
-      ? Effect.flatMap(Effect.serviceOption(SteppedUpRefusal), (slot) =>
-          Option.isSome(slot)
-            ? Ref.set(slot.value, Option.some(error))
+      ? Effect.flatMap(Effect.serviceOption(SteppedUpRefusal), (maybeSlot) =>
+          Option.isSome(maybeSlot)
+            ? Ref.set(maybeSlot.value, Option.some(error))
             : Effect.void
         )
       : Effect.void
@@ -143,13 +143,13 @@ export const answerStepUp = <E, R>(
       Effect.provideService(route, SteppedUpRefusal, slot)
     );
 
-    const refused = yield* Ref.get(slot);
+    const maybeRefusal = yield* Ref.get(slot);
 
     const diedOrInterruptedAfterRefusal =
       Exit.isFailure(exit) &&
       (Cause.hasDies(exit.cause) || Cause.hasInterrupts(exit.cause));
 
-    return Option.isSome(refused) && !diedOrInterruptedAfterRefusal
-      ? answer(refused.value, metadataUrl)
+    return Option.isSome(maybeRefusal) && !diedOrInterruptedAfterRefusal
+      ? answer(maybeRefusal.value, metadataUrl)
       : yield* exit;
   });

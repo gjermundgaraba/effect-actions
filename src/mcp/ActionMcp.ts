@@ -494,13 +494,13 @@ const servableEventsOf = (
 ): HashMap.HashMap<string, EventSchemas> => {
   assertOnce("MCP event", events);
 
-  const reserved = Array.findFirst(events, ({ name }) =>
+  const maybeReservedEvent = Array.findFirst(events, ({ name }) =>
     name.startsWith("mcp.")
   );
 
-  if (Option.isSome(reserved)) {
+  if (Option.isSome(maybeReservedEvent)) {
     throw new Error(
-      `MCP event name starts with "mcp.", which MCP keeps for its own events: ${reserved.value.name} (rename it, or serve it on another surface)`
+      `MCP event name starts with "mcp.", which MCP keeps for its own events: ${maybeReservedEvent.value.name} (rename it, or serve it on another surface)`
     );
   }
 

@@ -37,6 +37,41 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "names Effect Option bindings once and leaves unwrapped values and fields alone",
+    files: {
+      "src/contract/created.ts":
+        'import { Option as O } from "effect";\n\nconst user = O.some("Ada");\n\nexport const found = O.isSome(user);\n',
+      "src/contract/consumed.ts":
+        'import { Option } from "effect";\n\nconst read = () => Option.some(1);\n\nconst count = read();\n\nexport const value = Option.getOrUndefined(count);\n',
+      "packages/auth/src/auth/read.ts":
+        'import type { Option } from "effect/Option";\n\nexport const show = (item: Option<string>) => item._tag;\n',
+      "src/contract/allowed.ts": [
+        'import { Array, Option } from "effect";',
+        "",
+        "export interface Item { readonly name?: string; readonly id: Option.Option<string> }",
+        "",
+        "const maybeFirst = Array.findFirst([1, 2], (n) => n > 0);",
+        "",
+        "export const first = Option.getOrUndefined(maybeFirst);",
+        "",
+        "export const positive = Array.findFirst<number>((n) => n > 0);",
+        "",
+        "export const label = Option.getOrElse(() => 'unknown');",
+        "",
+        "export const present = (input: unknown) => Option.isOption(input) && Option.isSome(input);",
+      ].join("\n"),
+      "src/contract/local.ts":
+        "const Option = { some: (n: number) => [n] };\n\nexport const list = Option.some(1);\n",
+      "tests/sample.ts":
+        'import { Option } from "effect";\n\nexport const user = Option.some("Ada");\n',
+    },
+    findings: [
+      "packages/auth/src/auth/read.ts: effect-actions(name-option-bindings-maybe)",
+      "src/contract/consumed.ts: effect-actions(name-option-bindings-maybe)",
+      "src/contract/created.ts: effect-actions(name-option-bindings-maybe)",
+    ],
+  },
+  {
     name: "prefers Effect helpers for array methods in library code",
     files: {
       "src/contract/items.ts":
@@ -76,15 +111,15 @@ const cases = [
     name: "counts Effect steps without treating constructors as transformations",
     files: {
       "src/contract/chain.ts":
-        'import { Option } from "effect";\n\nexport const result = (x: Option.Option<number>) => x.pipe(Option.map((n) => n + 1)).pipe(Option.getOrUndefined);\n',
+        'import { Option } from "effect";\n\nexport const result = (maybeX: Option.Option<number>) => maybeX.pipe(Option.map((n) => n + 1)).pipe(Option.getOrUndefined);\n',
       "src/contract/mixed.ts":
-        'import { Option } from "effect";\n\nexport const result = (x: Option.Option<number>) => Option.map(x, (n) => n + 1).pipe(Option.map((n) => n * 2), Option.getOrUndefined);\n',
+        'import { Option } from "effect";\n\nexport const result = (maybeX: Option.Option<number>) => Option.map(maybeX, (n) => n + 1).pipe(Option.map((n) => n * 2), Option.getOrUndefined);\n',
       "src/contract/nested.ts":
         'import { Array } from "effect";\n\nexport const visible = (xs: readonly number[]) => Array.map(Array.filter(xs, (x) => x > 0), (x) => x + 1);\n',
       "src/contract/single.ts":
         'import { Stream as S } from "effect";\n\nexport const head = (stream: S.Stream<string>) => stream.pipe(S.runHead);\n',
       "packages/auth/src/auth/one.ts":
-        'import { pipe as apply, Option } from "effect";\n\nexport const next = (x: Option.Option<number>) => apply(x, Option.map((n) => n + 1));\n',
+        'import { pipe as apply, Option } from "effect";\n\nexport const next = (maybeX: Option.Option<number>) => apply(maybeX, Option.map((n) => n + 1));\n',
       "src/contract/allowed.ts": [
         'import { Effect, Option, Schema } from "effect";',
         "",
@@ -92,7 +127,7 @@ const cases = [
         "",
         "export const next = (x: number) => Option.map(Option.some(x), (n) => n + 1);",
         "",
-        "export const result = (x: Option.Option<number>) => x.pipe(Option.map((n) => n + 1), Option.getOrUndefined);",
+        "export const result = (maybeX: Option.Option<number>) => maybeX.pipe(Option.map((n) => n + 1), Option.getOrUndefined);",
         "",
         "export const loaded = Effect.gen(function* () {",
         "  const value = yield* Effect.succeed(1);",
@@ -212,7 +247,7 @@ const cases = [
       "src/contract/cache.ts":
         'import { filter as keep } from "effect/Array";\n\nexport class Cache {\n  readonly seen = new Set<number>();\n\n  select(ids: readonly number[]) {\n    return keep(ids, (id) => this.seen.delete(id));\n  }\n}\n',
       "src/contract/count.ts":
-        "import { Array } from 'effect';\n\nlet count = 0;\n\nexport const first = Array.findFirst([1, 2], () => {\n  count += 1;\n\n  return count > 1;\n});\n",
+        "import { Array } from 'effect';\n\nlet count = 0;\n\nexport const maybeFirst = Array.findFirst([1, 2], () => {\n  count += 1;\n\n  return count > 1;\n});\n",
       "src/contract/items.ts":
         "import { Array } from 'effect';\n\nexport const active = Array.filter([{ active: false }], (item) => {\n  item.active = true;\n\n  return item.active;\n});\n",
       "packages/auth/src/auth/seen.ts":
@@ -222,7 +257,7 @@ const cases = [
         "",
         "const seen = new Set<number>();",
         "",
-        "export const remove = O.some((id: number) => seen.delete(id));",
+        "export const maybeRemove = O.some((id: number) => seen.delete(id));",
         "",
         "export const known = Array.every([1, 2], (id) => seen.has(id));",
         "",

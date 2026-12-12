@@ -313,9 +313,9 @@ export const appended = <
   check: (input, cursor) =>
     Effect.gen(function* () {
       const last = yield* newest(input);
-      const from = Option.filter(appendedId(cursor), (at) => at <= last);
+      const maybeFrom = Option.filter(appendedId(cursor), (at) => at <= last);
 
-      if (Option.isNone(from)) {
+      if (Option.isNone(maybeFrom)) {
         return {
           events: [],
           cursor: globalThis.String(last),
@@ -324,13 +324,15 @@ export const appended = <
         };
       }
 
-      if (from.value === last) {
+      const { value: from } = maybeFrom;
+
+      if (from === last) {
         return { events: [], cursor: globalThis.String(last), nextPoll };
       }
 
-      const read = yield* after(input, from.value);
+      const read = yield* after(input, from);
       const lastItem = read.items.at(-1);
-      const reached = lastItem === undefined ? from.value : id(lastItem);
+      const reached = lastItem === undefined ? from : id(lastItem);
       const through = Math.max(read.through ?? reached, reached);
 
       return {
@@ -339,7 +341,7 @@ export const appended = <
           data,
         })),
         cursor: globalThis.String(through),
-        hasMore: read.hasMore === true && through > from.value,
+        hasMore: read.hasMore === true && through > from,
         nextPoll,
       };
     }),

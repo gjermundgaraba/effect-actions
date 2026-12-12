@@ -13,14 +13,14 @@ const pollingRefused = ({ event }: Feed) =>
 export const heldWebhooks = Effect.fnUntraced(function* (
   feeds: readonly Feed[]
 ) {
-  const webhooks = yield* servingWebhooks(
+  const maybeWebhooks = yield* servingWebhooks(
     Array.filter(feeds, ({ polls }) => !polls)
   );
 
   return (feed: Feed): WebhookAnswers => {
-    const answers = webhookAnswers(feed, webhooks);
+    const answers = webhookAnswers(feed, maybeWebhooks);
 
-    return !feed.polls || Option.isNone(webhooks)
+    return !feed.polls || Option.isNone(maybeWebhooks)
       ? answers
       : {
           ...answers,

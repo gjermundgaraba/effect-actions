@@ -733,7 +733,7 @@ export function layer(
     Effect.gen(function* () {
       const { bound, feeds } = yield* servedOf(entries, authentication);
 
-      const webhooks = yield* servingWebhooks(feeds);
+      const maybeWebhooks = yield* servingWebhooks(feeds);
 
       const provider =
         authentication === undefined
@@ -769,7 +769,10 @@ export function layer(
           ];
 
           if (offersWebhook(feed.event)) {
-            const { subscribe, unsubscribe } = webhookAnswers(feed, webhooks);
+            const { subscribe, unsubscribe } = webhookAnswers(
+              feed,
+              maybeWebhooks
+            );
 
             routes.push(
               [

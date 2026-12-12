@@ -99,12 +99,12 @@ export const sqlStorage = <A>(
               value === null
                 ? Effect.succeedNone
                 : Effect.option(decode(value)),
-              (decoded) =>
+              (maybeDecoded) =>
                 [
                   seq,
                   {
                     at,
-                    logged: decoded.pipe(
+                    logged: maybeDecoded.pipe(
                       Option.map((kept) => ({
                         value: kept,
                         key: key ?? undefined,

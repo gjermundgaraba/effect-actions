@@ -111,8 +111,8 @@ const preparedOf = <B>(
   const prepared = projected(built, (value) =>
     Effect.map(Effect.service(authorizer.key), (before) => ({
       built: value,
-      admit: Effect.flatMap(Effect.serviceOption(caller), (identity) =>
-        Option.isSome(identity)
+      admit: Effect.flatMap(Effect.serviceOption(caller), (maybeIdentity) =>
+        Option.isSome(maybeIdentity)
           ? Effect.suspend(() => before(contract))
           : Effect.fail(new Unauthenticated())
       ),

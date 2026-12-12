@@ -96,15 +96,17 @@ export const makeReceiver = (path: `/${string}`) =>
         return unauthorized;
       }
 
-      const body = decodeBody(text);
+      const maybeBody = decodeBody(text);
 
-      if (Option.isNone(body)) {
+      if (Option.isNone(maybeBody)) {
         return HttpServerResponse.empty({ status: 400 });
       }
 
-      if (body.value["type"] === "verification") {
+      const { value: body } = maybeBody;
+
+      if (body["type"] === "verification") {
         return HttpServerResponse.jsonUnsafe({
-          challenge: body.value["challenge"],
+          challenge: body["challenge"],
         });
       }
 
@@ -112,7 +114,7 @@ export const makeReceiver = (path: `/${string}`) =>
         return HttpServerResponse.empty();
       }
 
-      if (!place.offer(body.value)) {
+      if (!place.offer(body)) {
         return HttpServerResponse.empty({ status: 503 });
       }
 
