@@ -39,7 +39,9 @@ const cases = [
       "packages/auth/src/auth/check.ts":
         'import { fail as reject } from "effect/Effect";\n\nexport const invalid = (id: string) => reject(`Invalid ${id}`);\n',
       "src/contract/allowed.ts": [
-        'import { Effect } from "effect";',
+        'import { Cause, Effect } from "effect";',
+        "",
+        'export const cause = Cause.fail("offline");',
         "",
         'export const refused = Effect.fail({ _tag: "Refused" });',
         "",
