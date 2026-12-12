@@ -1,6 +1,6 @@
 # kitchen-sink
 
-A multi-tenant issue tracker. Members of a workspace file, discuss and close issues, and attach screenshots, over HTTP, MCP, Effect RPC, a CLI and an assistant, in process and behind a route. Operators suspend workspaces on a second port, or from a console on the host.
+A multi-tenant issue tracker. Members file, discuss and close issues and attach screenshots over HTTP, Effect RPC or the CLI. MCP tools can retrieve attachments. The assistant can list and read issues and, with approval, comment on them or close them. Operators suspend workspaces on a second port, or from a console on the host.
 
 The [index](#index) maps each export and option to the file that shows it.
 
