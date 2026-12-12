@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Match, Option, Predicate, Schema } from "effect";
+import { Array, Effect, Match, Option, Predicate, Schema } from "effect";
 import type { DateTime, Duration, Schedule, Scope, Stream } from "effect";
 
 import type * as Action from "./Action.js";
@@ -277,12 +277,12 @@ export interface AppendedOptions<
 }
 
 const appendedId = (cursor: string | null): Option.Option<number> => {
-  const id = Number(cursor);
+  const id = globalThis.Number(cursor);
 
   return cursor !== null &&
-    Number.isSafeInteger(id) &&
+    globalThis.Number.isSafeInteger(id) &&
     id >= 0 &&
-    String(id) === cursor
+    globalThis.String(id) === cursor
     ? Option.some(id)
     : Option.none();
 };
@@ -318,14 +318,14 @@ export const appended = <
       if (Option.isNone(from)) {
         return {
           events: [],
-          cursor: String(last),
+          cursor: globalThis.String(last),
           truncated: cursor !== null,
           nextPoll,
         };
       }
 
       if (from.value === last) {
-        return { events: [], cursor: String(last), nextPoll };
+        return { events: [], cursor: globalThis.String(last), nextPoll };
       }
 
       const read = yield* after(input, from.value);
@@ -334,8 +334,11 @@ export const appended = <
       const through = Math.max(read.through ?? reached, reached);
 
       return {
-        events: read.items.map((data) => ({ eventId: String(id(data)), data })),
-        cursor: String(through),
+        events: read.items.map((data) => ({
+          eventId: globalThis.String(id(data)),
+          data,
+        })),
+        cursor: globalThis.String(through),
         hasMore: read.hasMore === true && through > from.value,
         nextPoll,
       };
@@ -758,13 +761,13 @@ export function implement(
   sources: BuiltSources | Effect.Effect<BuiltSources, unknown, unknown>,
   options?: { readonly authorize?: ErasedAuthorizer }
 ): Implementation<Any, unknown, unknown, unknown, unknown, unknown, unknown> {
-  const listed = Arr.ensure(events);
+  const listed = Array.ensure(events);
 
   assertOnce("event", listed);
 
   const authorizer = authorizerOf("event", listed, options?.authorize);
 
-  const sourceOf = sourcesOf(!Array.isArray(events), sources);
+  const sourceOf = sourcesOf(!globalThis.Array.isArray(events), sources);
 
   return new Implementation(
     listed.map((event) => eventEntry(event, sourceOf(event), authorizer))

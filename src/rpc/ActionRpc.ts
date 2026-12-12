@@ -1,5 +1,5 @@
 import {
-  Array as Arr,
+  Array,
   Duration,
   Effect,
   Layer,
@@ -455,7 +455,7 @@ export function layer(
 
   const natives = [...nativeOf(binding.rpcs).requests.values()];
 
-  const authentication = Arr.isArrayEmpty(natives)
+  const authentication = Array.isArrayEmpty(natives)
     ? selected.authentication
     : binding.authentication;
 

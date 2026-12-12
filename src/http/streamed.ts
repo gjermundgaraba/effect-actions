@@ -174,7 +174,8 @@ export const acceptsEventStream = (
       /^\s*q\s*=/iu.test(parameter)
     );
 
-    const weight = quality === undefined ? 1 : Number(quality.split("=")[1]);
+    const weight =
+      quality === undefined ? 1 : globalThis.Number(quality.split("=")[1]);
 
     return weight > 0 && weight <= 1;
   });

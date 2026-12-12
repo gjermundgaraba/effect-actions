@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate, Schema, SchemaAST } from "effect";
+import { Array, Predicate, Schema, SchemaAST } from "effect";
 
 import { unsuspended } from "./ast.js";
 import type { Codec, ErasedValue } from "./codec.js";
@@ -45,7 +45,7 @@ const wholeSuccessMediaOf = (suspended: SchemaAST.AST) => {
     [...ast.elements, ...ast.rest].map(kindOfUnsuspended)
   );
 
-  return kind === undefined || Arr.isArrayNonEmpty(others)
+  return kind === undefined || Array.isArrayNonEmpty(others)
     ? undefined
     : { kind, many: true };
 };
@@ -60,7 +60,7 @@ const mediaFieldOf = (field: SchemaAST.AST) => {
     );
 
     const kind =
-      definedMember === undefined || Arr.isArrayNonEmpty(otherDefinedMembers)
+      definedMember === undefined || Array.isArrayNonEmpty(otherDefinedMembers)
         ? undefined
         : kindOfUnsuspended(definedMember);
 
@@ -97,8 +97,8 @@ export const liftOf = (success: Codec): Lift | undefined => {
       lifted === undefined ? [Schema.make<Codec>(member)] : []
     );
 
-    if (Arr.isArrayNonEmpty(media)) {
-      if (Arr.isArrayNonEmpty(others)) {
+    if (Array.isArrayNonEmpty(media)) {
+      if (Array.isArrayNonEmpty(others)) {
         return {
           _tag: "Either",
           fields: media,
@@ -117,10 +117,12 @@ export const liftOf = (success: Codec): Lift | undefined => {
   const fields = ast.propertySignatures.flatMap(({ name, type }) => {
     const field = mediaFieldOf(type);
 
-    return field === undefined ? [] : [{ name: String(name), ...field }];
+    return field === undefined
+      ? []
+      : [{ name: globalThis.String(name), ...field }];
   });
 
-  if (Arr.isArrayEmpty(fields)) {
+  if (Array.isArrayEmpty(fields)) {
     return undefined;
   }
 
@@ -134,7 +136,8 @@ export const liftOf = (success: Codec): Lift | undefined => {
     _tag: "Media",
     fields,
     rest:
-      Arr.isArrayEmpty(rest) && Arr.isReadonlyArrayEmpty(ast.indexSignatures)
+      Array.isArrayEmpty(rest) &&
+      Array.isReadonlyArrayEmpty(ast.indexSignatures)
         ? undefined
         : Schema.make<Codec>(
             new SchemaAST.Objects(rest, ast.indexSignatures, annotationsOfRest)

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Stream } from "effect";
+import { Array, Effect, Stream } from "effect";
 import type { Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientError } from "effect/http";
@@ -250,7 +250,7 @@ const methodsWith = <E, R>(
       ])
     );
 
-    if (Arr.isReadonlyArrayEmpty(http.events)) {
+    if (Array.isReadonlyArrayEmpty(http.events)) {
       return actions;
     }
 

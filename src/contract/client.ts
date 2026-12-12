@@ -1,5 +1,5 @@
 import {
-  Array as Arr,
+  Array,
   Cause,
   Effect,
   Function,
@@ -280,7 +280,7 @@ export function client(
       ...Object.fromEntries(
         bound.map(([action, run]) => [action.name, methodOf(action, run)])
       ),
-      ...(Arr.isReadonlyArrayEmpty(feeds) ? {} : { watch: watcherOf(feeds) }),
+      ...(Array.isReadonlyArrayEmpty(feeds) ? {} : { watch: watcherOf(feeds) }),
     })
   );
 }

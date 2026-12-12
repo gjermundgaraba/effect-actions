@@ -66,7 +66,7 @@ export const makeReceiver = (path: `/${string}`) =>
       }
 
       const id = request.headers["webhook-id"];
-      const timestamp = Number(request.headers["webhook-timestamp"]);
+      const timestamp = globalThis.Number(request.headers["webhook-timestamp"]);
 
       const signatures = (request.headers["webhook-signature"] ?? "").split(
         " "
@@ -76,7 +76,7 @@ export const makeReceiver = (path: `/${string}`) =>
 
       if (
         id === undefined ||
-        !Number.isInteger(timestamp) ||
+        !globalThis.Number.isInteger(timestamp) ||
         Math.abs(now - timestamp) > timestampToleranceSeconds
       ) {
         return unauthorized;

@@ -1,5 +1,5 @@
 import {
-  Array as Arr,
+  Array,
   Cause,
   Context,
   DateTime,
@@ -319,7 +319,7 @@ export function make(
       binding.events.some(({ name }) => name === tag)
   );
 
-  if (Arr.isArrayNonEmpty(taken)) {
+  if (Array.isArrayNonEmpty(taken)) {
     throw new Error(
       `ActionEntity.make: the native rpcs of ${type}, ${taken.join(", ")}, are named after an action, an event type, an event's poll, subscribe or unsubscribe, or the entity's wake, ${wakeTag} (rename them)`
     );
@@ -514,7 +514,7 @@ type EntityLayer<
 
 const callOf = (request: Cluster.Request<Rpc.Any>, rpc: Rpc.AnyWithProps) => ({
   client: new Rpc.ServerClient(0),
-  requestId: RpcMessage.RequestId(String(request.requestId)),
+  requestId: RpcMessage.RequestId(globalThis.String(request.requestId)),
   remoteParentSpan: undefined,
   headers: request.headers,
   rpc,

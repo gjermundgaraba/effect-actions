@@ -6,7 +6,7 @@ import type { BetterAuthOptions } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import {
-  Array as Arr,
+  Array,
   Cause,
   Context,
   Data,
@@ -306,7 +306,7 @@ const planned = Effect.fnUntraced(function* ({
 
   const problems = [...migrations.schemaProblems, ...migrations.unsafeChanges];
 
-  if (Arr.isArrayNonEmpty(problems)) {
+  if (Array.isArrayNonEmpty(problems)) {
     return yield* new SchemaDrift({ problems });
   }
 
@@ -620,7 +620,7 @@ const defaultLookup = (auth: Instance): Resolver<never> => {
 const forward = (headers: Headers | undefined) => {
   const cookies = headers?.getSetCookie() ?? [];
 
-  return Arr.isArrayEmpty(cookies)
+  return Array.isArrayEmpty(cookies)
     ? Effect.void
     : HttpEffect.appendPreResponseHandler((_request, response) =>
         Effect.succeed(
@@ -654,14 +654,14 @@ const withChosenAlone = (
   credential: unknown,
   request: Request
 ) => {
-  const chosen = new Request(request.url, {
+  const chosen = new globalThis.Request(request.url, {
     method: request.method,
     headers: [...request.headers].filter(([name]) => name === carrier),
     signal: request.signal,
   });
 
   if (carrier === undefined && Redacted.isRedacted(credential)) {
-    lookedUpKeys.set(chosen, String(Redacted.value(credential)));
+    lookedUpKeys.set(chosen, globalThis.String(Redacted.value(credential)));
   }
 
   return chosen;

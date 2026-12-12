@@ -1,5 +1,5 @@
 import {
-  Array as Arr,
+  Array,
   Effect,
   Option,
   Predicate,
@@ -61,7 +61,7 @@ const jsonKindOf = (value: Schema.Json | SchemaAST.LiteralValue): JsonKind => {
     return "string";
   }
 
-  return Array.isArray(value) ? "array" : "object";
+  return globalThis.Array.isArray(value) ? "array" : "object";
 };
 
 const acceptedJsonKindsOf = (ast: SchemaAST.AST): readonly JsonKind[] =>
@@ -175,7 +175,7 @@ const repeatedElementOf = (
 
   if (
     element === undefined ||
-    Arr.isArrayNonEmpty(after) ||
+    Array.isArrayNonEmpty(after) ||
     !encoded.elements.every((first) => first === element) ||
     !acceptedJsonKindsOf(element).every(
       (kind) => kind === "string" || kind === "number"
@@ -221,8 +221,10 @@ const elementFieldsOf = (
 
   return fields.size === 0
     ? undefined
-    : Array.from(fields, ([name, field]) =>
-        SchemaAST.isOptional(field) ? `${String(name)}?` : String(name)
+    : globalThis.Array.from(fields, ([name, field]) =>
+        SchemaAST.isOptional(field)
+          ? `${globalThis.String(name)}?`
+          : globalThis.String(name)
       );
 };
 
@@ -297,7 +299,7 @@ const fieldParam = (
     return {
       param: optional
         ? Param.variadic(elements).pipe(
-            Param.map(Arr.match({ onEmpty: Option.none, onNonEmpty: listed }))
+            Param.map(Array.match({ onEmpty: Option.none, onNonEmpty: listed }))
           )
         : Param.variadic(elements, { min: repeats.min }).pipe(
             Param.map(listed)
@@ -548,7 +550,7 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
     const params: FieldParam[] = [];
 
     for (const property of encoded.propertySignatures) {
-      const field = String(property.name);
+      const field = globalThis.String(property.name);
 
       if (field === stdin) {
         continue;
@@ -623,7 +625,7 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
   const asWhole =
     "(the input is not a struct, so it is one --input flag: drop the option)";
 
-  if (Arr.isReadonlyArrayNonEmpty(positional)) {
+  if (Array.isReadonlyArrayNonEmpty(positional)) {
     throw new Error(
       `Positional arguments need named input fields: ${positional.join(", ")} ${asWhole}`
     );
@@ -631,7 +633,7 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
 
   const aliasNames = Object.keys(aliases);
 
-  if (Arr.isArrayNonEmpty(aliasNames)) {
+  if (Array.isArrayNonEmpty(aliasNames)) {
     throw new Error(
       `Aliases need named input fields: ${aliasNames.join(", ")} ${asWhole}`
     );

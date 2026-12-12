@@ -1,5 +1,5 @@
 import {
-  Array as Arr,
+  Array,
   Cause,
   Context,
   Effect,
@@ -266,13 +266,13 @@ const servableToolsOf = (
     });
   }
 
-  if (Arr.isArrayNonEmpty(invalidInputs)) {
+  if (Array.isArrayNonEmpty(invalidInputs)) {
     throw new Error(
       `MCP tool input must be one object with keys, such as a struct: ${invalidInputs.join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`
     );
   }
 
-  if (Arr.isArrayNonEmpty(misplaced)) {
+  if (Array.isArrayNonEmpty(misplaced)) {
     throw new Error(
       `MCP media must be the success or an array of it, a member of a union success whose other members encode to a string, or a top-level field of a struct success, one, optional or a required array: ${misplaced.join(", ")} (make the image such a field, or give an optional array as a required one, empty when absent; an image in input or an error is not served over MCP, so leave that action out of contracts)`
     );
@@ -420,7 +420,7 @@ const registerTools = Effect.fnUntraced(function* (
     const call = (input: ErasedValue) =>
       asCaller(authentication, action, reported(input));
 
-    const liftedFieldNames = Arr.isReadonlyArrayEmpty(layout.fields)
+    const liftedFieldNames = Array.isReadonlyArrayEmpty(layout.fields)
       ? undefined
       : new Set(layout.fields.map(({ name }) => name));
 
@@ -518,7 +518,7 @@ const servingEvents = <P extends readonly McpProtocol.AnyProtocolAdapter[]>(
   >,
   ...P,
 ] =>
-  Arr.isReadonlyArrayEmpty(serving.events)
+  Array.isReadonlyArrayEmpty(serving.events)
     ? [stateless, ...rest]
     : [withEvents(stateless, serving), ...rest];
 
@@ -542,7 +542,7 @@ const server = <Out, E, R>(
       HashMap.has(servable, tool.name) ? [tool.name] : []
     );
 
-    if (Arr.isArrayNonEmpty(namesClaimedByFeatures)) {
+    if (Array.isArrayNonEmpty(namesClaimedByFeatures)) {
       return yield* Effect.die(
         new Error(
           `Duplicate MCP tool: ${namesClaimedByFeatures.join(", ")}, claimed by an action and a native feature (rename the native tool, or leave the action out of contracts)`
@@ -752,7 +752,7 @@ export function layerHttp(
             allowSessionTermination: true,
             allowSubscriptions:
               allowSubscriptions ??
-              (features !== undefined || Arr.isReadonlyArrayNonEmpty(events)),
+              (features !== undefined || Array.isReadonlyArrayNonEmpty(events)),
             registrations,
           }),
     features

@@ -1,4 +1,4 @@
-import { Array as Arr, Schema } from "effect";
+import { Array, Schema } from "effect";
 
 export type Codec = Schema.Codec<unknown>;
 
@@ -21,7 +21,7 @@ export const codecOf = (schema: Codec | Fields): Codec => {
     return schema;
   }
 
-  return Arr.isArrayEmpty(Reflect.ownKeys(schema))
+  return Array.isArrayEmpty(Reflect.ownKeys(schema))
     ? NoInput
     : Schema.Struct(schema);
 };

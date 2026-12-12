@@ -1,11 +1,4 @@
-import {
-  Array as Arr,
-  Effect,
-  Function,
-  Layer,
-  Predicate,
-  Schema,
-} from "effect";
+import { Array, Effect, Function, Layer, Predicate, Schema } from "effect";
 import type { Scope, Context } from "effect";
 
 import { assertCaller } from "./caller.js";
@@ -375,7 +368,7 @@ export function make(name: string, options: Options): Any {
 
   if (!Predicate.isBoolean(readOnly)) {
     throw new Error(
-      `Invalid readOnly: ${String(readOnly)} (set true or false)`
+      `Invalid readOnly: ${globalThis.String(readOnly)} (set true or false)`
     );
   }
 
@@ -604,7 +597,7 @@ export function implement(
   handlers: Built | Effect.Effect<Built, unknown, unknown>,
   options?: { readonly authorize?: ErasedAuthorizer }
 ): Implementation<Any, {}, unknown, unknown, unknown, unknown, unknown> {
-  const listed = Arr.ensure(actions);
+  const listed = Array.ensure(actions);
   const names = listed.map((action) => action.name);
 
   assertOnce("action", listed);
@@ -614,7 +607,9 @@ export function implement(
   const handlesOf = (built: Built): ReadonlyArray<WrittenHandler<unknown>> => {
     const handlersByName: ErasedHandlers<unknown> = Predicate.isFunction(built)
       ? Object.fromEntries(
-          Array.isArray(actions) ? [] : listed.map(({ name }) => [name, built])
+          globalThis.Array.isArray(actions)
+            ? []
+            : listed.map(({ name }) => [name, built])
         )
       : built;
 
@@ -641,7 +636,7 @@ export function implement(
       return [];
     });
 
-    if (Arr.isArrayNonEmpty(missing)) {
+    if (Array.isArrayNonEmpty(missing)) {
       throw new Error(
         `Missing handlers: ${missing.join(", ")} (return the handler for one action, or a record with an own function per listed action)`
       );
@@ -670,7 +665,7 @@ export function implement(
         action,
         projected(shared, ([handles, store]) =>
           Effect.sync((): Handling => {
-            const handle = Arr.getUnsafe(handles, index);
+            const handle = Array.getUnsafe(handles, index);
 
             return store === undefined || action.idempotencyKey === undefined
               ? [handle]
