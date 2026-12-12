@@ -36,9 +36,7 @@ const Touch = Action.make("touch", {
   caller: CurrentActor,
 });
 
-const Login = Authentication.make("rpc-progress.Login", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Login = Authentication.make("rpc-progress.Login", CurrentActor);
 
 const imports = Action.implement(Import, ({ count, halt }, { progress }) =>
   Effect.gen(function* () {

@@ -17,7 +17,7 @@ import {
 } from "effect/http";
 import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
 
-import type { Errors } from "../contract/Action.js";
+import type { Errors, Principal } from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
 import {
   assertDistinctTags,
@@ -348,8 +348,8 @@ const discoveryMiddleware = (options: ProtectedResource) => {
     });
 };
 
-/** What `make` takes besides the name and the identity `A`. */
-export interface Options<A = unknown> {
+/** What `make` takes besides the name and the identity service. */
+export interface Options {
   /**
    * The native schemes a caller proves the identity by, as a non-empty record of named schemes,
    * `{ bearer: HttpApiSecurity.bearer }` when left out: such as `{ session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }), bearer: HttpApiSecurity.bearer }`,
@@ -374,16 +374,6 @@ export interface Options<A = unknown> {
    */
   readonly error?: Errors | Errors[number];
   /**
-   * The stable id of an identity, such as its user id, `(user) => user.id`: what a surface keys
-   * by caller, a poll subscription's `subscription` hook, a webhook subscription and an
-   * idempotency key.
-   *
-   * **Gotchas**
-   *
-   * - Two identities with one principal share those, so give each its own: a tenant's id alone merges its users, who share subscription hooks, webhook subscriptions and each other's kept answers.
-   */
-  readonly principal: (identity: A) => string;
-  /**
    * The identity's schema, its `Type` the identity: how a surface keeps an identity past a
    * restart, as `Webhook.layer` with `persist` keeps each webhook subscriber's, its JSON in the
    * store.
@@ -394,8 +384,6 @@ export interface Options<A = unknown> {
    */
   readonly schema?: Codec | undefined;
 }
-
-type PrincipalOf<A> = NoInfer<Pick<Options<A>, "principal">>;
 
 type SchemaOf<O, A> = O extends { readonly schema: infer S extends Schema.Top }
   ? [S["Type"], A] extends [A, S["Type"]]
@@ -417,29 +405,41 @@ type NonEmptyOf<O> = O extends { readonly security: infer S }
 
 /**
  * Browser-safe declaration shared by clients and remote surfaces: the `identity` it
- * authenticates, and the schemes a caller proves it by, `Options.security`. The literal name
+ * authenticates, and the schemes a caller proves it by, `Options.security`. Define `principal`
+ * on the identity service as described in `Action.Principal`. The literal name
  * identifies the provider, like a native Context.Key name, and keys each scheme in OpenAPI as
  * `<name>.<scheme>`; reuse one name only for one declaration, whose values a
  * server and a client may hold as `layer` says.
  * Guide: `docs/Authentication.md` in this package; in an application: `examples/notes-service/src/identity/`.
  */
-export const make = <
+export function make<
   const Name extends string,
-  I,
-  A,
-  const O extends Options<never>,
+  K extends Context.Key<unknown, unknown>,
 >(
   name: Name,
-  identity: Context.Key<I, A>,
+  identity: K & NoInfer<Principal<K["Service"]>>
+): Descriptor<K["Identifier"], K["Service"], typeof defaultSecurity, Name>;
+export function make<
+  const Name extends string,
+  K extends Context.Key<unknown, unknown>,
+  const O extends object,
+>(
+  name: Name,
+  identity: K & NoInfer<Principal<K["Service"]>>,
   options: O &
+    Options &
     NoInfer<Known<O, Options>> &
-    PrincipalOf<A> &
-    SchemaOf<O, A> &
+    SchemaOf<O, K["Service"]> &
     NonEmptyOf<O>
-): Descriptor<I, A, SecurityOf<O>, Name, ErrorsOf<O>> => {
-  const security: Schemes = options.security ?? defaultSecurity;
+): Descriptor<K["Identifier"], K["Service"], SecurityOf<O>, Name, ErrorsOf<O>>;
+export function make<I, A>(
+  name: string,
+  identity: Context.Key<I, A> & Principal<A>,
+  options: Options = {}
+): Any {
+  const security = options.security ?? defaultSecurity;
   const error = errorList(options.error);
-  const { principal, schema } = options;
+  const { schema } = options;
 
   if (!openApiComponentKey.test(name)) {
     throw new Error(
@@ -462,20 +462,17 @@ export const make = <
   return {
     name,
     identity,
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    security: security as SecurityOf<O>,
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    error: error as ErrorsOf<O>,
-    principal,
+    security,
+    error,
     ...(schema === undefined ? {} : { schema }),
-    "~provider": Context.Service<Provider<I, Name>, Runtime>(
+    "~provider": Context.Service<Provider<I>, Runtime>(
       `effect-actions/Authentication/Provider/${name}`
     ),
     "~verified": Context.Service<never, unknown>(
       `effect-actions/Authentication/Verified/${name}`
     ),
   };
-};
+}
 
 export type { Admitting, Any, Descriptor, Provider } from "./provider.js";
 

@@ -165,6 +165,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | `layer`, one builder run for an implementation two ports serve | `src/routes.ts` (`builders`), `src/server.ts`, `test/routes.test.ts` |
 | `client` | `src/agent.ts`, `test/issues/issues.test.ts` |
 | `Any`, an authorizer's parameter | `src/identity/authorize.ts` |
+| `Principal`, a stable id per workspace and member | `src/identity/Identity.ts` (`CurrentMember.principal`) |
 
 ### Authentication
 
@@ -182,7 +183,6 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | A trusted identity no verifier returns | `src/admin/Admin.ts`, `src/admin/authenticate.ts`, `src/ops.ts` |
 | A verifier's declared error over MCP | `test/identity/identity.test.ts` |
 | A test replacing a verifier's service | `test/identity/identity.test.ts` (`issuerDown`) |
-| `make`: `principal`, a principal per workspace and member | `src/identity/Identity.ts` (`Login`) |
 
 ### Event
 

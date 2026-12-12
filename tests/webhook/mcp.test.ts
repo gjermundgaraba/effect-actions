@@ -20,9 +20,7 @@ const Changed = Event.make("user.changed", {
   caller: CurrentActor,
 });
 
-const Login = Authentication.make("webhook-mcp.Login", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Login = Authentication.make("webhook-mcp.Login", CurrentActor);
 
 const Http = ActionHttp.make([Changed], { authentication: Login });
 

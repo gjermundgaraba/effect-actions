@@ -40,7 +40,6 @@ class Offline extends Schema.TaggedError<
 >()("Offline", { issuer: Schema.String }, { httpApiStatus: 503 }) {}
 
 const Principal = Authentication.make("reaching.Principal", CurrentActor, {
-  principal: (actor) => actor.id,
   error: Offline,
 });
 

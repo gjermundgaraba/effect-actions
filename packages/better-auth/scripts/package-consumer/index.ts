@@ -8,11 +8,14 @@ import { betterAuth } from "better-auth";
 import { Context, Effect } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
 
-class User extends Context.Service<User, string>()("consumer/User") {}
+class User extends Context.Service<User, string>()("consumer/User") {
+  static principal(user: string) {
+    return user;
+  }
+}
 
 const Login = Authentication.make("consumer.BetterAuth", User, {
   security: { bearer: HttpApiSecurity.bearer },
-  principal: (user) => user,
 });
 
 class Auth extends BetterAuth.Service<Auth>()(

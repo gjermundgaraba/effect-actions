@@ -760,9 +760,7 @@ const Changed = Event.make("user.changed", {
   caller: CurrentActor,
 });
 
-const Unkept = Authentication.make("webhook-persist.Unkept", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Unkept = Authentication.make("webhook-persist.Unkept", CurrentActor);
 
 const implementation = Event.implement(
   Changed,
@@ -777,12 +775,10 @@ const Member = Schema.Struct({
 });
 
 const Bearer = Authentication.make("webhook-persist.Bearer", CurrentActor, {
-  principal: (actor) => actor.id,
   schema: Member,
 });
 
 const OAuth = Authentication.make("webhook-persist.OAuth", CurrentActor, {
-  principal: (actor) => actor.id,
   schema: Schema.Struct(Member.fields),
 });
 

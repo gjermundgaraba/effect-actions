@@ -34,17 +34,19 @@ import { serve } from "../support/serve.js";
 
 class Scopes extends Context.Service<Scopes, readonly string[]>()(
   "access-test/Scopes"
-) {}
-
-class Caller extends Context.Service<Caller, string>()("access-test/Caller") {}
-
-const TokenScopesLogin = Authentication.make(
-  "access-test.ScopesLogin",
-  Scopes,
-  {
-    principal: (scopes) => scopes.join(","),
+) {
+  static principal(scopes: readonly string[]) {
+    return scopes.join(",");
   }
-);
+}
+
+class Caller extends Context.Service<Caller, string>()("access-test/Caller") {
+  static principal(caller: string) {
+    return caller;
+  }
+}
+
+const TokenScopesLogin = Authentication.make("access-test.ScopesLogin", Scopes);
 
 const grantTokenListedScopes = Authentication.layer(
   TokenScopesLogin,
@@ -54,9 +56,7 @@ const grantTokenListedScopes = Authentication.layer(
     )
 );
 
-const AnyTokenLogin = Authentication.make("access-test.AnyCaller", Caller, {
-  principal: (caller) => caller,
-});
+const AnyTokenLogin = Authentication.make("access-test.AnyCaller", Caller);
 
 const anyone = Authentication.layer(AnyTokenLogin, () =>
   Effect.succeed("anyone")

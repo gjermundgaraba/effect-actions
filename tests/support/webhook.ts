@@ -41,7 +41,6 @@ export const Login = Authentication.make(
   "webhook-delivery.Login",
   CurrentActor,
   {
-    principal: (actor) => actor.id,
     schema: Actor,
   }
 );

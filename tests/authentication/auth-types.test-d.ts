@@ -23,9 +23,17 @@ declare const erasedImplementation: Action.Implementation<
   never
 >;
 
+declare const optionalBasic:
+  | { readonly security: { readonly basic: typeof HttpApiSecurity.basic } }
+  | undefined;
+
 class Stranger extends Context.Service<Stranger, string>()(
   "auth-types/Stranger"
-) {}
+) {
+  static principal(stranger: string) {
+    return stranger;
+  }
+}
 
 class Permissions extends Context.Service<Permissions, ReadonlySet<string>>()(
   "auth-types/Permissions"
@@ -83,12 +91,9 @@ export const declarationTypes = () => {
     readonly [typeof Status]
   >();
 
-  const wrong = Authentication.make("auth-types.Wrong", Stranger, {
-    principal: (stranger) => stranger,
-  });
+  const wrong = Authentication.make("auth-types.Wrong", Stranger);
 
   const Either = Authentication.make("auth-types.Either", Stranger, {
-    principal: (stranger) => stranger,
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       basic: HttpApiSecurity.basic,
@@ -119,7 +124,6 @@ export const declarationTypes = () => {
   );
 
   const Keys = Authentication.make("auth-types.Keys", Stranger, {
-    principal: (stranger) => stranger,
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
@@ -134,36 +138,29 @@ export const declarationTypes = () => {
     },
   });
   Authentication.make("auth-types.Lone", Stranger, {
-    principal: (stranger) => stranger,
     // @ts-expect-error -- A lone scheme, not a record naming it.
     security: HttpApiSecurity.bearer,
   });
   Authentication.make("auth-types.None", Stranger, {
-    principal: (stranger) => stranger,
     // @ts-expect-error -- No scheme.
     security: {},
   });
 
-  Authentication.make("auth-types.Principal", Stranger, {
-    principal: (stranger) => {
-      expectTypeOf(stranger).toEqualTypeOf<string>();
+  // @ts-expect-error -- An authenticated identity supplies a stable principal.
+  Authentication.make("auth-types.Unkeyed", Permissions);
 
-      return stranger;
-    },
-  });
-  // @ts-expect-error -- A descriptor names its identity's principal.
-  Authentication.make("auth-types.Unnamed", Stranger);
-  // @ts-expect-error -- Options without a principal.
-  Authentication.make("auth-types.Unkeyed", Stranger, {
-    security: { basic: HttpApiSecurity.basic },
-  });
-  Authentication.make("auth-types.NumberPrincipal", Stranger, {
-    // @ts-expect-error -- A principal is a string.
-    principal: () => 1,
-  });
+  class WrongPrincipal extends Context.Service<WrongPrincipal, string>()(
+    "auth-types/WrongPrincipal"
+  ) {
+    static principal(value: string) {
+      return value.length;
+    }
+  }
+
+  // @ts-expect-error -- A principal is a string.
+  Authentication.make("auth-types.WrongPrincipal", WrongPrincipal);
 
   const Session = Authentication.make("auth-types.Session", Stranger, {
-    principal: (stranger) => stranger,
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
     },
@@ -176,7 +173,6 @@ export const declarationTypes = () => {
   });
 
   const Basic = Authentication.make("auth-types.Basic", Stranger, {
-    principal: (stranger) => stranger,
     security: { basic: HttpApiSecurity.basic },
   });
 
@@ -186,9 +182,12 @@ export const declarationTypes = () => {
     return Effect.succeed(credentials.username);
   });
 
-  const maybeBasic: Authentication.Options<string> & {
+  // @ts-expect-error -- Absent options select Bearer, so a verifier cannot assume Basic.
+  Authentication.make("auth-types.OptionalBasic", Stranger, optionalBasic);
+
+  const maybeBasic: Authentication.Options & {
     readonly security?: { readonly basic: typeof HttpApiSecurity.basic };
-  } = { principal: (stranger) => stranger };
+  } = {};
 
   const MaybeBearer = Authentication.make(
     "auth-types.Maybe",
@@ -206,7 +205,6 @@ export const declarationTypes = () => {
   });
 
   const typo = {
-    principal: (stranger: string) => stranger,
     securty: HttpApiSecurity.basic,
   };
 
@@ -300,8 +298,7 @@ export const providerTypes = () => {
 
   const OtherLogin = Authentication.make(
     "auth-types.OtherLogin",
-    CurrentActor,
-    { principal: (actor) => actor.id }
+    Login.identity
   );
 
   const other = Authentication.layer(OtherLogin, () =>
@@ -451,24 +448,20 @@ const Member = Schema.Struct({
 });
 
 Authentication.make("auth-types.Kept", CurrentActor, {
-  principal: (actor) => actor.id,
   schema: Member,
 });
 
 Authentication.make("auth-types.Other", CurrentActor, {
-  principal: (actor) => actor.id,
   // @ts-expect-error -- A schema of another type than the identity.
   schema: Schema.Struct({ id: Schema.Finite }),
 });
 
 Authentication.make("auth-types.Wider", CurrentActor, {
-  principal: (actor) => actor.id,
   // @ts-expect-error -- A schema whose type has a field the identity lacks.
   schema: Schema.Struct({ ...Member.fields, team: Schema.String }),
 });
 
 Authentication.make("auth-types.Narrower", CurrentActor, {
-  principal: (actor) => actor.id,
   // @ts-expect-error -- A schema whose type lacks one of the identity's fields.
   schema: Schema.Struct({
     id: Member.fields.id,

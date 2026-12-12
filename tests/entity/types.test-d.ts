@@ -14,9 +14,17 @@ import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 
-class Actor extends Context.Service<Actor, string>()("entity-types/Actor") {}
+class Actor extends Context.Service<Actor, string>()("entity-types/Actor") {
+  static principal(actor: string) {
+    return actor;
+  }
+}
 
-class Tenant extends Context.Service<Tenant, string>()("entity-types/Tenant") {}
+class Tenant extends Context.Service<Tenant, string>()("entity-types/Tenant") {
+  static principal(tenant: string) {
+    return tenant;
+  }
+}
 
 class Rooms extends Context.Service<Rooms, ReadonlyMap<string, string>>()(
   "entity-types/Rooms"
@@ -51,9 +59,7 @@ const Changed = Event.make("changed", {
   caller: Action.Anyone,
 });
 
-const SignedIn = Authentication.make("entity-types.SignedIn", Actor, {
-  principal: (actor) => actor,
-});
+const SignedIn = Authentication.make("entity-types.SignedIn", Actor);
 
 const signIn = Authentication.layer(SignedIn, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))
@@ -93,9 +99,7 @@ ActionEntity.make("Room", [Get, Open, Changed], {
 // @ts-expect-error -- protected contracts name their authentication.
 ActionEntity.make("Room", [Get, Open, Changed], { key: byRoom });
 
-const OtherSignedIn = Authentication.make("entity-types.Other", Tenant, {
-  principal: (tenant) => tenant,
-});
+const OtherSignedIn = Authentication.make("entity-types.Other", Tenant);
 
 ActionEntity.make("Room", [Get, Open, Changed], {
   // @ts-expect-error -- the descriptor is of the protected contracts' identity, never one of two.

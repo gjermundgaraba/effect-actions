@@ -93,12 +93,12 @@ export interface Descriptor<
   E extends Action.Errors = readonly [],
 > {
   readonly name: Name;
-  readonly identity: Context.Key<I, A>;
+  readonly identity: Context.Key<I, A> & {
+    principal(identity: A): string;
+  };
   readonly security: S;
   /** `Options.error` of `make`, as a list. */
   readonly error: E;
-  /** `Options.principal` of `make`, the stable id of an identity. */
-  principal(identity: A): string;
   /** `Options.schema` of `make`, how an identity is kept, where given. */
   readonly schema?: Codec | undefined;
   readonly "~provider": Context.Key<Provider<I, Name>, Runtime>;
@@ -278,11 +278,13 @@ export const requesting =
     ).pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
-        HttpServerRequest.fromClientRequest(
-          HttpClientRequest.get(`${url.pathname}${url.search}`, {
-            headers: request.headers,
-          })
-        )
+        request instanceof Request
+          ? HttpServerRequest.fromWeb(request)
+          : HttpServerRequest.fromClientRequest(
+              HttpClientRequest.get(`${url.pathname}${url.search}`, {
+                headers: request.headers,
+              })
+            )
       ),
       Effect.provideService(
         HttpServerRequest.ParsedSearchParams,

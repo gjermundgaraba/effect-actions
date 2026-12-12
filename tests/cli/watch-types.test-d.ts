@@ -11,7 +11,11 @@ import * as ActionHttp from "../../src/http/ActionHttp.js";
 
 class Caller extends Context.Service<Caller, string>()(
   "cli-watch-types/Caller"
-) {}
+) {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
 class Store extends Context.Service<Store, string>()("cli-watch-types/Store") {}
 
@@ -24,9 +28,7 @@ class Down extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Down", {}) {}
 
-const Login = Authentication.make("cli-watch-types.Login", Caller, {
-  principal: (caller) => caller,
-});
+const Login = Authentication.make("cli-watch-types.Login", Caller);
 
 const Ticked = Event.make("clock.ticked", {
   description: "",

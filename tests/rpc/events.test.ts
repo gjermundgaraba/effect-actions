@@ -53,9 +53,7 @@ const Counted = Event.make("counter.counted", {
   caller: Action.Anyone,
 });
 
-const Login = Authentication.make("rpc-events.Login", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Login = Authentication.make("rpc-events.Login", CurrentActor);
 
 const changes = Event.implement(
   Changed,

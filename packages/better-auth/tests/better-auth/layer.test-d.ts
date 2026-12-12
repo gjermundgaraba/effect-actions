@@ -21,13 +21,10 @@ expectTypeOf<
   Effect.Services<typeof Auth.Service.handler>
 >().toEqualTypeOf<HttpServerRequest.HttpServerRequest>();
 
-const principal = (user: { readonly id: string }) => user.id;
-
 export const layerTypes = () => {
   BetterAuth.layer(
     Authentication.make("test.Typed", CurrentUser, {
       security: { bearer: HttpApiSecurity.bearer },
-      principal,
     }),
     Auth,
     ({ found: { session, user } }) => {
@@ -43,7 +40,6 @@ export const layerTypes = () => {
 export const publishedTypes = () => {
   const Bearer = Authentication.make("test.Bearer", CurrentUser, {
     security: { bearer: HttpApiSecurity.bearer },
-    principal,
   });
 
   const published = BetterAuth.layer(
@@ -70,7 +66,6 @@ export const lookupTypes = () => {
       bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
-    principal,
   });
 
   BetterAuth.layer(
@@ -136,9 +131,7 @@ export const optionalLookupTypes = (
   options: BetterAuth.LayerOptions<Lookup>,
   maybeOptions: { readonly lookup: Lookup } | undefined
 ) => {
-  const login = Authentication.make("test.Optional", CurrentUser, {
-    principal,
-  });
+  const login = Authentication.make("test.Optional", CurrentUser);
 
   type Found = Custom | BetterAuth.SessionOf<typeof Auth.Service.instance>;
 

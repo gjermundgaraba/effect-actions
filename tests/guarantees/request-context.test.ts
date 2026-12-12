@@ -629,7 +629,6 @@ describe("what the routes were built with", () => {
       });
 
       const Key = Authentication.make("reporting.Key", CurrentActor, {
-        principal: (actor) => actor.id,
         security: {
           key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
         },

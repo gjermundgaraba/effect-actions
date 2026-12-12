@@ -38,9 +38,7 @@ const Ping = Action.make("ping", {
   success: Schema.String,
 });
 
-const Login = Authentication.make("cli-watch.Login", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Login = Authentication.make("cli-watch.Login", CurrentActor);
 
 const messages = [
   { id: "m1", channel: "general", at: 1000 },

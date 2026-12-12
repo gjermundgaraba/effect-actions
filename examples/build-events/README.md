@@ -27,7 +27,7 @@ vp test examples/build-events
 ```text
 src/
 ├── identity/
-│   ├── Identity.ts    contract: CurrentMember and the Login descriptor, with its principal and schema
+│   ├── Identity.ts    contract: CurrentMember.principal and the Login descriptor with its schema
 │   ├── members.ts     the demo members
 │   └── verifier.ts    Login's verifier: a token is a member's name
 ├── builds/

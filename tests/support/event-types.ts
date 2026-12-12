@@ -6,7 +6,11 @@ import * as Event from "../../src/contract/Event.js";
 
 export class Caller extends Context.Service<Caller, string>()(
   "events-types/Caller"
-) {}
+) {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
 export class Store extends Context.Service<Store, string>()(
   "events-types/Store"
@@ -21,9 +25,7 @@ export class Quota extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Quota", {}, { httpApiStatus: 429 }) {}
 
-export const Login = Authentication.make("events-types.Login", Caller, {
-  principal: (caller) => caller,
-});
+export const Login = Authentication.make("events-types.Login", Caller);
 
 export const Watched = Event.make("account.watched", {
   description: "",

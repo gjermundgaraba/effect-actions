@@ -221,13 +221,11 @@ const serving = (
 
 const keyedIn = (place: "query" | "header") =>
   Authentication.make("rpc.Keyed", CurrentActor, {
-    principal: (actor) => actor.id,
     security: { key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }) },
   });
 
 const keyedInRecord = (place: "query" | "header") =>
   Authentication.make("rpc.Keys", CurrentActor, {
-    principal: (actor) => actor.id,
     security: {
       bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }),
@@ -571,7 +569,11 @@ it.effect(
   () => {
     class Caller extends Context.Service<Caller, { readonly id: string }>()(
       "rpc-test/Caller"
-    ) {}
+    ) {
+      static principal(caller: typeof Caller.Service) {
+        return caller.id;
+      }
+    }
 
     class Offline extends Schema.TaggedError<
       Offline,
@@ -581,7 +583,6 @@ it.effect(
     }) {}
 
     const Checked = Authentication.make("rpc-test.Checked", Caller, {
-      principal: (caller) => caller.id,
       error: Offline,
     });
 
@@ -677,9 +678,7 @@ describe("ActionRpc selection", () => {
     "dies when the provider is another descriptor's of the binding's name",
     () =>
       Effect.gen(function* () {
-        const Impostor = Authentication.make("example.Login", CurrentActor, {
-          principal: (actor) => actor.id,
-        });
+        const Impostor = Authentication.make("example.Login", CurrentActor);
 
         const server = rpcRoutes(ActionRpc.layer(Rpc, userActions)).pipe(
           Layer.provide(Authentication.layer(Impostor, verify))

@@ -56,7 +56,11 @@ import { serve } from "../support/serve.js";
 
 class Identity extends Context.Service<Identity, { readonly id: string }>()(
   "test/Identity"
-) {}
+) {
+  static principal(identity: typeof Identity.Service) {
+    return identity.id;
+  }
+}
 
 class Tokens extends Context.Service<Tokens, { readonly prefix: string }>()(
   "test/Tokens"
@@ -69,9 +73,7 @@ class Private extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-const Login = Authentication.make("test.Login", Identity, {
-  principal: (identity) => identity.id,
-});
+const Login = Authentication.make("test.Login", Identity);
 
 class Offline extends Schema.TaggedError<
   Offline,
@@ -88,7 +90,6 @@ class Expired extends Schema.TaggedError<
 >()("Expired", {}, { httpApiStatus: 401 }) {}
 
 const Checked = Authentication.make("test.Checked", Identity, {
-  principal: (identity) => identity.id,
   error: [Offline, Expired],
 });
 
@@ -105,7 +106,6 @@ const MismatchedCookie = Authentication.make(
   "test.MismatchedCookie",
   Identity,
   {
-    principal: (identity) => identity.id,
     security: {
       session: HttpApiSecurity.apiKey({
         in: "cookie",
@@ -173,26 +173,19 @@ const renewing = ({
 describe("Authentication.make", () => {
   it("refuses a name that is no OpenAPI component key, which the name becomes", () => {
     for (const name of ["app/Login", "app:Login", "Log in", ""]) {
-      expect(() =>
-        Authentication.make(name, Identity, {
-          principal: (identity) => identity.id,
-        })
-      ).toThrow(
+      expect(() => Authentication.make(name, Identity)).toThrow(
         `Invalid authentication name: ${JSON.stringify(name)}, not an OpenAPI key: use only letters, digits, "_", "." and "-"`
       );
     }
 
-    expect(
-      Authentication.make("app.Login-2_x", Identity, {
-        principal: (identity) => identity.id,
-      }).name
-    ).toBe("app.Login-2_x");
+    expect(Authentication.make("app.Login-2_x", Identity).name).toBe(
+      "app.Login-2_x"
+    );
   });
 
   it("refuses a scheme name that makes no OpenAPI component key", () => {
     expect(() =>
       Authentication.make("test.Keys", Identity, {
-        principal: (identity) => identity.id,
         security: { "api key": HttpApiSecurity.bearer },
       })
     ).toThrow(
@@ -204,11 +197,13 @@ describe("Authentication.make", () => {
 describe("a protected action's descriptor", () => {
   class Other extends Context.Service<Other, { readonly id: string }>()(
     "test/Other"
-  ) {}
+  ) {
+    static principal(other: typeof Other.Service) {
+      return other.id;
+    }
+  }
 
-  const OtherLogin = Authentication.make("test.OtherLogin", Other, {
-    principal: (other) => other.id,
-  });
+  const OtherLogin = Authentication.make("test.OtherLogin", Other);
 
   const refused =
     "Protected action 'identify' requires its matching authentication descriptor (give it the authentication whose identity the action's caller names)";
@@ -1003,7 +998,6 @@ describe("Authentication.protect", () => {
 
   it("authenticates under another scheme, as its actions are", async () => {
     const Session = Authentication.make("test.ProtectSession", Identity, {
-      principal: (identity) => identity.id,
       security: {
         session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       },
@@ -1198,7 +1192,6 @@ describe("an error a descriptor declares", () => {
 
     expect(() =>
       Authentication.make("test.Builtin", Identity, {
-        principal: (identity) => identity.id,
         error: Forbidden,
       })
     ).toThrow(
@@ -1206,16 +1199,13 @@ describe("an error a descriptor declares", () => {
     );
     expect(
       Authentication.make("test.Builtin", Identity, {
-        principal: (identity) => identity.id,
         error: Action.Forbidden,
       }).error
     ).toStrictEqual([Action.Forbidden]);
   });
 
   it("is not needed for the built-in Action.Unavailable, answered 503 with Retry-After", async () => {
-    const Down = Authentication.make("test.Down", Identity, {
-      principal: (identity) => identity.id,
-    });
+    const Down = Authentication.make("test.Down", Identity);
 
     const down = new Action.Unavailable({ message: "Sign-in is down" });
 
@@ -1251,7 +1241,6 @@ const withSession = (sending: Request, session: string) => {
 
 describe("a scheme other than Bearer", () => {
   const Session = Authentication.make("test.Session", Identity, {
-    principal: (identity) => identity.id,
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
     },
@@ -1356,7 +1345,6 @@ describe("a scheme other than Bearer", () => {
 
   it("reads each API key under the name its provider builds, not the one its descriptor declares", async () => {
     const Keyed = Authentication.make("test.Keyed", Identity, {
-      principal: (identity) => identity.id,
       security: {
         session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
         key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
@@ -1433,7 +1421,6 @@ describe("a scheme other than Bearer", () => {
           Layer.provide(
             Authentication.layer(
               Authentication.make("test.MismatchedCookie", Identity, {
-                principal: (identity) => identity.id,
                 security: {
                   session: HttpApiSecurity.apiKey({
                     in: "cookie",
@@ -1494,7 +1481,6 @@ describe("a scheme other than Bearer", () => {
 
 describe("a record of schemes", () => {
   const Either = Authentication.make("test.Either", Identity, {
-    principal: (identity) => identity.id,
     security: {
       session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       bearer: HttpApiSecurity.bearer,
@@ -1648,7 +1634,6 @@ describe("a record of schemes", () => {
 
 describe("Basic", () => {
   const Basic = Authentication.make("test.Basic", Identity, {
-    principal: (identity) => identity.id,
     security: { basic: HttpApiSecurity.basic },
   });
 
@@ -1798,7 +1783,6 @@ describe("a public action beside protected ones", () => {
 
   it("verifies a public MCP call's cookie only when it presents one", async () => {
     const Cookie = Authentication.make("test.Cookie", Identity, {
-      principal: (identity) => identity.id,
       security: {
         session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       },
@@ -1831,7 +1815,6 @@ describe("a public action beside protected ones", () => {
 
   it("verifies a public MCP call's Basic credentials only when it presents some", async () => {
     const Basic = Authentication.make("test.Basic", Identity, {
-      principal: (identity) => identity.id,
       security: { basic: HttpApiSecurity.basic },
     });
 

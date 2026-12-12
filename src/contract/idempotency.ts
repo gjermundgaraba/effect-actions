@@ -12,7 +12,7 @@ import {
 } from "effect";
 
 import type * as Action from "./Action.js";
-import { principalOf } from "./caller.js";
+import { Anyone, principalOf } from "./caller.js";
 import { canonicalInput } from "./canonical.js";
 import type { ErasedValue } from "./codec.js";
 import { projectedErrors } from "./declared.js";
@@ -81,11 +81,27 @@ export const layerIdempotency: Layer.Layer<Idempotency> = Layer.sync(
   });
 });
 
+const hasPrincipal = (
+  caller: Exclude<Action.Any["caller"], typeof Anyone>
+): caller is typeof caller & Action.Principal<unknown> =>
+  Predicate.hasProperty(caller, "principal") &&
+  Predicate.isFunction(caller.principal);
+
 export const keepingAnswers = (
   action: Action.Any,
   field: string,
   store: Idempotency["Service"]
 ): Keeping => {
+  const { caller } = action;
+
+  if (caller !== Anyone && !hasPrincipal(caller)) {
+    throw new Error(
+      `Action "${action.name}" has an idempotencyKey. Define static principal on its caller service.`
+    );
+  }
+
+  const principal = principalOf(action, caller === Anyone ? undefined : caller);
+
   const Outcome = Schema.fromJsonString(
     Schema.toCodecJson(
       Schema.Exit(
@@ -178,7 +194,7 @@ export const keepingAnswers = (
       }).pipe(Effect.ensuring(release));
     });
 
-  return (handle, keyed) => (input, reporting) => {
+  return (handle) => (input, reporting) => {
     const key = Predicate.hasProperty(input, field) ? input[field] : undefined;
 
     if (!Predicate.isString(key)) {
@@ -189,10 +205,8 @@ export const keepingAnswers = (
 
     return Effect.flatMap(
       Effect.all([
-        principalOf(action, keyed).pipe(
-          Effect.flatMap((principal) =>
-            sha256Hex(JSON.stringify([principal ?? null, key]))
-          )
+        principal.pipe(
+          Effect.flatMap((id) => sha256Hex(JSON.stringify([id ?? null, key])))
         ),
         Effect.flatMap(canonicalInput(action.input, input), sha256Hex),
       ]),

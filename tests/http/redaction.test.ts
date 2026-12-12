@@ -12,7 +12,11 @@ import { recordSpans } from "../support/tracing.js";
 
 class Identity extends Context.Service<Identity, { readonly id: string }>()(
   "test/Identity"
-) {}
+) {
+  static principal(identity: typeof Identity.Service) {
+    return identity.id;
+  }
+}
 
 const Identify = Action.make("identify", {
   description: "Name the authenticated caller",
@@ -40,30 +44,24 @@ const app = Action.implement(
 const key = "k-7f3a9c";
 
 const QueryKey = Authentication.make("test.QueryKey", Identity, {
-  principal: (identity) => identity.id,
   security: { key: HttpApiSecurity.apiKey({ in: "query", key: "api_key" }) },
 });
 
 const HeaderKey = Authentication.make("test.HeaderKey", Identity, {
-  principal: (identity) => identity.id,
   security: {
     key: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),
   },
 });
 
 const CookieKey = Authentication.make("test.CookieKey", Identity, {
-  principal: (identity) => identity.id,
   security: {
     session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
   },
 });
 
-const Bearer = Authentication.make("test.Bearer", Identity, {
-  principal: (identity) => identity.id,
-});
+const Bearer = Authentication.make("test.Bearer", Identity);
 
 const Keys = Authentication.make("test.Keys", Identity, {
-  principal: (identity) => identity.id,
   security: {
     bearer: HttpApiSecurity.bearer,
     key: HttpApiSecurity.apiKey({ in: "header", key: "x-tenant-key" }),

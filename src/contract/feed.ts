@@ -584,7 +584,7 @@ export const guarded = (
         cursor,
         options,
         admit.pipe(
-          Effect.andThen(principalOf(event, keyed)),
+          Effect.andThen(principalOf(event, keyed?.identity)),
           Effect.flatMap((principal) => lease(principal, input))
         )
       ),

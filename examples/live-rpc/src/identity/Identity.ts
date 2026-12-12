@@ -8,8 +8,10 @@ export interface Member {
 
 export class CurrentMember extends Context.Service<CurrentMember, Member>()(
   "live-rpc/CurrentMember"
-) {}
+) {
+  static principal(member: Member) {
+    return member.id;
+  }
+}
 
-export const Login = Authentication.make("live-rpc.Login", CurrentMember, {
-  principal: (member) => member.id,
-});
+export const Login = Authentication.make("live-rpc.Login", CurrentMember);

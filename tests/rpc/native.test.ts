@@ -334,7 +334,6 @@ describe("ActionRpc native rpcs", () => {
         >()("Offline", {}) {}
 
         const Down = Authentication.make("native-test.Down", CurrentActor, {
-          principal: (actor) => actor.id,
           error: Offline,
         });
 

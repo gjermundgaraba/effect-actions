@@ -26,11 +26,13 @@ export interface User {
 
 export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "notes-service/CurrentUser"
-) {}
+) {
+  static principal(user: User) {
+    return user.id;
+  }
+}
 
-export const Login = Authentication.make("notes-service.Login", CurrentUser, {
-  principal: (user) => user.id,
-});
+export const Login = Authentication.make("notes-service.Login", CurrentUser);
 
 export const WhoAmI = Action.make("whoAmI", {
   description: "Show who the credential identifies and which scopes it holds.",
@@ -42,7 +44,9 @@ export const WhoAmI = Action.make("whoAmI", {
 
 Share a descriptor wherever the accepted credentials and their priority match. When a browser may use a cookie but an MCP client must present a token or an API key, give MCP a separate descriptor for the same identity service.
 
-Name the appropriate descriptor in each binding and MCP endpoint that serves a protected action: an HTTP binding ([notes-service/src/Api.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/Api.ts)), an MCP endpoint ([notes-service/src/routes.ts](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/routes.ts)) and an RPC binding ([live-rpc/src/Rpc.ts](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/Rpc.ts)); a local surface takes none ([Action.md](Action.md#say-who-may-call-an-action)). The name's rules are on `Authentication.make`, the scheme's on `Authentication.Options.security`; several credentials for one identity, more entries of the same record, are in [kitchen-sink/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/Identity.ts). Its `principal` names the stable id of an identity, which a surface keys each caller's [event](Event.md) subscriptions and idempotency keys by; what it must tell apart is on `Authentication.Options.principal`. A descriptor of protected events delivered by webhook may also give a `schema`, which keeps an identity past a restart, on `Authentication.Options.schema`: [build-events/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/identity/Identity.ts).
+The identity service owns the stable id shared by every descriptor and local caller. Define `static principal` once, following `Action.Principal`. A user whose id is unique only within a workspace needs both values, as in [kitchen-sink/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/identity/Identity.ts).
+
+Name the descriptor in each protected [HTTP binding](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/Api.ts), [MCP endpoint](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/routes.ts) or [RPC binding](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/Rpc.ts). A [local surface](Action.md#say-who-may-call-an-action) uses the caller service directly. See `Authentication.make` for naming and `Authentication.Options.security` for credential priority. A descriptor can also give `Authentication.Options.schema` to keep a webhook subscriber's identity past a restart, as in [build-events/src/identity/Identity.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/identity/Identity.ts).
 
 - **Protecting an action that tests already call breaks them**, at compile time ([Testing-failures.md](Testing-failures.md), [Authentication-failures.md](Authentication-failures.md#types-and-startup)), and a call over HTTP without a credential gets `Unauthenticated` at run time.
 

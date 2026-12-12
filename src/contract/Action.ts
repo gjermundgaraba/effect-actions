@@ -9,7 +9,7 @@ import {
 import type { Scope, Context } from "effect";
 
 import { assertCaller } from "./caller.js";
-import type { Anyone } from "./caller.js";
+import type { Anyone, Principal } from "./caller.js";
 import { codecOf } from "./codec.js";
 import type { Codec, CodecOf, Fields, NoInput } from "./codec.js";
 import { assertDistinctTags, errorList, projectedErrors } from "./declared.js";
@@ -51,6 +51,8 @@ export { client } from "./client.js";
 export type { Client, ClientOptions, Watch } from "./client.js";
 
 export { Anyone } from "./caller.js";
+
+export type { Principal } from "./caller.js";
 
 export { Stream } from "./stream.js";
 
@@ -196,7 +198,7 @@ export interface Options {
    * - A repeat answers without the progress the first reported.
    * - An answer kept before a deployment changed `success` or an error schema, so that it no longer decodes, is ignored: the call runs again.
    * - An action answering `Action.Stream` throws at `make`: an answer is kept whole.
-   * - For protected calls with an authentication descriptor, its `principal` separates callers' keys. Public actions and calls through `Action.client`, `ActionToolkit`, MCP over stdio or a local CLI share a key space. Another caller with the same key and input can replay the answer.
+   * - A protected action requires an identity service with a `principal` function. Every surface, including a local client, Toolkit, MCP over stdio or local CLI, scopes retries to that principal. Public callers share one key space, so generate keys at random.
    */
   readonly idempotencyKey?: string | undefined;
 }
@@ -214,9 +216,16 @@ type StringFields<I> = {
 }[keyof I] &
   string;
 
-type KnownKey<O> = O extends { readonly idempotencyKey: infer K extends string }
+type KnownKey<O> = O extends {
+  readonly idempotencyKey: infer K extends string;
+  readonly caller: infer C extends Options["caller"];
+}
   ? K extends StringFields<SchemaOf<O, "input", typeof NoInput>["Type"]>
-    ? unknown
+    ? {
+        readonly caller:
+          | typeof Anyone
+          | Principal<Exclude<C, typeof Anyone>["Service"]>;
+      }
     : {
         readonly idempotencyKey: K & {
           readonly "~": "idempotencyKey names a string field of the input";

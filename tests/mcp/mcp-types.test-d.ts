@@ -222,15 +222,17 @@ expectTypeOf(ActionMcp.runStdio(yieldingRegistry, options)).toEqualTypeOf<
   Effect.Effect<void, Cause.IllegalArgumentError, Stdio.Stdio>
 >();
 
-class Caller extends Context.Service<Caller, string>()("mcp-types/Caller") {}
+class Caller extends Context.Service<Caller, string>()("mcp-types/Caller") {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
 class Store extends Context.Service<Store, string>()("mcp-types/Store") {}
 
 class Region extends Context.Service<Region, string>()("mcp-types/Region") {}
 
-const Login = Authentication.make("mcp-types.Login", Caller, {
-  principal: (caller) => caller,
-});
+const Login = Authentication.make("mcp-types.Login", Caller);
 
 const Open = Action.make("open", read);
 
@@ -359,9 +361,7 @@ const watched = Event.implement(
   { authorize: Action.allowAll }
 );
 
-const PrincipalLogin = Authentication.make("mcp-types.PrincipalLogin", Caller, {
-  principal: (caller) => caller,
-});
+const PrincipalLogin = Authentication.make("mcp-types.PrincipalLogin", Caller);
 
 const verifyPrincipal = Authentication.layer(PrincipalLogin, () =>
   Effect.succeed("c")

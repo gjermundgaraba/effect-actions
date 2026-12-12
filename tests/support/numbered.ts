@@ -5,7 +5,11 @@ import type * as Action from "../../src/contract/Action.js";
 
 export class Caller extends Context.Service<Caller, string>()(
   "numbered/Caller"
-) {}
+) {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
 export class Throttled extends Schema.TaggedError<
   Throttled,

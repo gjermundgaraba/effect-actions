@@ -15,7 +15,11 @@ export interface Member {
 
 export class CurrentMember extends Context.Service<CurrentMember, Member>()(
   "tracker/CurrentMember"
-) {}
+) {
+  static principal(member: Member) {
+    return JSON.stringify([member.workspace, member.id]);
+  }
+}
 
 export class IssuerUnavailable extends Schema.TaggedError<
   IssuerUnavailable,
@@ -26,12 +30,8 @@ export class IssuerUnavailable extends Schema.TaggedError<
   { httpApiStatus: 503 }
 ) {}
 
-const principal = (member: Member) =>
-  JSON.stringify([member.workspace, member.id]);
-
 export const Login = Authentication.make("tracker.Login", CurrentMember, {
   error: IssuerUnavailable,
-  principal,
   security: {
     bearer: HttpApiSecurity.bearer,
     session: HttpApiSecurity.apiKey({ in: "cookie", key: "tracker_session" }),

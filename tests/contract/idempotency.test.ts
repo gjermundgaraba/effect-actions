@@ -19,7 +19,11 @@ import * as Testing from "../../src/testing/Testing.js";
 
 class Member extends Context.Service<Member, string>()(
   "tests/idempotency/Member"
-) {}
+) {
+  static principal(member: string) {
+    return member;
+  }
+}
 
 const Post = Action.make("post", {
   description: "Post a message, once for each request.",
@@ -107,6 +111,41 @@ const holdingFirst = Effect.gen(function* () {
 });
 
 describe("an action's idempotencyKey", () => {
+  it.effect("keeps retries on a shared local client separate by caller", () =>
+    Effect.gen(function* () {
+      const Write = Action.make("write", {
+        description: "Record a member's request.",
+        input: { request: Schema.String },
+        success: { owner: Schema.String, id: Schema.Int },
+        readOnly: false,
+        caller: Member,
+        idempotencyKey: "request",
+      });
+
+      let writes = 0;
+
+      const client = yield* Action.client(
+        Action.implement(
+          Write,
+          () => Member.useSync((owner) => ({ owner, id: (writes += 1) })),
+          { authorize: Action.allowAll }
+        )
+      );
+
+      const answers = yield* Effect.forEach(
+        ["alice", "alice", "bob"],
+        (member) =>
+          Effect.provideService(client.write({ request: "r1" }), Member, member)
+      );
+
+      expect(answers).toStrictEqual([
+        { owner: "alice", id: 1 },
+        { owner: "alice", id: 1 },
+        { owner: "bob", id: 2 },
+      ]);
+    }).pipe(Effect.provide(Action.layerIdempotency))
+  );
+
   it.effect(
     "runs two calls given one key at once once, the second waiting for the first and answered as it",
     () =>

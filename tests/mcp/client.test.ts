@@ -394,7 +394,7 @@ describe("client", () => {
         const Guarded = Authentication.make(
           "mcp-client.Guarded",
           CurrentActor,
-          { principal: (actor) => actor.id, error: Offline }
+          { error: Offline }
         );
 
         const unavailable = new Offline({ retryAfter: 5 });

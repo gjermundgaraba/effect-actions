@@ -89,11 +89,13 @@ const FailureInput = Schema.Struct({ failure: Failure });
 
 class Caller extends Context.Service<Caller, string>()(
   "surfaces-agree/Caller"
-) {}
+) {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
-const SignedIn = Authentication.make("surfaces-agree.SignedIn", Caller, {
-  principal: (caller) => caller,
-});
+const SignedIn = Authentication.make("surfaces-agree.SignedIn", Caller);
 
 const signIn = Authentication.layer(SignedIn, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))

@@ -43,9 +43,7 @@ const Changed = Event.make("user.changed", {
   caller: CurrentActor,
 });
 
-const Login = Authentication.make("events.Login", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Login = Authentication.make("events.Login", CurrentActor);
 
 const authenticate = Authentication.layer(Login, verify);
 

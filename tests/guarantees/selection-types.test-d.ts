@@ -184,11 +184,13 @@ export const selectionTypes = () => {
 
 class Login extends Context.Service<Login, { readonly id: string }>()(
   "selection/Login"
-) {}
+) {
+  static principal(login: typeof Login.Service) {
+    return login.id;
+  }
+}
 
-const Auth = Authentication.make("selection.Auth", Login, {
-  principal: (login) => login.id,
-});
+const Auth = Authentication.make("selection.Auth", Login);
 
 export const explicitTypes = () => {
   // @ts-expect-error -- The options listing contracts are not given.
