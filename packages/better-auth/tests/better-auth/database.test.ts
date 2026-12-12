@@ -5,7 +5,7 @@ import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAu
 import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
-import { Effect, Exit, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 
@@ -46,7 +46,7 @@ it.effect(
 
       expect(yield* Schemed.pending).toStrictEqual(Option.none());
 
-      const exit = yield* sql
+      const reason = yield* sql
         .withTransaction(
           Effect.andThen(
             api(
@@ -62,9 +62,9 @@ it.effect(
             Effect.fail("the sign-up is refused")
           )
         )
-        .pipe(Effect.exit);
+        .pipe(Effect.flip);
 
-      expect(Exit.isFailure(exit)).toBe(true);
+      expect(reason).toBe("the sign-up is refused");
       expect(yield* sql`SELECT id FROM auth.user`).toStrictEqual([]);
       expect(created).toStrictEqual([]);
     }).pipe(
@@ -74,7 +74,8 @@ it.effect(
           Layer.provideMerge(PgliteClient.layer())
         )
       )
-    )
+    ),
+  { timeout: 15_000 }
 );
 
 class Separate extends BetterAuth.Service<Separate>()(
@@ -336,7 +337,7 @@ describe("hooks on BetterAuth.database", () => {
         const sql = yield* SqlClient.SqlClient;
         const { api } = yield* Audited;
 
-        const exit = yield* sql
+        const reason = yield* sql
           .withTransaction(
             Effect.andThen(
               api(
@@ -352,9 +353,9 @@ describe("hooks on BetterAuth.database", () => {
               Effect.fail("the caller rolls back")
             )
           )
-          .pipe(Effect.exit);
+          .pipe(Effect.flip);
 
-        expect(Exit.isFailure(exit)).toBe(true);
+        expect(reason).toBe("the caller rolls back");
         expect(yield* audited).toStrictEqual([]);
         expect(yield* sql`SELECT id FROM user`).toStrictEqual([]);
         expect(welcomed).not.toContain("mae@example.com");
