@@ -67,7 +67,11 @@ class Auth extends BetterAuth.Service<Auth>()(
 const reported: Array<Cause.Cause<unknown>> = [];
 
 const served = CoreTesting.layer(
-  HttpRouter.add("POST", "/api/auth/sign-up/email", Auth.handler)
+  Layer.unwrap(
+    Auth.useSync(({ handler }) =>
+      HttpRouter.add("POST", "/api/auth/sign-up/email", handler)
+    )
+  )
 ).pipe(
   Layer.provideMerge(Auth.layer),
   Layer.provideMerge(Layer.succeed(Seen, [])),
