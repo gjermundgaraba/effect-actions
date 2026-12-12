@@ -514,9 +514,11 @@ const runOf = (
     let run: Run;
 
     if (isCheck(source)) {
-      run = checkRun(event, source, yield* attachments.check(event));
+      const checking = yield* attachments.check(event);
+      run = checkRun(event, source, checking);
     } else if (isCurrent(source)) {
-      run = currentRun(event, source, yield* attachments.check(event));
+      const checking = yield* attachments.check(event);
+      run = currentRun(event, source, checking);
     } else {
       const { emitRefused } = yield* Host;
 
@@ -526,11 +528,13 @@ const runOf = (
         );
       }
 
-      run = logRun(
+      const logging = yield* attachments.log(
         event,
-        source,
-        yield* attachments.log(event, source.log, source.log.emit)
+        source.log,
+        source.log.emit
       );
+
+      run = logRun(event, source, logging);
     }
 
     if (source.subscription === undefined) {

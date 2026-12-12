@@ -234,10 +234,12 @@ export const builtWith = <A>(
     const current = yield* Effect.serviceOption(Layer.CurrentMemoMap);
     const memoMap = Option.getOrElse(current, Layer.makeMemoMapUnsafe);
 
+    const scope = yield* Effect.scope;
+
     const context = yield* Layer.buildWithMemoMap(
       builderOf(entries),
       memoMap,
-      yield* Effect.scope
+      scope
     );
 
     return yield* Effect.provideContext(acquisition, context);
