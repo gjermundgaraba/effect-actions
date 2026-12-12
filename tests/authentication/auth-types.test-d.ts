@@ -23,6 +23,10 @@ declare const erasedImplementation: Action.Implementation<
   never
 >;
 
+declare const optionalBasic:
+  | { readonly security: { readonly basic: typeof HttpApiSecurity.basic } }
+  | undefined;
+
 class Stranger extends Context.Service<Stranger, string>()(
   "auth-types/Stranger"
 ) {
@@ -178,6 +182,9 @@ export const declarationTypes = () => {
     return Effect.succeed(credentials.username);
   });
 
+  // @ts-expect-error -- Absent options select Bearer, so a verifier cannot assume Basic.
+  Authentication.make("auth-types.OptionalBasic", Stranger, optionalBasic);
+
   const maybeBasic: Authentication.Options & {
     readonly security?: { readonly basic: typeof HttpApiSecurity.basic };
   } = {};
@@ -289,7 +296,10 @@ export const providerTypes = () => {
     )
   );
 
-  const OtherLogin = Authentication.make("auth-types.OtherLogin", CurrentActor);
+  const OtherLogin = Authentication.make(
+    "auth-types.OtherLogin",
+    Login.identity
+  );
 
   const other = Authentication.layer(OtherLogin, () =>
     Effect.succeed(actors.alice)

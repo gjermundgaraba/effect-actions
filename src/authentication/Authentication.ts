@@ -412,28 +412,34 @@ type NonEmptyOf<O> = O extends { readonly security: infer S }
  * server and a client may hold as `layer` says.
  * Guide: `docs/Authentication.md` in this package; in an application: `examples/notes-service/src/identity/`.
  */
-export const make = <
+export function make<
   const Name extends string,
   K extends Context.Key<unknown, unknown>,
-  const O extends object = { readonly security: typeof defaultSecurity },
+>(
+  name: Name,
+  identity: K & NoInfer<Principal<K["Service"]>>
+): Descriptor<K["Identifier"], K["Service"], typeof defaultSecurity, Name>;
+export function make<
+  const Name extends string,
+  K extends Context.Key<unknown, unknown>,
+  const O extends object,
 >(
   name: Name,
   identity: K & NoInfer<Principal<K["Service"]>>,
-  options?: O &
+  options: O &
     Options &
     NoInfer<Known<O, Options>> &
     SchemaOf<O, K["Service"]> &
     NonEmptyOf<O>
-): Descriptor<
-  K["Identifier"],
-  K["Service"],
-  SecurityOf<O>,
-  Name,
-  ErrorsOf<O>
-> => {
-  const security: Schemes = options?.security ?? defaultSecurity;
-  const error = errorList(options?.error);
-  const schema = options?.schema;
+): Descriptor<K["Identifier"], K["Service"], SecurityOf<O>, Name, ErrorsOf<O>>;
+export function make<I, A>(
+  name: string,
+  identity: Context.Key<I, A> & Principal<A>,
+  options: Options = {}
+): Any {
+  const security = options.security ?? defaultSecurity;
+  const error = errorList(options.error);
+  const { schema } = options;
 
   if (!openApiComponentKey.test(name)) {
     throw new Error(
@@ -456,20 +462,17 @@ export const make = <
   return {
     name,
     identity,
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    security: security as SecurityOf<O>,
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    error: error as ErrorsOf<O>,
-    principal: identity.principal,
+    security,
+    error,
     ...(schema === undefined ? {} : { schema }),
-    "~provider": Context.Service<Provider<K["Identifier"], Name>, Runtime>(
+    "~provider": Context.Service<Provider<I>, Runtime>(
       `effect-actions/Authentication/Provider/${name}`
     ),
     "~verified": Context.Service<never, unknown>(
       `effect-actions/Authentication/Verified/${name}`
     ),
   };
-};
+}
 
 export type { Admitting, Any, Descriptor, Provider } from "./provider.js";
 

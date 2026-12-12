@@ -29,7 +29,8 @@ export interface Principal<A> {
   readonly principal: (identity: A) => string;
 }
 
-export interface Keyed extends Principal<unknown> {
+export interface Keyed {
+  readonly identity: Principal<unknown>;
   readonly schema?: Codec | undefined;
 }
 

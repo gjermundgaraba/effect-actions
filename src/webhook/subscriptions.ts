@@ -686,7 +686,7 @@ const restoredFrom = (
       id,
       url,
       feed,
-      principal: feed.keyed.principal(identity),
+      principal: feed.keyed.identity.principal(identity),
       kept: { input: record.input, identity: record.identity },
       secret,
       previous: undefined,

@@ -74,7 +74,7 @@ export const webhookSubscriber = (
           Effect.map(Effect.service(feed.event.caller), (identity) => ({
             webhooks: holder,
             feed,
-            principal: feed.keyed.principal(identity),
+            principal: feed.keyed.identity.principal(identity),
           }))
       )
     : Option.none();

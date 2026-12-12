@@ -93,12 +93,12 @@ export interface Descriptor<
   E extends Action.Errors = readonly [],
 > {
   readonly name: Name;
-  readonly identity: Context.Key<I, A>;
+  readonly identity: Context.Key<I, A> & {
+    principal(identity: A): string;
+  };
   readonly security: S;
   /** `Options.error` of `make`, as a list. */
   readonly error: E;
-  /** The stable id function declared on the identity service. */
-  principal(identity: A): string;
   /** `Options.schema` of `make`, how an identity is kept, where given. */
   readonly schema?: Codec | undefined;
   readonly "~provider": Context.Key<Provider<I, Name>, Runtime>;
