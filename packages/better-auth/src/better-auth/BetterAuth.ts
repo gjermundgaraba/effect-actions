@@ -132,9 +132,11 @@ const called = <A>(
       return yield* entered(call);
     }
 
-    const transaction = yield* Effect.serviceOption(sql.transactionService);
+    const maybeTransaction = yield* Effect.serviceOption(
+      sql.transactionService
+    );
 
-    if (Option.isNone(transaction)) {
+    if (Option.isNone(maybeTransaction)) {
       return yield* entered(call);
     }
 

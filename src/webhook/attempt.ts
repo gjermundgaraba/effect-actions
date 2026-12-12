@@ -23,14 +23,16 @@ const statusCategory = (status: number): CallbackCategory =>
   status >= 500 ? "http_5xx" : "http_4xx";
 
 const outbound = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) =>
-    effect.pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, {
-        ...Option.getOrUndefined(init),
-        redirect: "manual",
-      }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false)
-    )
+  Effect.flatMap(
+    Effect.serviceOption(FetchHttpClient.RequestInit),
+    (maybeRequestInit) =>
+      effect.pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          ...Option.getOrUndefined(maybeRequestInit),
+          redirect: "manual",
+        }),
+        Effect.provideService(HttpClient.TracerPropagationEnabled, false)
+      )
   );
 
 const sent = <A, E>(

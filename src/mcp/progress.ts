@@ -17,9 +17,9 @@ export const progressNotifier = (
   Effect.map(
     Effect.service(McpSchema.McpRequestContext),
     ({ requestMetadata }) => {
-      const token = tokenOf(requestMetadata?.progressToken);
+      const maybeProgressToken = tokenOf(requestMetadata?.progressToken);
 
-      if (Option.isNone(token)) {
+      if (Option.isNone(maybeProgressToken)) {
         return;
       }
 
@@ -34,7 +34,7 @@ export const progressNotifier = (
               sent += 1;
 
               return notifications["notifications/progress"]({
-                progressToken: token.value,
+                progressToken: maybeProgressToken.value,
                 progress: sent,
                 message: JSON.stringify(json),
                 _meta: { [progressKey]: json },

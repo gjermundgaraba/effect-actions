@@ -183,16 +183,18 @@ const headerMismatch = (request: HttpServerRequest.HttpServerRequest) =>
 const routedTo = (name: string) =>
   Effect.flatMap(
     Effect.serviceOption(HttpServerRequest.HttpServerRequest),
-    (request) => {
-      if (Option.isNone(request)) {
+    (maybeRequest) => {
+      if (Option.isNone(maybeRequest)) {
         return Effect.void;
       }
 
-      const sent = request.value.headers["mcp-name"];
+      const { value: request } = maybeRequest;
+
+      const sent = request.headers["mcp-name"];
 
       return sent !== undefined && McpServer.decodeNameHeader(sent) === name
         ? Effect.void
-        : headerMismatch(request.value);
+        : headerMismatch(request);
     }
   );
 
@@ -348,12 +350,12 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
         }))
       );
 
-      const webhooks = Context.getOption(built, Webhooks);
+      const maybeWebhooks = Context.getOption(built, Webhooks);
 
       const deliveryOf = (feed: Feed): EventDescriptor["delivery"] => [
         "poll",
         ...(send === undefined ? [] : ["push" as const]),
-        ...(Option.isSome(webhookSubscriber(feed, webhooks))
+        ...(Option.isSome(webhookSubscriber(feed, maybeWebhooks))
           ? ["webhook" as const]
           : []),
       ];
@@ -492,7 +494,7 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
             Effect.gen(function* () {
               const grant = yield* inCaller(
                 feed,
-                webhookAnswers(feed, webhooks).subscribe({
+                webhookAnswers(feed, maybeWebhooks).subscribe({
                   input,
                   delivery: { url, secret },
                   cursor: cursor ?? null,
@@ -512,7 +514,10 @@ export const withEvents = (base: Adapter, serving: Serving): Adapter => {
             Effect.gen(function* () {
               yield* inCaller(
                 feed,
-                webhookAnswers(feed, webhooks).unsubscribe({ input, delivery })
+                webhookAnswers(feed, maybeWebhooks).unsubscribe({
+                  input,
+                  delivery,
+                })
               );
 
               return { resultType: "complete" as const, _meta: yield* meta };

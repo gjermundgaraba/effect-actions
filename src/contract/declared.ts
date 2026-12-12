@@ -49,10 +49,10 @@ const ownsSomething = (ast: SchemaAST.AST): boolean =>
 
 const schemasOf = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
   const chain = suspensionChain(ast);
-  const owner = Array.findFirst(chain, ownsSomething);
+  const maybeOwner = Array.findFirst(chain, ownsSomething);
 
-  if (Option.isSome(owner)) {
-    return [owner.value];
+  if (Option.isSome(maybeOwner)) {
+    return [maybeOwner.value];
   }
 
   const resolved = Array.lastNonEmpty(chain);

@@ -237,8 +237,8 @@ export const builtWith = <A>(
   acquisition: Effect.Effect<A, unknown, unknown>
 ): Effect.Effect<A, unknown, unknown> =>
   Effect.gen(function* () {
-    const current = yield* Effect.serviceOption(Layer.CurrentMemoMap);
-    const memoMap = Option.getOrElse(current, Layer.makeMemoMapUnsafe);
+    const maybeMemoMap = yield* Effect.serviceOption(Layer.CurrentMemoMap);
+    const memoMap = Option.getOrElse(maybeMemoMap, Layer.makeMemoMapUnsafe);
 
     const scope = yield* Effect.scope;
 

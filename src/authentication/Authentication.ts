@@ -115,14 +115,14 @@ const assertPublishableResource = (
   }
 
   for (const key of ["scopesSupported", "scopesRequired"] as const) {
-    const invalid = Array.findFirst(
+    const maybeInvalidScope = Array.findFirst(
       options[key] ?? [],
       (scope) => !scopeToken.test(scope)
     );
 
-    if (Option.isSome(invalid)) {
+    if (Option.isSome(maybeInvalidScope)) {
       throw new Error(
-        `Invalid scope in ${key}: "${invalid.value}", not an OAuth scope token: give each scope as its own element, of printable ASCII without a space, '"' or '\\'`
+        `Invalid scope in ${key}: "${maybeInvalidScope.value}", not an OAuth scope token: give each scope as its own element, of printable ASCII without a space, '"' or '\\'`
       );
     }
   }

@@ -98,9 +98,11 @@ export function layer(
 
   return Layer.unwrap(
     Effect.gen(function* () {
-      const provided = yield* Effect.serviceOption(FileSystem.FileSystem);
+      const maybeFileSystem = yield* Effect.serviceOption(
+        FileSystem.FileSystem
+      );
 
-      const fileSystem = Option.getOrElse(provided, () =>
+      const fileSystem = Option.getOrElse(maybeFileSystem, () =>
         FileSystem.makeNoop({})
       );
 

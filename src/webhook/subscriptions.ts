@@ -331,7 +331,7 @@ const makeRegistry = Effect.fnUntraced(function* (
   ) =>
     Effect.uninterruptible(
       Effect.gen(function* () {
-        const previous = yield* FiberMap.get(workers, id);
+        const maybePreviousWorker = yield* FiberMap.get(workers, id);
 
         if (next === undefined) {
           held.delete(id);
@@ -342,7 +342,7 @@ const makeRegistry = Effect.fnUntraced(function* (
         yield* FiberMap.run(
           workers,
           id,
-          Option.match(previous, {
+          Option.match(maybePreviousWorker, {
             onNone: () => worker,
             onSome: (fiber) => Effect.andThen(Fiber.await(fiber), worker),
           })
@@ -666,8 +666,8 @@ const restoredFrom = (
   id: string
 ) =>
   Effect.gen(function* () {
-    const stored = yield* store.get(id);
-    const record = Option.getOrUndefined(stored);
+    const maybeStored = yield* store.get(id);
+    const record = Option.getOrUndefined(maybeStored);
 
     if (record === undefined) {
       return yield* registry.dropped(id);

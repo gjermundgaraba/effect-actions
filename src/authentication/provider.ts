@@ -247,9 +247,9 @@ export const promote = <A, E, R>(
 ): Effect.Effect<A, E | Unauthenticated, R> =>
   Effect.flatMap(
     Effect.serviceOption(auth["~verified"]),
-    (actor): Effect.Effect<A, E | Unauthenticated, R> =>
-      Option.isSome(actor)
-        ? Effect.provideService(run, auth.identity, actor.value)
+    (maybeActor): Effect.Effect<A, E | Unauthenticated, R> =>
+      Option.isSome(maybeActor)
+        ? Effect.provideService(run, auth.identity, maybeActor.value)
         : Effect.fail(new Unauthenticated())
   );
 

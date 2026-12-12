@@ -558,9 +558,11 @@ const assertOutsideSqlTransactions = (
     ]);
 
     for (const sql of clients) {
-      const transaction = yield* Effect.serviceOption(sql.transactionService);
+      const maybeTransaction = yield* Effect.serviceOption(
+        sql.transactionService
+      );
 
-      if (Option.isSome(transaction)) {
+      if (Option.isSome(maybeTransaction)) {
         return yield* Effect.die(
           new Error(
             `ActionEntity.wakeAt: the wake of ${address.entityType}/${address.entityId} was asked for inside a SQL transaction, whose rollback would drop it unseen (call wakeAt after the transaction commits)`

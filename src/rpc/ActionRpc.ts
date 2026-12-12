@@ -462,17 +462,17 @@ export function layer(
 
   const handlers = Layer.unwrap(
     Effect.gen(function* () {
-      const unauthenticated =
+      const maybeUnauthenticatedRpc =
         authentication === undefined
           ? Option.none()
           : Array.findFirst(natives, (rpc) =>
               Option.isNone(authenticatedIn(rpc))
             );
 
-      if (Option.isSome(unauthenticated)) {
+      if (Option.isSome(maybeUnauthenticatedRpc)) {
         return yield* Effect.die(
           new Error(
-            `ActionRpc.layer: the native rpc ${unauthenticated.value._tag} of a protected binding runs without its authentication: add it to the group ActionRpc.make is given as its rpcs, not to the binding's rpcs after`
+            `ActionRpc.layer: the native rpc ${maybeUnauthenticatedRpc.value._tag} of a protected binding runs without its authentication: add it to the group ActionRpc.make is given as its rpcs, not to the binding's rpcs after`
           )
         );
       }
@@ -485,15 +485,15 @@ export function layer(
 
       const servedActions = jsonGroup.toLayer(byName);
 
-      const authenticated = Array.findFirst(natives, authenticatedIn);
+      const maybeMiddleware = Array.findFirst(natives, authenticatedIn);
 
-      if (Option.isNone(authenticated) || authenticating === undefined) {
+      if (Option.isNone(maybeMiddleware) || authenticating === undefined) {
         return servedActions;
       }
 
       return Layer.merge(
         servedActions,
-        Layer.succeed(authenticated.value)(authenticating(verifyingNative))
+        Layer.succeed(maybeMiddleware.value)(authenticating(verifyingNative))
       );
     })
   ).pipe(provideServed(entries));

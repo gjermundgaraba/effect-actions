@@ -720,12 +720,147 @@ const dispatchUnionsExhaustively = defineRule({
   },
 });
 
+const optionInputs = new Map([
+  ["getOrElse", 2],
+  ["getOrNull", 1],
+  ["getOrUndefined", 1],
+  ["isNone", 1],
+  ["isSome", 1],
+  ["match", 2],
+]);
+
+const optionOutputs = new Map([
+  ["Option.none", 0],
+  ["Option.some", 1],
+  ["Option.fromNullishOr", 1],
+  ["Option.fromUndefinedOr", 1],
+  ["Option.map", 2],
+  ["Option.flatMap", 2],
+  ["Option.filter", 2],
+  ["Array.findFirst", 2],
+  ["Array.findFirstIndex", 2],
+  ["Array.findLast", 2],
+  ["Array.findLastIndex", 2],
+  ["Context.getOption", 2],
+]);
+
+const nameOptionBindingsMaybe = defineRule({
+  create({ sourceCode, report }) {
+    const seen = new Set<ESTree.Node>();
+
+    const isOptionGuard = (id: ESTree.Node) => {
+      const call = id.parent;
+
+      if (call?.type !== "CallExpression" || call.arguments[0] !== id) {
+        return false;
+      }
+
+      const guard = calledFunction(sourceCode, call.callee);
+
+      return guard?.module === "Option" && guard.member === "isOption";
+    };
+
+    const check = (id: Extract<ESTree.Node, { type: "Identifier" }>) => {
+      if (/^maybe[A-Z]/u.test(id.name) || seen.has(id)) {
+        return;
+      }
+
+      seen.add(id);
+      report({
+        node: id,
+        message:
+          "Prefix this Option binding with maybe and a domain name, such as maybeUser. Use the plain name for the value inside.",
+      });
+    };
+
+    return {
+      TSTypeAnnotation({ typeAnnotation, parent }) {
+        if (
+          parent.type !== "Identifier" ||
+          typeAnnotation.type !== "TSTypeReference"
+        ) {
+          return;
+        }
+
+        const { typeName } = typeAnnotation;
+
+        const owner =
+          typeName.type === "TSQualifiedName" ? typeName.left : typeName;
+
+        const binding = effectImport(variableOf(sourceCode, owner)?.defs[0]);
+
+        if (
+          binding?.module === "Option" &&
+          (typeName.type === "TSQualifiedName"
+            ? typeName.right.name === "Option"
+            : binding.member === "Option")
+        ) {
+          check(parent);
+        }
+      },
+      CallExpression(node) {
+        const called = calledFunction(sourceCode, node.callee);
+
+        if (called?.module === undefined || called.member === undefined) {
+          return;
+        }
+
+        const { parent, arguments: args } = node;
+
+        if (
+          called.module === "Option" &&
+          optionInputs.get(called.member) === args.length &&
+          args[0]?.type === "Identifier"
+        ) {
+          const variable = variableOf(sourceCode, args[0]);
+          const binding = variable?.defs[0];
+
+          if (
+            (binding?.type === "Variable" || binding?.type === "Parameter") &&
+            binding.name.type === "Identifier" &&
+            !binding.name.typeAnnotation &&
+            variable &&
+            !variable.references.some(({ identifier }) =>
+              isOptionGuard(identifier)
+            )
+          ) {
+            check(binding.name);
+          }
+        }
+
+        const yielded = parent.type === "YieldExpression" && parent.delegate;
+        const declaration = yielded ? parent.parent : parent;
+
+        if (
+          declaration.type !== "VariableDeclarator" ||
+          declaration.id.type !== "Identifier" ||
+          declaration.id.typeAnnotation ||
+          declaration.init !== (yielded ? parent : node)
+        ) {
+          return;
+        }
+
+        const returnsOption = yielded
+          ? called.module === "Effect" &&
+            (called.member === "serviceOption" || called.member === "option")
+          : optionOutputs.get(`${called.module}.${called.member}`) ===
+            args.length;
+
+        if (returnsOption) {
+          check(declaration.id);
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
     "choose-pipes-by-step-count": choosePipesByStepCount,
     "dispatch-unions-exhaustively": dispatchUnionsExhaustively,
     "keep-effect-import-names": keepEffectImportNames,
+    "name-option-bindings-maybe": nameOptionBindingsMaybe,
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,
     "no-predicate-mutation": noPredicateMutation,

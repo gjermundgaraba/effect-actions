@@ -133,11 +133,11 @@ export const reasonOf = (
   }
 
   for (const { code, decode } of Object.values(sent)) {
-    const reason: Option.Option<Reason> =
+    const maybeReason: Option.Option<Reason> =
       code === error.code ? decode(error.data) : Option.none();
 
-    if (Option.isSome(reason)) {
-      return Event.SubscriptionError.of(name, reason.value);
+    if (Option.isSome(maybeReason)) {
+      return Event.SubscriptionError.of(name, maybeReason.value);
     }
   }
 

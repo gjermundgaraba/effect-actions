@@ -65,11 +65,13 @@ interface Subscriber extends Pick<Subscribing, "feed" | "principal"> {
 
 export const webhookSubscriber = (
   feed: Feed,
-  webhooks: Option.Option<WebhookHolder>
+  maybeWebhooks: Option.Option<WebhookHolder>
 ): Option.Option<Effect.Effect<Subscriber, never, unknown>> =>
   offeredByWebhook(feed)
     ? Option.map(
-        feed.webhooks === undefined ? webhooks : Option.some(feed.webhooks),
+        feed.webhooks === undefined
+          ? maybeWebhooks
+          : Option.some(feed.webhooks),
         (holder) =>
           Effect.map(Effect.service(feed.event.caller), (identity) => ({
             webhooks: holder,
@@ -81,17 +83,17 @@ export const webhookSubscriber = (
 
 const subscriberOf = (
   feed: Feed,
-  webhooks: Option.Option<WebhookHolder>
+  maybeWebhooks: Option.Option<WebhookHolder>
 ): Effect.Effect<Subscriber, Event.SubscriptionError, unknown> =>
-  Option.getOrElse(webhookSubscriber(feed, webhooks), () =>
+  Option.getOrElse(webhookSubscriber(feed, maybeWebhooks), () =>
     Effect.fail(deliveryUnsupported(feed.event.name, "webhook"))
   );
 
 export const webhookAnswers = (
   feed: Feed,
-  webhooks: Option.Option<WebhookHolder>
+  maybeWebhooks: Option.Option<WebhookHolder>
 ) => {
-  const served = subscriberOf(feed, webhooks);
+  const served = subscriberOf(feed, maybeWebhooks);
 
   return {
     subscribe: (payload: AnyWebhookSubscription) =>
@@ -112,12 +114,12 @@ export type WebhookAnswers = ReturnType<typeof webhookAnswers>;
 export const servingWebhooks = Effect.fnUntraced(function* (
   feeds: readonly Feed[]
 ) {
-  const webhooks = yield* Effect.serviceOption(Webhooks);
+  const maybeWebhooks = yield* Effect.serviceOption(Webhooks);
   const delivered = Array.filter(feeds, deliversByWebhook);
 
-  if (Option.isSome(webhooks) && Array.isArrayNonEmpty(delivered)) {
-    yield* webhooks.value.serve(delivered);
+  if (Option.isSome(maybeWebhooks) && Array.isArrayNonEmpty(delivered)) {
+    yield* maybeWebhooks.value.serve(delivered);
   }
 
-  return webhooks;
+  return maybeWebhooks;
 });

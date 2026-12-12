@@ -424,22 +424,22 @@ const positionalOrder = (
   );
 
   const late = Array.dropWhile(ordered, (param) => !param.optional);
-  const misplaced = Array.findFirst(late, (param) => !param.optional);
+  const maybeMisplacedField = Array.findFirst(late, (param) => !param.optional);
 
-  if (Option.isSome(misplaced)) {
+  if (Option.isSome(maybeMisplacedField)) {
     throw new Error(
-      `Required positional argument after an optional one: ${misplaced.value.field} (list every required field first)`
+      `Required positional argument after an optional one: ${maybeMisplacedField.value.field} (list every required field first)`
     );
   }
 
-  const repeatedBeforeLast = Array.findFirst(
+  const maybeEarlyRepeat = Array.findFirst(
     ordered.slice(0, -1),
     (param) => param.repeats
   );
 
-  if (Option.isSome(repeatedBeforeLast)) {
+  if (Option.isSome(maybeEarlyRepeat)) {
     throw new Error(
-      `Repeated positional argument before another one: ${repeatedBeforeLast.value.field} (list an array field last)`
+      `Repeated positional argument before another one: ${maybeEarlyRepeat.value.field} (list an array field last)`
     );
   }
 
@@ -470,9 +470,9 @@ const fieldValueFromText = (
 
 const stdinTextOf = (field: string) =>
   Effect.gen(function* () {
-    const stdio = yield* Effect.serviceOption(Stdio.Stdio);
+    const maybeStdio = yield* Effect.serviceOption(Stdio.Stdio);
 
-    if (Option.isNone(stdio)) {
+    if (Option.isNone(maybeStdio)) {
       return yield* Effect.die(
         new Error(
           "Stdio is not provided (provide NodeServices.layer, or Stdio.layerTest in a test)"
@@ -480,14 +480,16 @@ const stdinTextOf = (field: string) =>
       );
     }
 
-    if (yield* stdio.value.stdinIsTerminal) {
+    const { value: stdio } = maybeStdio;
+
+    if (yield* stdio.stdinIsTerminal) {
       return yield* unreadableStdinField(
         field,
         `${field} is read from stdin, which is a terminal: pipe it in`
       );
     }
 
-    const text = yield* stdio.value.stdin.pipe(
+    const text = yield* stdio.stdin.pipe(
       Stream.decodeText(),
       Stream.mkString,
       Effect.mapError((error) =>
@@ -533,38 +535,41 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
       isTransformedAsWhole(input) ? encoded : SchemaAST.toType(input)
     );
 
-    const fromStdin = Option.map(Option.fromUndefinedOr(stdin), (field) => {
-      const property = Option.getOrUndefined(
-        Array.findFirst(
-          encoded.propertySignatures,
-          ({ name }) => name === field
-        )
-      );
-
-      if (property === undefined || SchemaAST.isOptional(property.type)) {
-        throw new Error(
-          `Not a required input field: ${field} (stdin names a required field of the action's input)`
+    const maybeStdinField = Option.map(
+      Option.fromUndefinedOr(stdin),
+      (field) => {
+        const property = Option.getOrUndefined(
+          Array.findFirst(
+            encoded.propertySignatures,
+            ({ name }) => name === field
+          )
         );
-      }
 
-      if (positional.includes(field)) {
-        throw new Error(
-          `Both positional and stdin: ${field} (take it from one of them)`
+        if (property === undefined || SchemaAST.isOptional(property.type)) {
+          throw new Error(
+            `Not a required input field: ${field} (stdin names a required field of the action's input)`
+          );
+        }
+
+        if (positional.includes(field)) {
+          throw new Error(
+            `Both positional and stdin: ${field} (take it from one of them)`
+          );
+        }
+
+        const description = descriptionOf(
+          declaredFieldsUnlessRenamed.get(property.name),
+          property.type,
+          repeatedElementOf(property.type) !== undefined
         );
+
+        return {
+          field,
+          value: fieldValueFromText(property.type),
+          help: `Reads ${kebab(field)} from stdin${description === undefined ? "." : `: ${description}`}`,
+        };
       }
-
-      const description = descriptionOf(
-        declaredFieldsUnlessRenamed.get(property.name),
-        property.type,
-        repeatedElementOf(property.type) !== undefined
-      );
-
-      return {
-        field,
-        value: fieldValueFromText(property.type),
-        help: `Reads ${kebab(field)} from stdin${description === undefined ? "." : `: ${description}`}`,
-      };
-    });
+    );
 
     const params: FieldParam[] = [];
 
@@ -614,14 +619,14 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
       )
     );
 
-    const stray = Array.findFirst(
+    const maybeStrayAlias = Array.findFirst(
       Object.keys(aliases),
       (field) => !flagged.has(field)
     );
 
-    if (Option.isSome(stray)) {
+    if (Option.isSome(maybeStrayAlias)) {
       throw new Error(
-        `Not a flag's input field: ${stray.value} (aliases name fields read from flags, neither positional nor stdin)`
+        `Not a flag's input field: ${maybeStrayAlias.value} (aliases name fields read from flags, neither positional nor stdin)`
       );
     }
 
@@ -633,14 +638,14 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
       ),
       positional: positionalOrder(params, positional),
       decode: (parsed) =>
-        Option.match(fromStdin, {
+        Option.match(maybeStdinField, {
           onNone: () => decode(Record.getSomes(parsed)),
           onSome: ({ field, value }) =>
             Effect.flatMap(stdinTextOf(field), (text) =>
               decode({ ...Record.getSomes(parsed), [field]: value(text) })
             ),
         }),
-      stdinHelp: fromStdin.pipe(
+      stdinHelp: maybeStdinField.pipe(
         Option.map(({ help }) => help),
         Option.getOrUndefined
       ),
