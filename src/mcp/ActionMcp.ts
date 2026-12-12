@@ -8,6 +8,7 @@ import {
   HashMap,
   Layer,
   Predicate,
+  Record,
   Schema,
 } from "effect";
 import type { Scope, Stdio } from "effect";
@@ -445,11 +446,7 @@ const registerTools = Effect.fnUntraced(function* (
 
       const encodedRestOfStruct =
         liftedFieldNames !== undefined && Predicate.isObject(encoded)
-          ? Object.fromEntries(
-              Object.entries(encoded).filter(
-                ([key]) => !liftedFieldNames.has(key)
-              )
-            )
+          ? Record.filter(encoded, (_, key) => !liftedFieldNames.has(key))
           : encoded;
 
       return new McpSchema.CallToolResult({

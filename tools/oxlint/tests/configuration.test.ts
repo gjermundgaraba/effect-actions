@@ -28,6 +28,40 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "recognizes named Effect conversions without reporting positional filters or unrelated matches",
+    files: {
+      "src/contract/array.ts":
+        'import { Option as O } from "effect";\n\nexport const items = O.match({ onNone: () => [], onSome: (n: number) => [n] });\n',
+      "src/contract/nullable.ts":
+        'import { Option } from "effect";\n\nexport const title = Option.match(Option.some("A"), { onNone: () => null, onSome: (s) => s.length });\n',
+      "src/contract/optional.ts":
+        'import { match } from "effect/Option";\n\nexport const optional = match({ onNone: () => undefined, onSome: (n: number) => n });\n',
+      "packages/auth/src/auth/effect.ts":
+        'import { Effect, Result } from "effect";\n\nexport const convert = Result.match({ onFailure: (e: Error) => Effect.fail(e), onSuccess: Effect.succeed });\n',
+      "src/contract/record.ts":
+        'export const fields = Object.fromEntries(Object.entries({ a: 1 }).filter(([key]) => key !== "b"));\n',
+      "src/contract/allowed.ts": [
+        'import { Effect, Option, Result } from "effect";',
+        "",
+        "export const first = Object.fromEntries(Object.entries({ a: 1 }).filter((_, index) => index === 0));",
+        "",
+        "export const pair = Option.match({ onNone: () => [], onSome: (n: number) => [n, n] });",
+        "",
+        "export const log = Result.match({ onFailure: Effect.fail, onSuccess: Effect.log });",
+        "",
+      ].join("\n"),
+      "tests/sample.ts":
+        'export const fixture = Object.fromEntries(Object.entries({ a: 1 }).filter(([key]) => key !== "b"));\n',
+    },
+    findings: [
+      "packages/auth/src/auth/effect.ts: effect-actions(use-named-combinators)",
+      "src/contract/array.ts: effect-actions(use-named-combinators)",
+      "src/contract/nullable.ts: effect-actions(use-named-combinators)",
+      "src/contract/optional.ts: effect-actions(use-named-combinators)",
+      "src/contract/record.ts: effect-actions(use-named-combinators)",
+    ],
+  },
+  {
     name: "keeps mutations of captured state and input objects out of inline predicates",
     files: {
       "src/contract/cache.ts":

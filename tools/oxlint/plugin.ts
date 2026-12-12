@@ -116,10 +116,7 @@ const variableOf = (sourceCode: SourceCode, target: ESTree.Node) =>
     .getScope(target)
     .references.find(({ identifier }) => identifier === target)?.resolved;
 
-const calledFunction = (
-  sourceCode: SourceCode,
-  callee: ESTree.CallExpression["callee"]
-) => {
+const calledFunction = (sourceCode: SourceCode, callee: ESTree.Node) => {
   if (callee.type === "Identifier") {
     return effectImport(variableOf(sourceCode, callee)?.defs[0]);
   }
@@ -316,6 +313,148 @@ const noPredicateMutation = defineRule({
   },
 });
 
+const returned = (fn: ESTree.Node | undefined) => {
+  if (fn?.type !== "ArrowFunctionExpression" || fn.async) {
+    return undefined;
+  }
+
+  if (fn.body.type !== "BlockStatement") {
+    return fn.body;
+  }
+
+  const [only] = fn.body.body;
+
+  return fn.body.body.length === 1 && only?.type === "ReturnStatement"
+    ? only.argument
+    : undefined;
+};
+
+const useNamedCombinators = defineRule({
+  create(context) {
+    const { sourceCode } = context;
+
+    const isObjectCall = (call: ESTree.CallExpression, name: string) =>
+      call.callee.type === "MemberExpression" &&
+      !call.callee.computed &&
+      call.callee.property.name === name &&
+      call.callee.object.type === "Identifier" &&
+      call.callee.object.name === "Object" &&
+      variableOf(sourceCode, call.callee.object)?.defs[0] === undefined;
+
+    const wraps = (handler: ESTree.Node | undefined, member: string) => {
+      const result = returned(handler);
+      const fn = result?.type === "CallExpression" ? result.callee : handler;
+
+      const called = fn && calledFunction(sourceCode, fn);
+
+      return called?.module === "Effect" && called.member === member;
+    };
+
+    const replacement = (node: ESTree.CallExpression) => {
+      const last = node.arguments.at(-1);
+
+      if (
+        last?.type === "CallExpression" &&
+        isObjectCall(node, "fromEntries") &&
+        last.callee.type === "MemberExpression" &&
+        !last.callee.computed &&
+        last.callee.property.name === "filter" &&
+        last.arguments.length === 1 &&
+        last.arguments[0]?.type === "ArrowFunctionExpression" &&
+        last.arguments[0].params.length === 1 &&
+        last.arguments[0].params[0]?.type !== "RestElement" &&
+        last.callee.object.type === "CallExpression" &&
+        isObjectCall(last.callee.object, "entries")
+      ) {
+        return "Record.filter";
+      }
+
+      if (last?.type !== "ObjectExpression" || last.properties.length !== 2) {
+        return;
+      }
+
+      const called = calledFunction(sourceCode, node.callee);
+
+      if (called?.member !== "match") {
+        return;
+      }
+
+      const branch = (key: string) => {
+        const found = last.properties.find(
+          (p) =>
+            p.type === "Property" &&
+            !p.computed &&
+            p.key.type === "Identifier" &&
+            p.key.name === key
+        );
+
+        return found?.type === "Property" ? found.value : undefined;
+      };
+
+      if (
+        called.module === "Result" &&
+        wraps(branch("onFailure"), "fail") &&
+        wraps(branch("onSuccess"), "succeed")
+      ) {
+        return "Effect.fromResult";
+      }
+
+      if (called.module !== "Option") {
+        return;
+      }
+
+      const none = returned(branch("onNone"));
+      const some = branch("onSome");
+
+      if (!none || !some) {
+        return;
+      }
+
+      const value = returned(some);
+
+      if (
+        none.type === "ArrayExpression" &&
+        none.elements.length === 0 &&
+        value?.type === "ArrayExpression" &&
+        value.elements.length === 1 &&
+        value.elements[0]?.type !== "SpreadElement"
+      ) {
+        return "Option.toArray";
+      }
+
+      if (none.type === "Literal" && none.value === null) {
+        return "Option.getOrNull";
+      }
+
+      if (
+        none.type === "Identifier" &&
+        none.name === "undefined" &&
+        variableOf(sourceCode, none)?.defs[0] === undefined
+      ) {
+        return "Option.getOrUndefined";
+      }
+
+      return undefined;
+    };
+
+    return {
+      CallExpression(node) {
+        const helper = replacement(node);
+
+        if (helper !== undefined) {
+          context.report({
+            node,
+            message:
+              helper === "Record.filter"
+                ? "Use Record.filter to select fields by value and key."
+                : `Use ${helper} for this conversion, mapping the value or error first if needed.`,
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
@@ -323,5 +462,6 @@ export default definePlugin({
     "no-literal-failures": noLiteralFailures,
     "no-predicate-mutation": noPredicateMutation,
     "prefer-filter": preferFilter,
+    "use-named-combinators": useNamedCombinators,
   },
 });
