@@ -229,6 +229,13 @@ const lint: ReturnType<typeof config> = config({
       rules: { "effecttsgo/catch-conditional-refail-to-catch-if": "off" },
     },
     {
+      files: ["src/**/*.ts", "packages/*/src/**/*.ts"],
+      rules: {
+        "effecttsgo/global-random": "error",
+        "effecttsgo/global-random-in-effect": "error",
+      },
+    },
+    {
       files: sourceOrLintProbe("**"),
       rules: {
         "no-restricted-imports": [
