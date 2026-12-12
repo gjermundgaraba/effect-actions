@@ -748,6 +748,18 @@ const nameOptionBindingsMaybe = defineRule({
   create({ sourceCode, report }) {
     const seen = new Set<ESTree.Node>();
 
+    const isOptionGuard = (id: ESTree.Node) => {
+      const call = id.parent;
+
+      if (call?.type !== "CallExpression" || call.arguments[0] !== id) {
+        return false;
+      }
+
+      const guard = calledFunction(sourceCode, call.callee);
+
+      return guard?.module === "Option" && guard.member === "isOption";
+    };
+
     const check = (id: Extract<ESTree.Node, { type: "Identifier" }>) => {
       if (/^maybe[A-Z]/u.test(id.name) || seen.has(id)) {
         return;
@@ -800,12 +812,17 @@ const nameOptionBindingsMaybe = defineRule({
           optionInputs.get(called.member) === args.length &&
           args[0]?.type === "Identifier"
         ) {
-          const binding = variableOf(sourceCode, args[0])?.defs[0];
+          const variable = variableOf(sourceCode, args[0]);
+          const binding = variable?.defs[0];
 
           if (
             (binding?.type === "Variable" || binding?.type === "Parameter") &&
             binding.name.type === "Identifier" &&
-            !binding.name.typeAnnotation
+            !binding.name.typeAnnotation &&
+            variable &&
+            !variable.references.some(({ identifier }) =>
+              isOptionGuard(identifier)
+            )
           ) {
             check(binding.name);
           }

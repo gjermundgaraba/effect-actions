@@ -58,7 +58,7 @@ const cases = [
         "",
         "export const label = Option.getOrElse(() => 'unknown');",
         "",
-        "export const present = (input: unknown) => Option.isOption(input) && Option.isSome(input);",
+        "export const present: (input: unknown) => boolean = (input) => Option.isOption(input) && Option.isSome(input);",
       ].join("\n"),
       "src/contract/local.ts":
         "const Option = { some: (n: number) => [n] };\n\nexport const list = Option.some(1);\n",
