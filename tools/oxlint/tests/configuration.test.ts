@@ -28,6 +28,41 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "keeps mutations of captured state and input objects out of inline predicates",
+    files: {
+      "src/contract/cache.ts":
+        'import { filter as keep } from "effect/Array";\n\nexport class Cache {\n  readonly seen = new Set<number>();\n\n  select(ids: readonly number[]) {\n    return keep(ids, (id) => this.seen.delete(id));\n  }\n}\n',
+      "src/contract/count.ts":
+        "let count = 0;\n\nexport const first = [1, 2].find(() => {\n  count += 1;\n\n  return count > 1;\n});\n",
+      "src/contract/items.ts":
+        "export const active = [{ active: false }].filter((item) => {\n  item.active = true;\n\n  return item.active;\n});\n",
+      "packages/auth/src/auth/seen.ts":
+        'import { Array as Arr } from "effect";\n\nconst seen = new Set<number>();\n\nexport const found = Arr.some([1, 2], (id) => seen.delete(id));\n',
+      "src/contract/allowed.ts": [
+        'import { HashSet, Option as O } from "effect";',
+        "",
+        "const seen = new Set<number>();",
+        "",
+        "export const remove = O.some((id: number) => seen.delete(id));",
+        "",
+        "export const known = [1, 2].every((id) => seen.has(id));",
+        "",
+        "export const selected = [1, 2].filter((id) => {\n  let local = id;\n\n  local += 1;\n\n  return local > 2;\n});",
+        "",
+        "export const contains = [1, 2].some((id) => HashSet.has(HashSet.add(HashSet.empty<number>(), id), 1));",
+        "",
+      ].join("\n"),
+      "tests/sample.ts":
+        "const seen = new Set<number>();\n\nexport const fixture = [1, 2].some((id) => seen.delete(id));\n",
+    },
+    findings: [
+      "packages/auth/src/auth/seen.ts: effect-actions(no-predicate-mutation)",
+      "src/contract/cache.ts: effect-actions(no-predicate-mutation)",
+      "src/contract/count.ts: effect-actions(no-predicate-mutation)",
+      "src/contract/items.ts: effect-actions(no-predicate-mutation)",
+    ],
+  },
+  {
     name: "flags flatMap only when the callback keeps or drops the original item",
     files: {
       "src/contract/positive.ts":
