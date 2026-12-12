@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Layer, Option } from "effect";
+import { Array as Arr, Effect, Filter, Layer, Option } from "effect";
 
 import type * as Action from "./Action.js";
 import { Anyone, assertAuthentication } from "./caller.js";
@@ -191,13 +191,7 @@ export const servedOf = (
   unknown
 > =>
   Effect.gen(function* () {
-    const actions = entries.flatMap((entry) =>
-      entry._tag === "Action" ? [entry] : []
-    );
-
-    const events = entries.flatMap((entry) =>
-      entry._tag === "Event" ? [entry] : []
-    );
+    const [actions, events] = Arr.partition(entries, Filter.tagged("Action"));
 
     const bound = yield* Effect.forEach(actions, ({ contract, prepared }) =>
       Effect.map(

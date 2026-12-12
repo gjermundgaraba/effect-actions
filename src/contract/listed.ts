@@ -1,5 +1,7 @@
-import type * as Action from "./Action.js";
+import { Array as Arr, Filter } from "effect";
+
 import * as Event from "./Event.js";
+import type { Contract } from "./implementation.js";
 import { assertOnce } from "./names.js";
 
 export type Only<T extends readonly unknown[], U> = [
@@ -10,14 +12,16 @@ export type Only<T extends readonly unknown[], U> = [
     ? readonly []
     : ReadonlyArray<Extract<T[number], U>>;
 
-export const split = (contracts: ReadonlyArray<Action.Any | Event.Any>) => ({
-  actions: contracts.flatMap((contract) =>
-    Event.isEvent(contract) ? [] : [contract]
-  ),
-  events: contracts.filter(Event.isEvent),
-});
+export const split = (contracts: readonly Contract[]) => {
+  const [events, actions] = Arr.partition(
+    contracts,
+    Filter.fromPredicate<Contract, Event.Any>(Event.isEvent)
+  );
 
-export const listed = (contracts: ReadonlyArray<Action.Any | Event.Any>) => {
+  return { actions, events };
+};
+
+export const listed = (contracts: readonly Contract[]) => {
   assertOnce("action or event", contracts);
 
   return split(contracts);
