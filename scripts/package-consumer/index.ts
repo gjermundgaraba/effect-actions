@@ -142,7 +142,11 @@ if (toolResults[0]?.result !== "Hello, Ada!") {
 
 class Identity extends Context.Service<Identity, string>()(
   "consumer/Identity"
-) {}
+) {
+  static principal(identity: string) {
+    return identity;
+  }
+}
 
 const Read = Action.make("read", {
   description: "Read",
@@ -171,9 +175,7 @@ if (!Read.readOnly || Write.readOnly) {
   throw new Error("Published readOnly metadata failed");
 }
 
-const Login = Authentication.make("consumer.Login", Identity, {
-  principal: (identity) => identity,
-});
+const Login = Authentication.make("consumer.Login", Identity);
 
 const authenticate = Authentication.layer(Login, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))

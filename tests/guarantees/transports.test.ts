@@ -248,11 +248,13 @@ describe("the MCP endpoint over HTTP", () => {
   it("runs an endpoint's authentication before the native MCP Origin check", async () => {
     class Identity extends Context.Service<Identity, string>()(
       "origin/Identity"
-    ) {}
+    ) {
+      static principal(identity: string) {
+        return identity;
+      }
+    }
 
-    const Login = Authentication.make("origin.Login", Identity, {
-      principal: (identity) => identity,
-    });
+    const Login = Authentication.make("origin.Login", Identity);
 
     const Who = Action.make("who", {
       description: "The caller",

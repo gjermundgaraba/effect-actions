@@ -976,9 +976,7 @@ describe("webhook delivery over HTTP", () => {
 });
 
 describe("Webhook.layer", () => {
-  const Login = Authentication.make("webhook-namesakes.Login", CurrentActor, {
-    principal: (actor) => actor.id,
-  });
+  const Login = Authentication.make("webhook-namesakes.Login", CurrentActor);
 
   const UserChanged = Event.make("user.changed", {
     description: "A user changed.",

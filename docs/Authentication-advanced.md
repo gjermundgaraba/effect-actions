@@ -90,4 +90,4 @@ export const download = Layer.unwrap(
 
 ## Admit outside the router
 
-A caller the router never routes, such as a Node `upgrade` handler admitting a socket, is admitted with `Authentication.admit`, whose JSDoc holds the rest. `Authentication.refusalResponse` renders only a refusal no provider verified, such as a forward-auth check's challenge.
+Use `Authentication.admit` for requests outside the router, such as a Node `upgrade` request. Pass a web `Request` directly so host-dependent verifiers receive its original URL. The function's JSDoc covers the request services it provides. `Authentication.refusalResponse` renders only a refusal no provider verified, such as a forward-auth check's challenge.

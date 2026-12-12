@@ -130,6 +130,8 @@ A handler fails with the errors its action lists in `error`, and with the four b
 
 For a write that callers may retry, name a string input field as the action's `idempotencyKey`. [CreateNote](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts) uses `requestId`. Generate a random key once per operation and send the same input and key on each retry. See [Retry a creation](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/README.md#retry-a-creation) for a CLI example.
 
+For a protected write, declare `static principal` on the [caller service](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/identity/Identity.ts). A retry through a local client, Toolkit or CLI can then reuse the same caller's answer from a remote call when they share the store. Public actions share one key space.
+
 Provide `Action.layerIdempotency` around the surfaces that share answers, or `Stored.layerIdempotency` over a persistent `SqlClient` to keep answers across restarts. The option's JSDoc explains which calls share a key and which outcomes can be replayed. See `Action.Idempotency` for concurrent servers and crashes between a write and saving the answer.
 
 ## Call actions in process

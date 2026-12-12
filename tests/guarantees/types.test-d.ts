@@ -207,7 +207,11 @@ export const implementTypes = () => {
 
   class Principal extends Context.Service<Principal, string>()(
     "types-spec/ImplementPrincipal"
-  ) {}
+  ) {
+    static principal(principal: string) {
+      return principal;
+    }
+  }
 
   class Secret extends Context.Service<Secret, string>()(
     "types-spec/ImplementSecret"
@@ -254,8 +258,7 @@ export const implementTypes = () => {
 
   const PrincipalLogin = Authentication.make(
     "types-spec.PrincipalLogin",
-    Principal,
-    { principal: (principal) => principal }
+    Principal
   );
 
   const plain = Action.implement(Lookup, ({ id }) =>
@@ -1147,16 +1150,18 @@ export const builtAuthorizerTypes = () => {
     { readonly allows: (actor: string, readOnly: boolean) => boolean }
   >()("types-spec/Permissions") {}
 
-  class Actor extends Context.Service<Actor, string>()("types-spec/Actor") {}
+  class Actor extends Context.Service<Actor, string>()("types-spec/Actor") {
+    static principal(actor: string) {
+      return actor;
+    }
+  }
 
   class Offline extends Schema.TaggedError<
     Offline,
     { readonly brand: unique symbol }
   >()("Offline", {}) {}
 
-  const ActorLogin = Authentication.make("types-spec.ActorLogin", Actor, {
-    principal: (actor) => actor,
-  });
+  const ActorLogin = Authentication.make("types-spec.ActorLogin", Actor);
 
   const verified = Authentication.layer(ActorLogin, ({ credential: token }) =>
     Effect.succeed(Redacted.value(token))
@@ -1566,7 +1571,6 @@ export const bindingSelectionTypes = () => {
   >();
 
   Authentication.make("types-spec.Bearer", CurrentActor, {
-    principal: (actor) => actor.id,
     // @ts-expect-error -- A security scheme is Effect's own.
     security: "Bearer",
   });
@@ -1581,7 +1585,11 @@ const bearer = ({
 export const authenticationLayerTypes = () => {
   class Identity extends Context.Service<Identity, { readonly id: string }>()(
     "types/Identity"
-  ) {}
+  ) {
+    static principal(identity: typeof Identity.Service) {
+      return identity.id;
+    }
+  }
 
   class Tenant extends Context.Service<Tenant, string>()("types/Tenant") {}
 
@@ -1595,9 +1603,7 @@ export const authenticationLayerTypes = () => {
     }
   >()("types/Verifier") {}
 
-  const IdentityLogin = Authentication.make("types.IdentityLogin", Identity, {
-    principal: (identity) => identity.id,
-  });
+  const IdentityLogin = Authentication.make("types.IdentityLogin", Identity);
 
   const Who = Action.make("who", {
     description: "Who",
@@ -1932,7 +1938,6 @@ export const actionMcpClientTypes = Effect.gen(function* () {
   >()("IssuerDown", {}) {}
 
   const Guarded = Authentication.make("types-spec.Guarded", CurrentActor, {
-    principal: (actor) => actor.id,
     error: IssuerDown,
   });
 

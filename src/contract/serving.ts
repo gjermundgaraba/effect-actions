@@ -203,7 +203,7 @@ export const servedOf = (
       Effect.map(
         prepared.key,
         ({ built, admit }) =>
-          [contract, dispatch(contract, built, admit, keyed)] as const
+          [contract, dispatch(contract, built, admit)] as const
       )
     );
 

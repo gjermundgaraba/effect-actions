@@ -104,7 +104,6 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
 
   const Tokens = Authentication.make("test.Tokens", CurrentUser, {
     security: { bearer: HttpApiSecurity.bearer },
-    principal: (user) => user.id,
   });
 
   const Http = ActionHttp.make([WhoAmI], { authentication: Tokens });
@@ -160,7 +159,6 @@ describe("BetterAuth.layer over a descriptor reading an API key from the query",
         }),
         key: HttpApiSecurity.apiKey({ in: "query", key: "api_key" }),
       },
-      principal: (user) => user.id,
     });
 
     expect(() =>

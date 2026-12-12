@@ -25,7 +25,11 @@ class Refused extends Schema.TaggedError<
 
 class Who extends Context.Service<Who, string>()(
   "tests/idempotency-model/Who"
-) {}
+) {
+  static principal(who: string) {
+    return who;
+  }
+}
 
 const Outcome = Schema.Literals(["answer", "refuse", "die", "interrupt"]);
 
@@ -33,7 +37,7 @@ type Outcome = typeof Outcome.Type;
 
 const keepingValues = <
   const N extends string,
-  C extends Action.Options["caller"],
+  C extends typeof Who | typeof Action.Anyone,
 >(
   name: N,
   caller: C
@@ -53,7 +57,7 @@ const keepingValues = <
     idempotencyKey: "request",
   });
 
-const sendAndPost = <C extends Action.Options["caller"]>(caller: C) =>
+const sendAndPost = <C extends typeof Who | typeof Action.Anyone>(caller: C) =>
   [keepingValues("send", caller), keepingValues("post", caller)] as const;
 
 const Call = Schema.Struct({
@@ -203,9 +207,7 @@ it.effect.prop(
     }).pipe(Effect.provide(Action.layerIdempotency))
 );
 
-const Login = Authentication.make("idempotency-model.Login", Who, {
-  principal: (who) => who,
-});
+const Login = Authentication.make("idempotency-model.Login", Who);
 
 const verified = Authentication.layer(Login, ({ credential: token }) =>
   Effect.succeed(Redacted.value(token))
@@ -214,7 +216,7 @@ const verified = Authentication.layer(Login, ({ credential: token }) =>
 const Answered = Schema.Literals(["answer", "refuse"]);
 
 it.effect.prop(
-  "keeps each caller's keys apart by their authentication's principal",
+  "keeps each caller's keys apart by their identity's principal",
   {
     calls: Schema.Array(
       Schema.Struct({

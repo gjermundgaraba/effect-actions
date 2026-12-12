@@ -4,15 +4,17 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 
-class Actor extends Context.Service<Actor, string>()("protect-types/Actor") {}
+class Actor extends Context.Service<Actor, string>()("protect-types/Actor") {
+  static principal(actor: string) {
+    return actor;
+  }
+}
 
 class Tenant extends Context.Service<Tenant, string>()(
   "protect-types/Tenant"
 ) {}
 
-const Login = Authentication.make("protect-types.Login", Actor, {
-  principal: (actor) => actor,
-});
+const Login = Authentication.make("protect-types.Login", Actor);
 
 type Owed<L> = L extends Layer.Layer<infer _A, infer _E, infer R> ? R : never;
 

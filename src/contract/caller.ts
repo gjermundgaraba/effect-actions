@@ -20,14 +20,22 @@ export interface Proving {
 
 export type Called = Pick<Action.Any, "name" | "caller">;
 
-export interface Keyed {
-  readonly principal: (identity: Action.Any["input"]["Type"]) => string;
+/**
+ * An identity service with a stable id for each caller. Define `static principal(user: User) { return user.id }`
+ * on the service class. Include the tenant when user ids are unique only within a tenant.
+ * Callers with the same principal share saved answers, poll subscriptions and webhooks.
+ */
+export interface Principal<A> {
+  readonly principal: (identity: A) => string;
+}
+
+export interface Keyed extends Principal<unknown> {
   readonly schema?: Codec | undefined;
 }
 
 export const principalOf = (
   called: Pick<Called, "caller">,
-  keyed: Keyed | undefined
+  keyed: Principal<unknown> | undefined
 ): Effect.Effect<string | undefined, never, unknown> =>
   keyed === undefined || called.caller === Anyone
     ? Effect.undefined

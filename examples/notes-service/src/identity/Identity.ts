@@ -13,11 +13,13 @@ export interface User {
 
 export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "notes-service/CurrentUser"
-) {}
+) {
+  static principal(user: User) {
+    return user.id;
+  }
+}
 
-export const Login = Authentication.make("notes-service.Login", CurrentUser, {
-  principal: (user) => user.id,
-});
+export const Login = Authentication.make("notes-service.Login", CurrentUser);
 
 export const WhoAmI = Action.make("whoAmI", {
   description: "Show who the credential identifies and which scopes it holds.",

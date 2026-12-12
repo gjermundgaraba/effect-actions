@@ -4,6 +4,8 @@
 
 ### Breaking changes
 
+**Protected retries belong to the caller on every surface.** This reverses the shared key space for protected actions on `Action.client`, the Toolkit and local CLI commands. Move `principal: user => user.id` from each `Authentication.make` options object to `static principal(user: User) { return user.id }` on the identity service. Use `Authentication.make("app.Login", CurrentUser)` for the default Bearer scheme and `Authentication.Options` in place of `Authentication.Options<User>`. Protected actions with an `idempotencyKey` require the same function even in local-only apps. Keep the same principal values to reuse remote answers and webhook subscriptions. Public keys stay shared. A previous local answer has no owner, so reconcile outstanding retries before upgrading a persistent store to avoid repeating writes.
+
 **Better Auth trial integrations now use `api` for adapter calls.** Replace `Effect.promise(() => context.internalAdapter.deleteUserSessions(id))` with `api((_, context) => context.internalAdapter.deleteUserSessions(id))`. The service no longer exposes `context`. Existing endpoint callbacks still work. `Testing.signedIn` joins the caller's transaction and can fail with `BetterAuthError`.
 
 **Resolve the Better Auth handler when building selected routes.** In trial integrations, replace `Auth.handler` with `const { handler } = yield* Auth` inside the route builder and pass `handler` to `HttpRouter.add`. The routes can now use the same `Auth.layer` as the rest of the app without providing `Auth` to each request. Keep `Auth.routes` to mount every endpoint.
@@ -74,6 +76,8 @@
 - **A verifier may fail with the built-in `Action.Unavailable`** without its descriptor declaring it, as any action may: a sign-in check whose provider or database it cannot reach answers 503 with `Retry-After: 1` on an action route, the MCP endpoint, a `protect`ed route and in `refusalResponse`, and every client decodes it as a typed failure, where it had to declare an error of its own in `Authentication.Options.error`. A declared `Action.Unavailable` is answered with `Retry-After: 1` too, where it was a 503 without it.
 
 ### Fixes
+
+- `Authentication.admit` preserves a web request's URL, including its scheme, host and port. Better Auth can resolve a dynamic `baseURL` without a separate `Host` header.
 
 - A Better Auth `api` callback returning an HTTP error response rolls back its savepoint and discards its hooks, preserving the response. Return the response directly so the service sees the failure.
 - `Auth.routes` uses the path Better Auth resolved from `baseURL`, including a configured path such as `/login`.

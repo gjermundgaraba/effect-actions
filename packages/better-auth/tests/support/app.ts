@@ -15,7 +15,11 @@ import { SqlClient } from "effect/sql";
 export class CurrentUser extends Context.Service<
   CurrentUser,
   { readonly id: string; readonly email: string }
->()("test/CurrentUser") {}
+>()("test/CurrentUser") {
+  static principal(user: typeof CurrentUser.Service) {
+    return user.id;
+  }
+}
 
 export const WhoAmI = Action.make("whoAmI", {
   description: "Show who the session belongs to.",
@@ -71,7 +75,6 @@ const app = <A extends Tested, R = never>(
       bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: apiKeyHeader }),
     },
-    principal: (user) => user.id,
   });
 
   const Http = ActionHttp.make([WhoAmI], { authentication: Login });

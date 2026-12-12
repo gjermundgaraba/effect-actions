@@ -9,7 +9,11 @@ export class Tenant extends Context.Service<Tenant, string>()(
   "tenant/Tenant"
 ) {}
 
-export class Actor extends Context.Service<Actor, string>()("tenant/Actor") {}
+export class Actor extends Context.Service<Actor, string>()("tenant/Actor") {
+  static principal(actor: string) {
+    return actor;
+  }
+}
 
 export const Who = Action.make("who", {
   description: "Name the caller, an identity of the request's tenant",
@@ -31,9 +35,7 @@ export const app = Action.implement(
   { authorize: Action.allowAll }
 );
 
-export const Login = Authentication.make("tenant.Login", Actor, {
-  principal: (actor) => actor,
-});
+export const Login = Authentication.make("tenant.Login", Actor);
 
 export const Http = ActionHttp.make([Who, Public], { authentication: Login });
 

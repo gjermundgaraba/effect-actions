@@ -14,7 +14,11 @@ import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 
 class Actor extends Context.Service<Actor, { readonly id: string }>()(
   "event-selection/Actor"
-) {}
+) {
+  static principal(actor: typeof Actor.Service) {
+    return actor.id;
+  }
+}
 
 class Boot extends Context.Service<Boot, true>()("event-selection/Boot") {}
 
@@ -236,9 +240,7 @@ export const oneImplementation = () => {
 };
 
 export const publicBesideProtected = () => {
-  const Login = Authentication.make("event-selection.Login", Actor, {
-    principal: (actor) => actor.id,
-  });
+  const Login = Authentication.make("event-selection.Login", Actor);
 
   const Open = Event.make("review.open", {
     description: "",

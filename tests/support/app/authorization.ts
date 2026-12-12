@@ -25,7 +25,11 @@ export const actors = {
 
 export class CurrentActor extends Context.Service<CurrentActor, Actor>()(
   "example/CurrentActor"
-) {}
+) {
+  static principal(actor: Actor) {
+    return actor.id;
+  }
+}
 
 export const authorize = Effect.fn("authorize")(function* (action: Action.Any) {
   const permission: Permission = action.readOnly ? "users:read" : "users:write";

@@ -7,10 +7,13 @@ export interface Shopper {
 
 export class CurrentShopper extends Context.Service<CurrentShopper, Shopper>()(
   "shopping-carts/CurrentShopper"
-) {}
+) {
+  static principal(shopper: Shopper) {
+    return shopper.id;
+  }
+}
 
 export const Login = Authentication.make(
   "shopping-carts.Login",
-  CurrentShopper,
-  { principal: (shopper) => shopper.id }
+  CurrentShopper
 );

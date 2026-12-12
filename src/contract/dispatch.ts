@@ -12,7 +12,7 @@ import {
 import type { Tracer } from "effect";
 
 import type * as Action from "./Action.js";
-import type { Keyed, Admit } from "./caller.js";
+import type { Admit } from "./caller.js";
 import type { Codec, ErasedValue } from "./codec.js";
 import { projectedErrors } from "./declared.js";
 import { reportedTo, streamReportedTo } from "./progress.js";
@@ -36,8 +36,7 @@ export type ErasedHandler<R> = (
 ) => Effect.Effect<ErasedValue, ErasedValue, R>;
 
 export type Keeping = (
-  handle: ErasedHandler<unknown>,
-  keyed: Keyed | undefined
+  handle: ErasedHandler<unknown>
 ) => ErasedHandler<unknown>;
 
 export type ErasedStreamHandler<R> = (
@@ -145,8 +144,7 @@ const withAnsweringSpan =
 export const dispatch = (
   action: Action.Any,
   [handle, keeping]: Handling,
-  admitted: Admit,
-  keyed: Keyed | undefined
+  admitted: Admit
 ): Dispatched => {
   const actionAttributes = {
     "action.name": action.name,
@@ -203,7 +201,7 @@ export const dispatch = (
     return Stream.isStream(answer) ? Effect.die(notAStream) : answer;
   };
 
-  const recorded = keeping === undefined ? value : keeping(value, keyed);
+  const recorded = keeping === undefined ? value : keeping(value);
 
   const run: ErasedHandler<unknown> = (input, sink) =>
     Effect.suspend(() => {

@@ -353,7 +353,11 @@ it.effect(
     Effect.gen(function* () {
       class Caller extends Context.Service<Caller, { readonly id: string }>()(
         "cli-remote/Caller"
-      ) {}
+      ) {
+        static principal(caller: typeof Caller.Service) {
+          return caller.id;
+        }
+      }
 
       class Offline extends Schema.TaggedError<
         Offline,
@@ -361,7 +365,6 @@ it.effect(
       >()("Offline", { retryAfter: Schema.Finite }, { httpApiStatus: 503 }) {}
 
       const Login = Authentication.make("cli-remote.Login", Caller, {
-        principal: (caller) => caller.id,
         error: Offline,
       });
 
@@ -415,7 +418,11 @@ it.effect(
     Effect.gen(function* () {
       class Caller extends Context.Service<Caller, { readonly id: string }>()(
         "cli-remote/RpcCaller"
-      ) {}
+      ) {
+        static principal(caller: typeof Caller.Service) {
+          return caller.id;
+        }
+      }
 
       class Offline extends Schema.TaggedError<
         Offline,
@@ -432,7 +439,6 @@ it.effect(
       }) {}
 
       const Login = Authentication.make("cli-remote.RpcLogin", Caller, {
-        principal: (caller) => caller.id,
         error: Offline,
       });
 

@@ -397,9 +397,7 @@ describe("A failing webhook subscription in an entity, refreshed while it waits 
   );
 });
 
-const Unkept = Authentication.make("wakes.Unkept", CurrentActor, {
-  principal: (actor) => actor.id,
-});
+const Unkept = Authentication.make("wakes.Unkept", CurrentActor);
 
 const UnkeptTicker = ActionEntity.make("UnkeptTicker", [Ticked], {
   authentication: Unkept,

@@ -61,7 +61,6 @@ const Login = Authentication.make("test.OAuth", CurrentUser, {
     }),
     bearer: HttpApiSecurity.bearer,
   },
-  principal: (user) => user.id,
 });
 
 const Http = ActionHttp.make([WhoAmI], { authentication: Login });

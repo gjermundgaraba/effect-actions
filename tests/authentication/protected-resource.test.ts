@@ -14,11 +14,13 @@ const prefix = "/.well-known/oauth-protected-resource";
 
 class Caller extends Context.Service<Caller, string>()(
   "protected-resource/Caller"
-) {}
+) {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
-const Login = Authentication.make("protected-resource.Login", Caller, {
-  principal: (caller) => caller,
-});
+const Login = Authentication.make("protected-resource.Login", Caller);
 
 const Identify = Action.make("identify", {
   description: "Name the caller.",

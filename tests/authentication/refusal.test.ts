@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Layer, Redacted, Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
@@ -16,11 +16,13 @@ import { Login } from "../support/app/binding.js";
 import { post } from "../support/requests.js";
 import { serve } from "../support/serve.js";
 
-class Caller extends Context.Service<Caller, string>()("refusal/Caller") {}
+class Caller extends Context.Service<Caller, string>()("refusal/Caller") {
+  static principal(caller: string) {
+    return caller;
+  }
+}
 
-const CallerLogin = Authentication.make("refusal.CallerLogin", Caller, {
-  principal: (caller) => caller,
-});
+const CallerLogin = Authentication.make("refusal.CallerLogin", Caller);
 
 const Private = Action.make("private", {
   description: "Signed in only",
@@ -272,8 +274,27 @@ describe("an upgrade handler admitting outside the router", () => {
       key: HttpApiSecurity.apiKey({ in: "query", key: "key" }),
       bearer: HttpApiSecurity.bearer,
     },
-    principal: (caller) => caller,
   });
+
+  it.effect("preserves the web request URL for a host-dependent verifier", () =>
+    Effect.gen(function* () {
+      const request = new Request("https://app.example.com:8443/live?room=1", {
+        headers: { authorization: "Bearer t1" },
+      });
+
+      expect(yield* Authentication.admit(Visitor, request)).toBe(request.url);
+    }).pipe(
+      Effect.provide(
+        Authentication.layer(Visitor, () =>
+          HttpServerRequest.HttpServerRequest.pipe(
+            Effect.flatMap(HttpServerRequest.toWeb),
+            Effect.orDie,
+            Effect.map((request) => request.url)
+          )
+        )
+      )
+    )
+  );
 
   it.effect.each([
     [

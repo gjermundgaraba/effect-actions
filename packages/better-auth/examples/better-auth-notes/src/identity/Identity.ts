@@ -10,7 +10,11 @@ export interface User {
 
 export class CurrentUser extends Context.Service<CurrentUser, User>()(
   "better-auth-notes/CurrentUser"
-) {}
+) {
+  static principal(user: User) {
+    return user.id;
+  }
+}
 
 export const Login = Authentication.make(
   "better-auth-notes.Login",
@@ -24,7 +28,6 @@ export const Login = Authentication.make(
       bearer: HttpApiSecurity.bearer,
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
     },
-    principal: (user) => user.id,
   }
 );
 

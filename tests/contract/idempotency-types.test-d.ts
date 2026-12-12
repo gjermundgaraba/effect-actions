@@ -1,5 +1,5 @@
 import { expectTypeOf } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import * as Action from "../../src/contract/Action.js";
 
@@ -63,4 +63,15 @@ Action.make("post", {
   caller: Action.Anyone,
   // @ts-expect-error -- the input has no such field
   idempotencyKey: "missing",
+});
+
+class Unkeyed extends Context.Service<Unkeyed, string>()("test/Unkeyed") {}
+
+Action.make("post", {
+  description: "Post a message.",
+  input: fields,
+  readOnly: false,
+  // @ts-expect-error -- A protected idempotent action requires a caller with a stable principal.
+  caller: Unkeyed,
+  idempotencyKey: "request",
 });

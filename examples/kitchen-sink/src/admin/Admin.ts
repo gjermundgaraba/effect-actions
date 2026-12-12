@@ -18,13 +18,16 @@ export interface TrustedOperator {
 export class Operator extends Context.Service<
   Operator,
   KeyOperator | TrustedOperator
->()("tracker/Operator") {}
+>()("tracker/Operator") {
+  static principal(operator: typeof Operator.Service) {
+    return operator.id;
+  }
+}
 
 export const OperatorKey = Authentication.make(
   "tracker.OperatorKey",
   Operator,
   {
-    principal: (operator) => operator.id,
     security: {
       key: HttpApiSecurity.apiKey({ in: "header", key: "x-operator-key" }),
     },

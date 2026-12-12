@@ -10,9 +10,12 @@ export type Member = typeof Member.Type;
 
 export class CurrentMember extends Context.Service<CurrentMember, Member>()(
   "build-events/CurrentMember"
-) {}
+) {
+  static principal(member: Member) {
+    return member.id;
+  }
+}
 
 export const Login = Authentication.make("build-events.Login", CurrentMember, {
-  principal: (member) => member.id,
   schema: Member,
 });

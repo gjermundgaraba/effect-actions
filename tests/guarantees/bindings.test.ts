@@ -889,9 +889,7 @@ describe("a binding's errors", () => {
       caller: CurrentActor,
     });
 
-    const Principal = Authentication.make("bindings.Principal", CurrentActor, {
-      principal: (actor) => actor.id,
-    });
+    const Principal = Authentication.make("bindings.Principal", CurrentActor);
 
     const Shadow = Schema.TaggedStruct("SubscriptionError", {
       message: Schema.String,
@@ -911,7 +909,11 @@ describe("a binding's errors", () => {
   it("refuses at serving a binding spread with another descriptor than its protected event type names, on each binding", () => {
     class Stranger extends Context.Service<Stranger, { readonly id: string }>()(
       "bindings/Stranger"
-    ) {}
+    ) {
+      static principal(stranger: typeof Stranger.Service) {
+        return stranger.id;
+      }
+    }
 
     const Changed = Event.make("user.changed", {
       description: "",
@@ -919,9 +921,7 @@ describe("a binding's errors", () => {
       caller: CurrentActor,
     });
 
-    const Elsewhere = Authentication.make("bindings.Elsewhere", Stranger, {
-      principal: (stranger) => stranger.id,
-    });
+    const Elsewhere = Authentication.make("bindings.Elsewhere", Stranger);
 
     const changes = Event.implement(
       Changed,
@@ -979,7 +979,6 @@ describe("a binding's errors", () => {
     });
 
     const Verifying = Authentication.make("bindings.Verifying", CurrentActor, {
-      principal: (actor) => actor.id,
       error: Schema.TaggedStruct("Down", { retry: Schema.Finite }),
     });
 
@@ -1625,14 +1624,12 @@ describe("security from the contracts", () => {
 
   it("keeps two descriptors' schemes apart in one document, each under its name", () => {
     const Session = Authentication.make("bindings.Session", CurrentActor, {
-      principal: (actor) => actor.id,
       security: {
         session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
       },
     });
 
     const Key = Authentication.make("bindings.Key", CurrentActor, {
-      principal: (actor) => actor.id,
       security: {
         key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
       },

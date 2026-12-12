@@ -18,9 +18,17 @@ import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 
-class Actor extends Context.Service<Actor, string>()("rpc-types/Actor") {}
+class Actor extends Context.Service<Actor, string>()("rpc-types/Actor") {
+  static principal(actor: string) {
+    return actor;
+  }
+}
 
-class Tenant extends Context.Service<Tenant, string>()("rpc-types/Tenant") {}
+class Tenant extends Context.Service<Tenant, string>()("rpc-types/Tenant") {
+  static principal(tenant: string) {
+    return tenant;
+  }
+}
 
 class BuilderClock extends Context.Service<BuilderClock, number>()(
   "rpc-types/Clock"
@@ -69,12 +77,9 @@ const app = Action.implement(
   { authorize: Action.allowAll }
 );
 
-const Login = Authentication.make("rpc-types.Login", Actor, {
-  principal: (actor) => actor,
-});
+const Login = Authentication.make("rpc-types.Login", Actor);
 
 const Checked = Authentication.make("rpc-types.Checked", Actor, {
-  principal: (actor) => actor,
   error: Offline,
 });
 
@@ -92,9 +97,7 @@ ActionRpc.make([Open, Get]);
 ActionRpc.make([Open]);
 
 const otherIdentity = {
-  authentication: Authentication.make("rpc-types.Other", Tenant, {
-    principal: (tenant) => tenant,
-  }),
+  authentication: Authentication.make("rpc-types.Other", Tenant),
 };
 
 // @ts-expect-error -- The descriptor authenticates another identity.
