@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Array as Arr, Effect, Schema, Stream } from "effect";
 import { McpSchema } from "effect/ai";
 import { HttpClient } from "effect/http";
 import type { HttpClientError } from "effect/http";
@@ -333,7 +333,7 @@ export function client(
           ];
         })
       ),
-      ...(events.length === 0 ? {} : { watch }),
+      ...(Arr.isReadonlyArrayEmpty(events) ? {} : { watch }),
     };
   });
 }

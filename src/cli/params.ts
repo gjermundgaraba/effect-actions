@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Effect,
   Option,
   Predicate,
@@ -174,7 +175,7 @@ const repeatedElementOf = (
 
   if (
     element === undefined ||
-    after.length > 0 ||
+    Arr.isArrayNonEmpty(after) ||
     !encoded.elements.every((first) => first === element) ||
     !acceptedJsonKindsOf(element).every(
       (kind) => kind === "string" || kind === "number"
@@ -296,9 +297,7 @@ const fieldParam = (
     return {
       param: optional
         ? Param.variadic(elements).pipe(
-            Param.map((values) =>
-              values.length === 0 ? Option.none() : listed(values)
-            )
+            Param.map(Arr.match({ onEmpty: Option.none, onNonEmpty: listed }))
           )
         : Param.variadic(elements, { min: repeats.min }).pipe(
             Param.map(listed)
@@ -624,15 +623,17 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
   const asWhole =
     "(the input is not a struct, so it is one --input flag: drop the option)";
 
-  if (positional.length > 0) {
+  if (Arr.isReadonlyArrayNonEmpty(positional)) {
     throw new Error(
       `Positional arguments need named input fields: ${positional.join(", ")} ${asWhole}`
     );
   }
 
-  if (Object.keys(aliases).length > 0) {
+  const aliasNames = Object.keys(aliases);
+
+  if (Arr.isArrayNonEmpty(aliasNames)) {
     throw new Error(
-      `Aliases need named input fields: ${Object.keys(aliases).join(", ")} ${asWhole}`
+      `Aliases need named input fields: ${aliasNames.join(", ")} ${asWhole}`
     );
   }
 

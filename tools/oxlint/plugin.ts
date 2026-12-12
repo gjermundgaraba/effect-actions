@@ -455,12 +455,56 @@ const useNamedCombinators = defineRule({
   },
 });
 
+const preferEffectArrayHelpers = defineRule({
+  create(context) {
+    return {
+      BinaryExpression(node) {
+        const { left, operator, right } = node;
+        const reversed = left.type === "Literal";
+        const length = reversed ? right : left;
+        const count = reversed ? left : right;
+
+        if (
+          length.type !== "MemberExpression" ||
+          length.computed ||
+          length.property.name !== "length" ||
+          length.object.type === "Literal" ||
+          length.object.type === "TemplateLiteral" ||
+          count.type !== "Literal"
+        ) {
+          return;
+        }
+
+        const zero =
+          count.value === 0 &&
+          (["===", "!==", "==", "!="].includes(operator) ||
+            operator === (reversed ? "<" : ">") ||
+            operator === (reversed ? ">=" : "<="));
+
+        const one =
+          count.value === 1 &&
+          (operator === (reversed ? ">" : "<") ||
+            operator === (reversed ? "<=" : ">="));
+
+        if (zero || one) {
+          context.report({
+            node,
+            message:
+              "Use Effect's Array.isReadonlyArrayEmpty or Array.isReadonlyArrayNonEmpty to narrow the array. For strings use String.isEmpty or String.isNonEmpty.",
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,
     "no-predicate-mutation": noPredicateMutation,
+    "prefer-effect-array-helpers": preferEffectArrayHelpers,
     "prefer-filter": preferFilter,
     "use-named-combinators": useNamedCombinators,
   },

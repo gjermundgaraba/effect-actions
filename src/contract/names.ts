@@ -1,3 +1,5 @@
+import { Array as Arr } from "effect";
+
 import type * as Action from "./Action.js";
 
 const namePattern = "[A-Za-z0-9_-]{1,128}";
@@ -90,7 +92,7 @@ export const assertKnown = (
 ): void => {
   const unknown = keys.filter((key) => !names.includes(key));
 
-  if (unknown.length > 0) {
+  if (Arr.isArrayNonEmpty(unknown)) {
     throw new Error(`Unknown ${what}: ${unknown.join(", ")} (${fix})`);
   }
 };

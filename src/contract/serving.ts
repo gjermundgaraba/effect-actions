@@ -86,7 +86,7 @@ export const assertHeld = <C extends Pick<Contract, "name">>(
 ): void => {
   const missing = listed.filter((contract) => !held.includes(contract));
 
-  if (missing.length > 0) {
+  if (Arr.isArrayNonEmpty(missing)) {
     const names = new Set(held.map(({ name }) => name));
     const sameName = missing.some(({ name }) => names.has(name));
 

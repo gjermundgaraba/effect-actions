@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Context,
   DateTime,
   Duration,
@@ -497,7 +498,7 @@ const assertSingleMode: (
 
   if (modes.length !== 1) {
     throw new Error(
-      `Event "${event.name}" source must hold exactly one of check, current or log${modes.length === 0 ? "" : ` (got ${modes.join(", ")})`}`
+      `Event "${event.name}" source must hold exactly one of check, current or log${Arr.isArrayEmpty(modes) ? "" : ` (got ${modes.join(", ")})`}`
     );
   }
 };

@@ -1,4 +1,4 @@
-import { Context, Effect, Option } from "effect";
+import { Array as Arr, Context, Effect, Option } from "effect";
 
 import { Anyone } from "./caller.js";
 import type { Keyed } from "./caller.js";
@@ -115,7 +115,7 @@ export const servingWebhooks = Effect.fnUntraced(function* (
   const webhooks = yield* Effect.serviceOption(Webhooks);
   const delivered = feeds.filter(deliversByWebhook);
 
-  if (Option.isSome(webhooks) && delivered.length > 0) {
+  if (Option.isSome(webhooks) && Arr.isArrayNonEmpty(delivered)) {
     yield* webhooks.value.serve(delivered);
   }
 

@@ -641,7 +641,7 @@ export function implement(
       return [];
     });
 
-    if (missing.length > 0) {
+    if (Arr.isArrayNonEmpty(missing)) {
       throw new Error(
         `Missing handlers: ${missing.join(", ")} (return the handler for one action, or a record with an own function per listed action)`
       );

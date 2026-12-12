@@ -28,6 +28,31 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "reports empty and nonempty array checks and leaves counts alone",
+    files: {
+      "src/contract/empty.ts":
+        "export const empty = (items: readonly string[]) => items.length === 0;\n",
+      "packages/auth/src/auth/nonempty.ts":
+        "export const nonempty = (items: readonly string[]) => items.length >= 1;\n",
+      "src/contract/allowed.ts": [
+        'import { Array as Arr } from "effect";',
+        "",
+        "export const one = (items: readonly string[]) => items.length === 1;",
+        "",
+        "export const many = (items: readonly string[]) => items.length > 1;",
+        "",
+        'export const first = (items: readonly string[]): string => Arr.isReadonlyArrayNonEmpty(items) ? items[0] : "";',
+        "",
+      ].join("\n"),
+      "tests/sample.ts":
+        "export const fixture = (items: readonly string[]) => items.length === 0;\n",
+    },
+    findings: [
+      "packages/auth/src/auth/nonempty.ts: effect-actions(prefer-effect-array-helpers)",
+      "src/contract/empty.ts: effect-actions(prefer-effect-array-helpers)",
+    ],
+  },
+  {
     name: "recognizes named Effect conversions without reporting positional filters or unrelated matches",
     files: {
       "src/contract/array.ts":

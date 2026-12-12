@@ -1,4 +1,10 @@
-import { JsonPointer, Predicate, Schema, SchemaAST } from "effect";
+import {
+  Array as Arr,
+  JsonPointer,
+  Predicate,
+  Schema,
+  SchemaAST,
+} from "effect";
 import type { JsonSchema } from "effect";
 import { McpProtocol, McpSchema } from "effect/ai";
 import { Base64 } from "effect/encoding";
@@ -71,7 +77,7 @@ export const toolJsonSchema = (
     return undefined;
   }
 
-  return Object.keys(document.definitions).length === 0
+  return Arr.isArrayEmpty(Object.keys(document.definitions))
     ? root
     : { ...root, $defs: document.definitions };
 };
@@ -182,7 +188,10 @@ export const unliftedFrom = (
 
   const { structuredContent = {} } = result;
 
-  if (fields.length === 0 || !Predicate.isObject(structuredContent)) {
+  if (
+    Arr.isReadonlyArrayEmpty(fields) ||
+    !Predicate.isObject(structuredContent)
+  ) {
     return structuredContent;
   }
 
