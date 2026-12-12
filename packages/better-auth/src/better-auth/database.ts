@@ -146,10 +146,8 @@ const driver = (build: Context.Context<SqlClient.SqlClient>): Driver => {
         SqlClient.SqlClient.use((sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              yield* Deferred.succeed(
-                started,
-                yield* Effect.context<SqlClient.SqlClient>()
-              );
+              const transaction = yield* Effect.context<SqlClient.SqlClient>();
+              yield* Deferred.succeed(started, transaction);
 
               if (!(yield* Deferred.await(commits))) {
                 return yield* new RolledBack();

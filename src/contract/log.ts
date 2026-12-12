@@ -220,12 +220,8 @@ export const makeLogStore = <A>(
       inTurn(
         Effect.gen(function* () {
           const { epoch, last } = yield* positioned;
-
-          const oldest = yield* oldestKept(
-            last,
-            yield* Clock.currentTimeMillis
-          );
-
+          const now = yield* Clock.currentTimeMillis;
+          const oldest = yield* oldestKept(last, now);
           const seq = cursor === null ? last : seqIn(epoch, cursor);
 
           const { after, truncated } =
