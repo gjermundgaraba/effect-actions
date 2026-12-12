@@ -1,6 +1,6 @@
 # live-rpc
 
-A chat served as Effect RPC over a WebSocket: one connection per page, many calls on it. Members post, read and delete messages in the rooms they belong to, and watch a room, each post reaching their page as it is made; anyone may list the rooms. Each message on the socket carries its own token and names its room. To serve these same actions as JSON too, see [ActionRpc.md](../../docs/ActionRpc.md#serve-the-rpcs).
+A chat served as Effect RPC over a WebSocket: one connection per page, many calls on it. Members post, read and delete messages in the rooms they belong to, and watch a room, each post reaching their page as it is made; anyone may list the rooms. The client sends a token and room with each protected call and watch. To serve these same actions as JSON too, see [ActionRpc.md](../../docs/ActionRpc.md#serve-the-rpcs).
 
 ## Run it
 
@@ -48,13 +48,13 @@ test/
 | To see | Read |
 | --- | --- |
 | An RPC binding naming its authentication descriptor | `src/Rpc.ts` |
-| The rpcs on Effect's `RpcServer`, before a protocol is chosen | `src/routes.ts` |
+| Serving the binding with `ActionRpc.layer` before choosing a protocol | `src/routes.ts` |
 | Serving them over a WebSocket, speaking JSON | `src/server.ts` |
-| A verifier that runs for every message, not once per connection | `src/identity/verifier.ts` |
+| A verifier that runs for each protected call or watch | `src/identity/verifier.ts` |
 | Native `RpcMiddleware` providing a per-request service, with a default | `src/chat/room.ts` |
 | Handlers reading that service, and the rule that reads it | `src/chat/handlers.ts`, `src/chat/authorize.ts` |
 | A public rpc beside protected ones | `src/chat/Chat.ts` |
-| A socket client sending its token and room on each message | `src/browser.ts` |
+| A socket client setting headers for room actions and watches | `src/browser.ts` |
 | Who owns the socket, and how a promise page keeps it open | `src/browser.ts`, `src/page.ts` |
 | A declared error and the built-in refusals handled by tag | `src/browser.ts` |
 | Running that client from Node, two callers on one socket | `src/client.ts` |

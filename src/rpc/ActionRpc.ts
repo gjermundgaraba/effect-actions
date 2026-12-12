@@ -192,9 +192,10 @@ const authenticatedIn = (rpc: Rpc.AnyWithProps) =>
 /**
  * Bind actions once, for servers and clients alike, each as an rpc named after it, taking
  * its action's input and answering its success, and event types, each a stream rpc named after
- * it, taking `{ input, cursor }`, which `layer` serves by poll too, as its `pollTag` and `releaseTag` rpcs. Every rpc declares its action's errors, the binding's `error`,
- * and the built-in `InvalidInput`, `Unauthenticated`, `Forbidden` and `Unavailable`, so clients decode each as
- * a typed failure; a protected one also declares what its descriptor's verifier fails with.
+ * it, taking `{ input, cursor }`. For each event, `layer` also serves a unary `<event>/poll` rpc
+ * (see `pollTag`). An action's client decodes its declared errors, the binding's `error` and the
+ * built-in `InvalidInput`, `Unauthenticated`, `Forbidden` and `Unavailable` as typed failures.
+ * A protected action also declares what its descriptor's verifier fails with.
  * `rpcs` adds native ones beside them. Browser-safe, as an HTTP binding is.
  * Guide: `docs/ActionRpc.md` in this package; in an application: `examples/live-rpc/`.
  *
@@ -202,7 +203,7 @@ const authenticatedIn = (rpc: Rpc.AnyWithProps) =>
  *
  * - An action, an event type and a native rpc of one name throw when `make` is called: they would share a client's method.
  * - An authentication reading an API key `in: "query"` throws when `make` is called: an rpc carries headers alone, on every protocol and in an entity's envelope.
- * - An action declaring `progress` is a stream rpc taking its input, streaming `{ _tag: "Progress", value }` for each value its handler reports, then one `{ _tag: "Final", value }` holding its answer: the native client's method of it returns a `Stream`.
+ * - An action declaring `progress` is a stream rpc taking its input, streaming `{ _tag: "Progress", value }` for each value its handler reports, then one `{ _tag: "Final", value }` holding its answer: `client` forwards progress to `onProgress` and returns the final value.
  * - An action answering a stream, `Action.Stream`, is a stream rpc taking its input, streaming `{ _tag: "Element", value }` for each element, beside `{ _tag: "Progress", value }` for each value where it declares `progress`; `client`'s method returns a `Stream` of the elements.
  */
 export function make<
@@ -363,14 +364,13 @@ export interface LayerOptions<
    *
    * **Gotchas**
    *
-   * - A list naming actions alone serves no event type: a client's watch fails with `Event.SubscriptionError`, reason `NotServed`, until the event types are listed beside them.
+   * - A list naming actions alone serves no events. Watching an omitted event fails with `NotServed`, or `Unsupported` for a forced stream (see `client`).
    */
   readonly contracts?: readonly C[] | undefined;
   /**
-   * Native rpc middleware every served rpc runs on each message, the first innermost: inside
-   * the authentication of a protected rpc, so none provides what a verifier reads, and outside
-   * its decoding, so it also sees input that does not decode. Server-only: the binding's group,
-   * which clients use, carries none.
+   * Server middleware for actions and events, applied per message with the first innermost.
+   * It runs after authentication and before input decoding, so it sees invalid input and cannot
+   * provide services to the verifier. Native rpcs use their own middleware (see `Options.rpcs`).
    *
    * **Gotchas**
    *

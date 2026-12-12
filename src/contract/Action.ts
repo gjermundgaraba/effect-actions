@@ -181,23 +181,22 @@ export interface Options {
   /** How the action's tool presents itself over MCP, and on a native Toolkit's tools. */
   readonly mcp?: Mcp;
   /**
-   * The input field, a string, holding the call's idempotency key: a call repeated with the key
-   * and the same input is answered as the first was, its handler run once, on every surface, as
-   * the key travels with the input. The caller makes the key at random for the call it means,
-   * and sends it again on each retry; a call without it runs as any other. What is answered
-   * again is kept by `Action.Idempotency`, which an implementation of the action requires at
-   * startup: provide `Action.layerIdempotency`, or `Stored.layerIdempotency` over a
-   * `SqlClient`, as a cluster entity does over its own database.
+   * The string input field holding the call's idempotency key. Generate a random key per call
+   * and reuse it with the same input on retries. While the store holds a matching answer, a
+   * retry replays it without running the handler again. A call without a key runs as usual.
+   * The implementation needs `Action.Idempotency` at startup. Provide `Action.layerIdempotency`
+   * in memory or `Stored.layerIdempotency` over a `SqlClient`, as a cluster entity does over
+   * its own database.
    *
    * **Gotchas**
    *
-   * - Kept are an answer and a failure the action declares or a built-in one; a defect, an interruption and a declared failure whose status is 408, 429, 500, 502, 503 or 504 are not, and the call runs again when retried: at least once, not exactly once.
+   * - The store keeps successes and declared or built-in failures except those with status 408, 429, 500, 502, 503 or 504. A defect or interruption also leaves no saved answer, so a retry can run the handler again.
    * - A repeat with the key and another input fails with `InvalidInput`, naming the key: the key stands for one call, and a record's keys in another order are the same input.
    * - A repeat while the first runs waits for its answer, in the same server, traced as an `Idempotency.wait` span; two servers sharing a store run both, the later answer kept.
    * - A repeat answers without the progress the first reported.
    * - An answer kept before a deployment changed `success` or an error schema, so that it no longer decodes, is ignored: the call runs again.
    * - An action answering `Action.Stream` throws at `make`: an answer is kept whole.
-   * - A key is each caller's own only on a surface with an authentication, by its `principal`: a public action's callers, and every caller over `Action.client`, `ActionToolkit` or the CLI, share one key space, so another sending it with the same input is given the answer, as a model filling the field in may: make it at random, never from the input.
+   * - For protected calls with an authentication descriptor, its `principal` separates callers' keys. Public actions and calls through `Action.client`, `ActionToolkit`, MCP over stdio or a local CLI share a key space. Another caller with the same key and input can replay the answer.
    */
   readonly idempotencyKey?: string | undefined;
 }

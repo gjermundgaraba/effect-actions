@@ -1,6 +1,6 @@
 # Event
 
-`Event.make` defines an event type: something that happens, which subscribers receive as it happens, each subscription selecting with its own arguments. `Event.implement` binds it to the source its occurrences come from, behind an authorizer. Event implementations go in the same list as action implementations: `Action.client` watches them in process; an MCP endpoint ([ActionMcp.md](ActionMcp.md#serve-events)), HTTP routes ([ActionHttp.md](ActionHttp.md#serve-and-watch-events)) and rpcs ([ActionRpc-events.md](ActionRpc-events.md)) serve them, and a cluster entity serves them as polls alone ([ActionEntity.md](ActionEntity.md#watch-an-event)); a server POSTs them to a subscriber's callback by webhook ([Webhook.md](Webhook.md)); and a CLI watches them ([ActionCli.md](ActionCli.md#watch-events)). Events are experimental: their surfaces follow MCP's events extension, SEP-3415, a draft, and may change with it.
+`Event.make` defines an event type: something that happens, which subscribers receive as it happens, each subscription selecting with its own arguments. `Event.implement` binds it to the source its occurrences come from, behind an authorizer. Event implementations go in the same list as action implementations: `Action.client` watches them in process; an MCP endpoint ([ActionMcp.md](ActionMcp.md#serve-events)), HTTP routes ([ActionHttp.md](ActionHttp.md#serve-and-watch-events)) and rpcs ([ActionRpc-events.md](ActionRpc-events.md)) serve them, and a cluster entity answers watches by polling ([ActionEntity.md](ActionEntity.md#watch-an-event)); a server POSTs them to a subscriber's callback by webhook ([Webhook.md](Webhook.md)); and a CLI watches them ([ActionCli.md](ActionCli.md#watch-events)). Events are experimental: their surfaces follow MCP's events extension, SEP-3415, a draft, and may change with it.
 
 Failures: [Event-failures.md](Event-failures.md).
 
@@ -93,7 +93,7 @@ export const BuildFinished = Event.make("build.finished", {
 
 export const PipelineStatus = Event.make("pipeline.status", {
   description:
-    "How a pipeline's last build ended: first as it is, then each time one finishes.",
+    "The pipeline's latest build status, first as it is and then whenever it changes.",
   input: { pipeline: Pipeline },
   payload: {
     status: Schema.NullOr(Status).annotate({
@@ -160,7 +160,7 @@ export const buildEvents = Event.implement(
 
 [build-events/src/builds/store.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/builds/store.ts) is the store. What a check answers for a first subscription and a stale cursor is on `Event.Page`; the rest of a check's rules are on `Event.Check`.
 
-A subscriber holding a stream open is read again every 5 seconds. Where the application writes the store itself, it wakes them at once: after the write, `Event.Events`' `notify`, as [build-events/src/builds/handlers.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/builds/handlers.ts) does after each build finishes. A store another process writes is read at the next poll.
+By default a stream checks again after 5 seconds. The source can change the interval with `Event.Page.nextPoll`, or rely on notifications alone with `Event.Check.notified`. After a local write, call `Event.Events`' `notify` as [build-events/src/builds/handlers.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/builds/handlers.ts) does. Keep polling if other processes can write without notifying this server.
 
 Where the store appends entries under increasing integer ids that last as long as it does, such as a SQLite table's `INTEGER PRIMARY KEY`, `Event.appended` builds the check from the newest id and a read after an id, as [shopping-carts/src/cart/handlers.ts](node_modules/@gjermundgaraba/effect-actions/examples/shopping-carts/src/cart/handlers.ts) does over [its SQL table](node_modules/@gjermundgaraba/effect-actions/examples/shopping-carts/src/platform/sql-carts.ts): the cursor is the last id read, and what a stale cursor answers is on `Event.appended`.
 
@@ -168,7 +168,7 @@ Where the store appends entries under increasing integer ids that last as long a
 
 ## Send a value whole
 
-When an occurrence is the whole value, such as a status or a list small enough to send whole, give `current`: the value as it is, for the subscription's input. A subscriber is sent it first, then again after each `notify` that reaches its key, never each change it missed one by one: the library keeps the revision that is its cursor, so the store keeps none.
+Use `current` when subscribers need the latest value, such as a pipeline's status. They receive the initial value, then a new one only when a notification leads to a different value. The library tracks the revision and the digest of the last value in the cursor. Use `check` or `log` when every change matters.
 
 ```ts example=build-events/src/builds/status.ts
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -234,7 +234,7 @@ export const deployEvents = Event.implement(
 
 The action publishes each request with `Event.Events`' `publish`, in [build-events/src/deploys/handlers.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/deploys/handlers.ts). An upstream that is a stream, such as a message bus, gives it as `log.emit`, each occurrence with the `key` `publish` would take, which the library consumes from the start of a surface serving its event type: kitchen-sink's [issues/events.ts](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/src/issues/events.ts). How much the log keeps, and what a cursor from another process or a restart reads as under each `Event.Events`, are on `Event.Log`.
 
-- **Prefer `check` wherever the upstream keeps a cursor of its own**: a subscriber then resumes after a restart without a gap, whichever `Event.Events` the host provides.
+- **Prefer `check` when the upstream keeps its own cursor.** Subscribers can resume after a restart as long as the upstream still serves that cursor.
 
 ## Set up a subscription upstream
 
@@ -242,8 +242,10 @@ When each subscription needs something set up upstream while it lasts, such as j
 
 ## Announce to the subscribers
 
-`Event.Events` is where occurrences are announced as they happen: `notify` for a check source, `publish` for a log source. Domain code yields it as it yields a store, and the entrypoint provides one, `Event.layerMemory`, around both the handlers that announce and the surfaces that serve, as [build-events/src/server.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/server.ts) does. A host whose subscribers must outlive a restart, such as a cluster entity on its own SQLite, provides `Stored.layerEvents` over its `SqlClient` instead: logs, their cursors and check and current sources' revisions are kept in tables there, and a watch resumed from a cursor after a restart receives every occurrence past it within the log's bounds, `maxAge` (10 minutes by default) and `maxEvents`. A source's `key`, such as the room a subscriber follows, lets an announcement given that key reach that room's subscribers alone, as [live-rpc/src/chat/events.ts](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/chat/events.ts) keys its messages by room. The rules are on `Event.Events`.
+Use `Event.Events` to announce writes. Call `notify` for a `check` or `current` source and `publish` for a `log` source. A `key` limits which subscribers wake, as [live-rpc/src/chat/events.ts](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/chat/events.ts) does for rooms. See `Event.KeyOptions` for unkeyed subscribers.
+
+Provide one `Event.layerMemory` around the handlers and the surfaces serving the events, as [build-events/src/server.ts](node_modules/@gjermundgaraba/effect-actions/examples/build-events/src/server.ts) does. To keep logs and revisions across restarts, provide `Stored.layerEvents` over a persistent SQLite `SqlClient`. Its log can replay occurrences within the retention limits on `Event.Log`. A `check` source still needs its own durable history. See both layers' JSDoc for when subscribers wake and what survives a transaction rollback.
 
 ## Watch in process
 
-`Action.client` given event implementations has `watch(event, input, options)`: a `Stream` of `Event.Received`, the occurrences and a `Gap` wherever some were missed, owing per subscription what an action's call owes. [Testing.md](Testing.md#test-events) watches one in a test. A watch reconnects after a failure it can retry without end; give it a `reconnect` schedule where a reader must learn that it stopped. To have a retry go on where the failed run stopped, give the watch `resume: { store: Event.memoryCursors() }`.
+Give `Action.client` the event implementations and call `watch(event, input, options)`. The stream authorizes the caller when it starts. It emits `Event.Received` values, including a `Gap` when occurrences were missed. To resume across watches, reuse a cursor store such as `Event.memoryCursors()` in `resume: { store }`. See `Event.WatchOptions` for cursor keys and [Testing.md](Testing.md#test-events) for an in-process watch.

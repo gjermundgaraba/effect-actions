@@ -1,19 +1,26 @@
 # build-events
 
-A CI service whose events are watched by its members: `build.finished`, read from a store that can be asked what finished since a cursor, and `deploy.requested`, published by the action that requests a deploy, with no store to ask. Each member sees only the pipelines they may. It serves both, with the actions that cause them, as an MCP endpoint, as HTTP routes and as Effect RPC, delivers them by webhook, keeping its subscriptions past a restart, and watches them in process, over each surface, and from a command line. A second service, the notifier, watches failed builds by webhook. Two actions answer more than one value: `startBuild` reports progress as it runs, and `tailLog` answers a stream of a build's log lines.
+A CI service with three event sources. Members watch the pipelines they have access to over HTTP, MCP, Effect RPC or the CLI. The server also delivers events by webhook. A second service, the notifier, watches failed builds that way.
+
+- `build.finished` reads finished builds from the store after a cursor.
+- `pipeline.status` sends a pipeline's latest status, then updates only when that status changes.
+- `deploy.requested` reads a log of occurrences published by the deploy action.
+
+`startBuild` reports progress while it runs. `tailLog` streams log lines over HTTP and RPC and through the remote CLI. The MCP endpoint leaves out this streaming action.
 
 ## Run it
 
-From the repository root, after `vp install`:
+After `vp install`, run the server and the watch in separate terminals from the repository root. Once the watch connects, finish a build in a third terminal. For the optional notifier, set `TUNNEL_URL` to a public HTTPS URL forwarding to port 3001.
 
 ```sh
 node --import tsx examples/build-events/src/server.ts
 BUILDS_TOKEN=grace node --import tsx examples/build-events/src/cli.ts watch build.finished
-BUILDS_TOKEN=grace PUBLIC_URL=https://<a tunnel to port 3001> node --import tsx examples/build-events/src/notifier.ts
+BUILDS_TOKEN=grace node --import tsx examples/build-events/src/cli.ts finish-build --pipeline web --status passed
+BUILDS_TOKEN=grace PUBLIC_URL="$TUNNEL_URL" node --import tsx examples/build-events/src/notifier.ts
 vp test examples/build-events
 ```
 
-`WEBHOOKS_DIR` (default `.build-events/webhooks`) is where the server keeps webhook subscriptions, so a restart goes on delivering them. Its files hold each subscriber's secret: give the directory to that server alone, one directory per server process, since the server is the store's only writer.
+`WEBHOOKS_DIR` (default `.build-events/webhooks`) is where the server keeps webhook subscriptions, so it can restore them on restart. The build store and event log are in memory, so subscribers can receive a gap after a restart. Its files hold each subscriber's secret: give the directory to that server alone, one directory per server process, since the server is the store's only writer.
 
 ## Layout
 
@@ -24,11 +31,12 @@ src/
 │   ├── members.ts     the demo members
 │   └── verifier.ts    Login's verifier: a token is a member's name
 ├── builds/
-│   ├── Builds.ts      contract: the build schema, finishBuild, startBuild, tailLog and build.finished
+│   ├── Builds.ts      contract: the build schema, finishBuild, startBuild, tailLog, build.finished and pipeline.status
 │   ├── store.ts       BuildStore: finished builds read by cursor, its epoch, and its Layer
-│   ├── handlers.ts    Action.implement: finishBuild, and startBuild reporting progress, each notifying build.finished
+│   ├── handlers.ts    Action.implement: finishBuild, and startBuild reporting progress, each notifying both build sources
 │   ├── log.ts         Action.implement: tailLog, answering a stream of log lines
-│   └── events.ts      Event.implement: build.finished, a check source
+│   ├── events.ts      Event.implement: build.finished, a check source
+│   └── status.ts      Event.implement: pipeline.status, a current source keyed by pipeline
 ├── deploys/
 │   ├── Deploys.ts     contract: the deploy schema, requestDeploy and deploy.requested
 │   ├── approvers.ts   Approvers: who stands by to approve deploys, and its Layer
@@ -48,7 +56,7 @@ test/
 ├── support/           as: the caller of a call or subscription; inMemory: what the routes need, in memory
 ├── builds/            watching build.finished in process, a progress report and a log's stream
 ├── deploys/           watching deploy.requested in process
-├── routes.test.ts     watching both over MCP, streamed and polled, in memory
+├── routes.test.ts     streaming build.finished and polling deploy.requested over MCP
 ├── http.test.ts       watching builds over HTTP as SSE, in memory
 ├── rpc.test.ts        watching over Effect RPC, in memory
 ├── webhooks.test.ts   subscribing a callback, and the signed POSTs it receives, in memory
@@ -62,6 +70,7 @@ test/
 | --- | --- |
 | An event type beside the actions of its domain | `src/builds/Builds.ts` |
 | A check source, its cursor the store's own | `src/builds/events.ts` |
+| The latest status and changes for one pipeline | `src/builds/status.ts`, `test/builds/status.test.ts` |
 | A cursor that tells a restart apart, as `truncated` | `src/builds/store.ts` |
 | An action reporting progress as it runs | `src/builds/handlers.ts` |
 | An action answering a stream | `src/builds/log.ts` |

@@ -140,7 +140,7 @@ export const routes = Layer.mergeAll(mcp, api, rpc).pipe(
 );
 ```
 
-[build-events/test/routes.test.ts](../examples/build-events/test/routes.test.ts) watches both events with `client`, by stream and by poll. What each method answers, and when the endpoint refuses to start, is on `layerHttp`; what a watch fails with is on `client`.
+[build-events/test/routes.test.ts](../examples/build-events/test/routes.test.ts) streams `build.finished` and polls `deploy.requested` with `client`. What each method answers, and when the endpoint refuses to start, is on `layerHttp`; what a watch fails with is on `client`.
 
 Webhook delivery, `events/subscribe` and `events/unsubscribe`, is `Webhook.layer`'s ([Webhook.md](Webhook.md)), provided to the endpoint.
 

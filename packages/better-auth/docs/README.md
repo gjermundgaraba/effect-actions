@@ -10,4 +10,4 @@ These pages cover what this package adds. Descriptors, providers and each surfac
 | --- | --- |
 | [BetterAuth.md](BetterAuth.md) | protect actions with any Better Auth instance, serve its own routes, keep its tables in the application's database, write its hooks as Effects, accept a cookie, a token or an API key, sign an MCP client in with OAuth, test as a signed-in user |
 
-Start from [better-auth-notes](../examples/better-auth-notes/), the one example. Import `BetterAuth` as `@gjermundgaraba/effect-actions-better-auth/BetterAuth` and `Testing` as `@gjermundgaraba/effect-actions-better-auth/Testing`.
+Start from [better-auth-notes](../examples/better-auth-notes/), the one example. Import each module by its subpath, `@gjermundgaraba/effect-actions-better-auth/BetterAuth`, `/OAuth` or `/Testing`. See the [installation instructions](../README.md) for required peers and the optional OAuth provider.

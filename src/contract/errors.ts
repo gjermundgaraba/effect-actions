@@ -135,10 +135,10 @@ export class Forbidden extends Schema.TaggedError<
  *
  * **Gotchas**
  *
- * - Over HTTP its JSON with a 503 and `Retry-After: 1`; over MCP an `isError: true` tool result in a 200; over RPC the typed failure; on a Toolkit and in a CLI as a declared error.
+ * - HTTP routes and MCP authentication answer with JSON, status 503 and `Retry-After: 1`. An MCP tool handler returns an `isError: true` result in a 200. RPC, the Toolkit and the CLI handle it like a declared error.
  * - The call may have run, or may still run: retry only a call safe to repeat, such as a read or one carrying an idempotency key.
- * - A watch, on every surface's client, takes it as a transient failure, asking again a second later and doubling to 30 seconds, where another declared error ends it.
- * - An answer `Action.Idempotency` keeps is never this error, as for any 5xx: a repeat runs the call again.
+ * - A remote watch retries this failure with backoff (see `Event.WatchOptions.reconnect`). A source read inside an open stream retries as described on `Event.implement`.
+ * - `Action.Idempotency` never keeps this error. A retry runs the call again. See `Action.Options.idempotencyKey` for the full list of transient statuses.
  */
 export class Unavailable extends Schema.TaggedError<
   Unavailable,

@@ -36,14 +36,14 @@ The server reads `HOST` (default `127.0.0.1`), `PORT` (default 3000) and `PUBLIC
 
 ## Retry a creation
 
-`createNote({ title, body })` creates a new note on every call. To retry safely, add the optional `requestId`, `CreateNote`'s `idempotencyKey`. Generate it once for a new creation, for example with `crypto.randomUUID()`, and keep it with the pending operation outside any retry loop. After a lost response, send the same key and content again, on any surface: the first answer comes back, and no second note is made. For the CLI, pass `--request-id` and keep it when repeating the command:
+`createNote({ title, body })` creates a new note on every call. To retry safely, add the optional `requestId`, `CreateNote`'s `idempotencyKey`. Generate it once for a new creation, for example with `crypto.randomUUID()`, and keep it with the pending operation outside any retry loop. After a lost response, retry as the same user with the same key and content. The HTTP API, the remote CLI and MCP over HTTP share the running server's saved answers. Reusing the key with different content returns `InvalidInput` (400). For the CLI, pass `--request-id` and keep it when repeating the command:
 
 ```sh
 key=$(node -p "crypto.randomUUID()")                            # once, kept for every retry
 echo "First draft" | node --import tsx examples/notes-service/src/cli.ts create-note --request-id "$key" --title Plan
 ```
 
-Each entrypoint keeps the answers with `Action.layerIdempotency`, in memory as the notes are. What a key promises, such as whose it is and what reusing it with other content answers, is on `Action.Options.idempotencyKey`; [test/routes.test.ts](test/routes.test.ts) retries over MCP a creation whose HTTP response was lost.
+The server, worker and stdio process each provide their own `Action.layerIdempotency`. Both notes and saved answers live in memory and disappear when that instance stops. What a key promises, such as whose it is and what reusing it with other content answers, is on `Action.Options.idempotencyKey`; [test/routes.test.ts](test/routes.test.ts) retries over MCP a creation whose HTTP response was lost.
 
 ## Layout
 
@@ -84,7 +84,7 @@ test/
 | A contract with declared errors and their statuses | `src/notes/Notes.ts` |
 | Input fields described, for `--help` and a tool's schema | `src/notes/Notes.ts` |
 | Handlers getting a service once and the caller per call | `src/notes/handlers.ts` |
-| A write safe to retry with the same caller and request key | `src/notes/store.ts` |
+| A write with a retry key and the layer that keeps answers | `src/notes/Notes.ts` (`CreateNote`), `src/server.ts` |
 | A public action beside protected ones | `src/status/` |
 | Authorization from `readOnly`, refusing with a scope | `src/identity/authorize.ts` |
 | A token verifier and OAuth discovery read from config | `src/identity/verifier.ts` |

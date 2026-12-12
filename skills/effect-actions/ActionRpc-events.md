@@ -1,6 +1,6 @@
 # Events over rpcs
 
-An [event type](Event.md) in an RPC binding is a stream rpc named after it, taking `{ input, cursor }`, which pushes each occurrence as the server reads it, beside a unary `<event>/poll` answering a page. A client's `watch(event, input, options)` holds it open over the client's protocol, a socket or HTTP, as `Action.client`'s does, and connects again after a drop, resuming from the last occurrence it delivered. Experimental, as [events](Event.md) are.
+An [event type](Event.md) in an RPC binding is a stream rpc named after it, taking `{ input, cursor }`, which pushes each occurrence as the server reads it, beside a unary `<event>/poll` answering a page. By default, `watch(event, input, options)` opens the stream over a socket or HTTP and falls back to polling if the server lacks the stream rpc. After a drop it reconnects from its last cursor. Experimental, as [events](Event.md) are.
 
 Failures: [ActionRpc-failures.md](ActionRpc-failures.md).
 
@@ -39,7 +39,7 @@ What a stream rpc sends is on `ActionRpc.layer`; what a watch fails with, and wh
 
 ## Follow what a request names
 
-A watch runs the layer's `middleware` and its authentication as it starts, and again each time it connects, so its source reads the same request-time services an action's handler does. live-rpc's room travels in a header, which `ResolveRoom` turns into `CurrentRoom` ([ActionRpc.md](ActionRpc.md#send-request-context-with-a-call)): the event's check reads that room's messages, and its `key` is the room, so `postMessage`'s notify for one room wakes that room's pages alone.
+Each stream connection and each poll runs the layer's authentication and `middleware`, so a source can read the same request services as an action handler. live-rpc's room travels in a header, which `ResolveRoom` turns into `CurrentRoom` ([ActionRpc.md](ActionRpc.md#send-request-context-with-a-call)): the event's check reads that room's messages, and its `key` is the room, so `postMessage`'s notify for one room wakes that room's pages alone.
 
 ```ts example=live-rpc/src/chat/events.ts
 import * as Event from "@gjermundgaraba/effect-actions/Event";
@@ -106,4 +106,4 @@ export const messageEvents = Event.implement(
 The page sends the room and its token with the watch: `RpcClient.withHeaders` wraps an Effect, so `browser.ts`'s `messages` sets them around the stream, and so on every request it sends again after a drop ([live-rpc/src/browser.ts](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/browser.ts)).
 
 - **Stream or poll.** A watch holds the stream open by default, and polls where the server serves no stream rpc, as an [entity](ActionEntity.md) does; one that should not hold it, such as a page whose socket an object holds while it hibernates, watches with `mode: "poll"`, a unary call for each page, which `ActionRpc.layer` and an entity both serve.
-- **Which deployment.** A notify wakes the watches its process holds, so the process serving the sockets is the one whose `Event.Events` the handlers notify; another process's watches read the post at their next read, 5 seconds on. A log source fed by `emit` and a `subscription` hook need a server that outlives a request, as over MCP.
+- **Which deployment.** A notification wakes only subscribers in the same process. The live-rpc store is also local. To share a room across processes, use a shared store and keep the check source's periodic reads enabled, or notify every process serving the room. A log fed by `emit` and a `subscription` hook need a server that outlives a request.

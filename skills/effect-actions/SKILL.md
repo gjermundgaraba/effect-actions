@@ -18,7 +18,7 @@ description: >
 **Arriving with an error?** A message the library throws says its fix; for any other, step 5.
 
 1. **Open one page per tool call, with your file-reading tool.** Pages are kept small to reduce truncation. Several in one call, however many commands it runs, can be cut by its output limit, with no mark or with one that understates what is lost. If an output says it was truncated, read that page again alone.
-2. **Start from the example closest to what you are building** ([Examples](#examples)). Its README has a layout tree, and all but quickstart's a "Where to look" table naming the file for each thing. Copy its layout and idioms: the examples are the reference for how code is written, and its code carries the traps it shows. An example shows one way, not the rules or the alternatives: read steps 3 and 4 even when it fits.
+2. **Start from the example closest to what you are building** ([Examples](#examples)). Each example's README shows its layout. Most also have a "Where to look" table. Copy its layout and idioms: the examples are the reference for how code is written, and its code carries the traps it shows. An example shows one way, not the rules or the alternatives: read steps 3 and 4 even when it fits.
 3. **Read [Action.md](Action.md) completely.** Every surface builds on it.
 4. **Read the page of each surface you serve** ([Pages](#pages)), and the example files its task sections link.
 5. **For a compiler diagnostic or Effect's own error, search the `*-failures.md` pages** for a fragment of the message without quotes, your own code's first compile error included: `grep -rnF "<fragment>" node_modules/@gjermundgaraba/effect-actions/docs/*-failures.md`. Each module page has one beside it, such as [Action-failures.md](Action-failures.md). For one symbol, `grep -rn <symbol> node_modules/@gjermundgaraba/effect-actions/dist/`: each declaration's JSDoc carries its rules and gotchas, and a page only what an example cannot show.
@@ -32,7 +32,7 @@ Where things are, in a project that installs the package: these pages in `node_m
 | Read | When you need to |
 | --- | --- |
 | [setup.md](setup.md) | install, write `tsconfig.json`, import the modules, write the minimal program, lay out an application, bundle a browser client |
-| [Action.md](Action.md) | define a contract and who may call it, implement it, authorize calls, fail with declared and built-in errors, answer a retried call once, call actions from a job, share one build across servers |
+| [Action.md](Action.md) | define a contract and who may call it, implement it, authorize calls, fail with declared and built-in errors, retry a write with an idempotency key, call actions from a job, share one build across servers |
 | [Action-streams.md](Action-streams.md) | report progress while an action runs, answer a stream of elements |
 | [Event.md](Event.md) | define an event type, read it from an upstream you can ask or one that pushes, set up a subscription upstream, watch events in process |
 | [ActionHttp.md](ActionHttp.md) | bind actions to JSON routes, serve them, limit request bodies, check Host and Origin with `RequestPolicy`, split a binding across layers and add middleware, publish OpenAPI, call them from Effect or a browser, serve and watch events |
@@ -57,8 +57,8 @@ Where things are, in a project that installs the package: these pages in `node_m
 | [assistant](node_modules/@gjermundgaraba/effect-actions/examples/assistant/) | No server: the same implementations as a model's tools, with approval of writes, and as local commands. | A model calls your code in process, or you are building a local CLI. |
 | [live-rpc](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/) | Effect RPC over a WebSocket with a browser-shaped client, each message carrying its own token. | A client keeps a connection open, or the application speaks Effect RPC. |
 | [shopping-carts](node_modules/@gjermundgaraba/effect-actions/examples/shopping-carts/) | Carts as Effect Cluster entities, one place and one call at a time each, reached from JSON routes, on one process over SQLite. | Each of many stateful objects, such as a cart or a room, must handle its calls in order. |
-| [build-events](node_modules/@gjermundgaraba/effect-actions/examples/build-events/) | A CI service whose members watch events over MCP, HTTP, RPC and a CLI: one read by cursor, one pushed upstream. | Something happens that subscribers should hear about. |
-| [kitchen-sink](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/) | The reference: a multi-tenant issue tracker using every module and nearly every option, with an index. | You need a working use of one specific feature. |
+| [build-events](node_modules/@gjermundgaraba/effect-actions/examples/build-events/) | A CI service whose members watch events over MCP, HTTP, RPC and a CLI: builds by cursor, current pipeline status and a log of deploy requests. | Something happens that subscribers should hear about. |
+| [kitchen-sink](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/) | A multi-tenant issue tracker with two ports, a CLI, an assistant and a feature index. | You need a working use of one specific feature. |
 
 The index in [kitchen-sink](node_modules/@gjermundgaraba/effect-actions/examples/kitchen-sink/README.md#index) maps every export and option it uses to a file.
 
@@ -78,8 +78,8 @@ Surfaces combine: every one that runs handlers takes the same implementations, o
 
 ## What the library leaves to you
 
-- **Verify credentials or issue them.** The application writes the verifier ([Authentication.md](Authentication.md#verify-credentials)), and login, consent and token issuance are its own. The library defines no scopes: a `Forbidden` names the scopes a call needs, and the library answers with the OAuth challenge ([Authentication.md](Authentication.md#step-up-for-a-scope)); which scheme speaks OAuth is on `Authentication.Options`'s `security`.
+- **Verify credentials or issue them.** Supply a [verifier](Authentication.md#verify-credentials) or use the companion `@gjermundgaraba/effect-actions-better-auth` package with an existing Better Auth instance. Its guide is in `node_modules/@gjermundgaraba/effect-actions-better-auth/docs/`. The application owns login, consent and token issuance. The library defines no scopes: a `Forbidden` names the scopes a call needs, and the library answers with the OAuth challenge ([Authentication.md](Authentication.md#step-up-for-a-scope)); which scheme speaks OAuth is on `Authentication.Options`'s `security`.
 - **Decide who may do what.** It runs the `authorize` an implementation states and writes no rule of its own ([Action.md](Action.md#authorize-calls)).
-- **Filter tool discovery by caller.** What `tools/list` shows a signed-out caller, and the endpoint split that hides protected tools, are on `ActionMcp.LayerHttpOptions`'s `authentication`.
+- **Filter tool discovery by caller.** What `tools/list` shows a signed-out caller, and how to filter protected tools with `McpServer.visibility` or separate endpoints, are on `ActionMcp.LayerHttpOptions`'s `authentication`.
 - **Limit requests.** A rate limit is the handler's, failing with an error its action declares, or middleware's ([Action.md](Action.md#authorize-calls)); the request body limit is the host's ([ActionHttp.md](ActionHttp.md#serve-the-routes)).
 - **Allow browsers across origins.** CORS for JSON routes is the host's, with `HttpRouter.cors`; an MCP endpoint refuses a browser `Origin` it does not list ([ActionMcp.md](ActionMcp.md#allow-browser-clients)).

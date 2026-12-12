@@ -41,7 +41,7 @@ const routes = Layer.mergeAll(
 );
 ```
 
-Serve `routes` with Effect's `HttpRouter.serve` and a platform server, as [examples/quickstart](examples/quickstart) does, file by file, and you have `POST /api/greet` and an MCP tool named `greet` at `/mcp`. The same `greeting` implementation is also:
+Serve `routes` with Effect's `HttpRouter.serve` and a platform server, as [examples/quickstart](examples/quickstart) does, file by file, and you have `POST /api/greet` and an MCP tool named `greet` at `/mcp`. Here are other ways to use the same contract and implementation. The remote CLI command calls the HTTP server at `baseUrl`.
 
 ```ts
 const { toolkit, layer } = ActionToolkit.make(greeting);
@@ -53,7 +53,7 @@ const local = Action.client(greeting);
 const rpc = ActionRpc.layer(ActionRpc.make([Greet]), greeting);
 ```
 
-And the client is Effect's own `HttpApiClient`, typed from the same contract, one method per action:
+Build the typed HTTP client with a base URL and provide an Effect `HttpClient`, as in [quickstart/src/client.ts](examples/quickstart/src/client.ts). Each action becomes a method.
 
 ```ts
 Effect.gen(function* () {
@@ -67,8 +67,8 @@ Effect.gen(function* () {
 
 - Input, success and errors are declared once. Routes, tools, CLI flags, clients and the OpenAPI document are derived from that declaration, so they cannot disagree.
 - A handler can fail only with the errors its action declares and four built-in ones (400, 401, 403, 503), and every client decodes them as typed values.
-- Every contract states who may call it: `caller: Action.Anyone`, or the identity service a caller must have. A surface authenticates a protected action's request before decoding its input, with the provider the application builds from its own token verifier.
-- Authorization is written once, on the implementation: `Action.implement(actions, handlers, { authorize })`, required for protected actions. Every surface runs it before each handler, and the rule reads the contract's `readOnly` instead of a hand-maintained list of mutation names.
+- Every contract states who may call it: `caller: Action.Anyone`, or the identity service a caller must have. Remote surfaces authenticate protected calls with the application's provider. For local commands, MCP over stdio and the Toolkit, the host supplies the caller.
+- Authorization is written once, on the implementation: `Action.implement(actions, handlers, { authorize })`, required for protected actions. Every surface runs it before a protected handler. A rule can use the contract's `readOnly` flag to distinguish reads from writes.
 - Public and protected routes share one binding, one OpenAPI document and one client, and a handler's startup services are built once per [layer graph](docs/Action.md#share-one-build-across-servers), however many surfaces serve it.
 - The pieces are Effect's own: a native `HttpApi`, `McpServer`, `RpcServer` and `RpcClient`, with no SDK runtime dependency, so OpenAPI, Swagger, Scalar and `HttpApiClient` work unchanged.
 - Tests run in memory: `Action.client` calls an implementation in process, and `Testing.layer(routes)` serves the routes and tools to typed clients without opening a port.
@@ -79,7 +79,9 @@ Effect.gen(function* () {
 pnpm add @gjermundgaraba/effect-actions effect@~4.2.0
 ```
 
-It needs TypeScript 7 or newer and is ESM only ([docs/setup.md](docs/setup.md#install)). Add `@effect/platform-node@~4.2.0` to serve or run a CLI from Node, and `@types/node` for its `node:` imports. Every module is a subpath import (`.../Action`, `.../ActionHttp`, ...); there is no package root, so a contracts-only bundle never loads a server.
+It needs Node.js 26.13.1 or newer and TypeScript 7 or newer. It is ESM only ([docs/setup.md](docs/setup.md#install)). Add `@effect/platform-node@~4.2.0` to serve or run a CLI from Node, and `@types/node` for its `node:` imports. Every module is a subpath import (`.../Action`, `.../ActionHttp`, ...); there is no package root, so a contracts-only bundle never loads a server.
+
+If you use Better Auth, the [companion package](https://github.com/gjermundgaraba/effect-actions/tree/main/packages/better-auth) connects your instance to protected actions. Its [notes example](https://github.com/gjermundgaraba/effect-actions/tree/main/packages/better-auth/examples/better-auth-notes) accepts session cookies, API keys and OAuth access tokens.
 
 ## Examples
 
@@ -92,7 +94,7 @@ It needs TypeScript 7 or newer and is ESM only ([docs/setup.md](docs/setup.md#in
 - [live-rpc](examples/live-rpc/): Effect RPC over a WebSocket.
 - [shopping-carts](examples/shopping-carts/): carts as Effect Cluster entities, reached from JSON routes.
 - [build-events](examples/build-events/): events watched over MCP, HTTP, RPC, a command line and webhooks, and actions reporting progress and answering a stream.
-- [kitchen-sink](examples/kitchen-sink/): every module and nearly every option in one application, with an index from each to the file that shows it.
+- [kitchen-sink](examples/kitchen-sink/) combines HTTP, MCP, RPC, CLI and Toolkit in a multi-tenant issue tracker. Its [index](examples/kitchen-sink/README.md#index) maps features to files.
 
 ## Docs
 
@@ -124,7 +126,7 @@ The skill is generated from `docs/` on the main branch, which can be ahead of th
 
 ## Status
 
-The `effect` peer range is in [docs/setup.md](docs/setup.md#install). Actions are JSON over HTTP, MCP and Effect RPC, whose protocols speak JSON alone: an action answers a value or, with `Action.Stream`, a stream of values ([Action-streams.md](docs/Action-streams.md)), and takes no uploads. Token verification and the authorization rule belong to the application; the library supplies the authentication descriptor and provider, runs the rule, and answers the refusals. See [what the library leaves to you](docs/README.md#what-the-library-leaves-to-you).
+The `effect` peer range is in [docs/setup.md](docs/setup.md#install). Actions use JSON codecs and take no file uploads. HTTP and Effect RPC support [streaming results](docs/Action-streams.md). MCP and Toolkit tools collect a stream into one array. [Events](docs/Event.md) are experimental. Token verification and the authorization rule belong to the application; the library supplies the authentication descriptor and provider, runs the rule, and answers the refusals. See [what the library leaves to you](docs/README.md#what-the-library-leaves-to-you).
 
 ## Acknowledgements
 

@@ -14,7 +14,7 @@ An application hands the toolkit to its model. `src/agent.ts` runs a scripted co
 
 ## Driving it with the example's agent and CLI
 
-Preconditions: `export ASSISTANT_TASKS="$run/tasks.json"`, a file that doesn't exist yet.
+Preconditions: `export ASSISTANT_TASKS="$run/tasks"`, a directory that doesn't exist yet.
 
 - **Run the agent.** `node --import tsx examples/assistant/src/agent.ts | tee "$run/toolkit-agent.txt"` exits 0.
 - **Proof.** As `ada`, `addTask` adds `Book the venue`; `Add a task {"title":"Send invitations","assignee":"grace"} waits for approval`, then adds it; the model answers `"Both tasks are on the list."`. As `guest`, `addTask` answers `{"_tag":"Forbidden","message":"Requires tasks:write."}` and `listTasks` lists both tasks.
@@ -22,5 +22,5 @@ Preconditions: `export ASSISTANT_TASKS="$run/tasks.json"`, a file that doesn't e
 
 ## Gotchas
 
-- Running the agent again adds the same tasks again: start from a missing `ASSISTANT_TASKS` file.
-- Without `ASSISTANT_TASKS` the file is in the system's temporary directory and outlives the run.
+- Running the agent again adds the same tasks again: start from a fresh `ASSISTANT_TASKS` directory.
+- Without `ASSISTANT_TASKS` the directory is in the system's temporary directory and outlives the run.

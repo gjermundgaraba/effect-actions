@@ -6,10 +6,12 @@ Use [effect-actions](https://github.com/gjermundgaraba/effect-actions) with Bett
 pnpm add @gjermundgaraba/effect-actions @gjermundgaraba/effect-actions-better-auth better-auth@~1.7.29 @better-auth/core@~1.7.29 effect@~4.2.0
 ```
 
+For the `OAuth` module, also install `@better-auth/oauth-provider@~1.7.29`. The [notes example](examples/better-auth-notes/) uses `@better-auth/api-key@~1.7.29` as well.
+
 ```ts
 class Auth extends BetterAuth.Service<Auth>()(
   "app/Auth",
-  Effect.map(BetterAuth.database, (database) => betterAuth({ database, … }))
+  Effect.map(BetterAuth.database, (database) => betterAuth({ database }))
 ) {}
 
 const migrated = Layer.effectDiscard(Auth.migrate);

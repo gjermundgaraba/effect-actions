@@ -11,7 +11,7 @@ import { BuildStore } from "../../src/builds/store.js";
 import { as } from "../support/as.js";
 
 it.effect(
-  "sends a pipeline's status as it is, then as each of its builds ends, and nothing for another's",
+  "sends the initial status and changes for the selected pipeline only",
   () =>
     Effect.gen(function* () {
       const client = yield* Action.client([builds, statusEvents]);
