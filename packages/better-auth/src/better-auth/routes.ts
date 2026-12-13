@@ -8,6 +8,7 @@ import type {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import { routesOverlap } from "rou3";
 
 export type Selection<
   Options extends BetterAuthOptions,
@@ -27,35 +28,18 @@ type Endpoint = NonNullable<BetterAuthPlugin["endpoints"]>[string];
 const methods = ({ options: { method } }: Endpoint) =>
   Array.isArray(method) ? method : [method];
 
-const segments = (path: string) =>
-  path.toLowerCase().split("/").filter(Boolean);
-
-const pathsOverlap = (a: string, b: string) => {
-  const left = segments(a);
-  const right = segments(b);
-
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    const x = left[i];
-    const y = right[i];
-
-    if (x === "*" || y === "*") {
-      return true;
-    }
-
-    if (
-      x === undefined ||
-      y === undefined ||
-      (x !== y && !x.startsWith(":") && !y.startsWith(":"))
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-};
+const isHttp = (endpoint: {
+  readonly path?: string;
+  readonly options: { readonly metadata?: { readonly SERVER_ONLY?: boolean } };
+}) =>
+  endpoint.path?.startsWith("/") === true &&
+  endpoint.options.metadata?.SERVER_ONLY !== true;
 
 const overlap = (selected: Endpoint, other: Endpoint) =>
-  pathsOverlap(selected.path, other.path) &&
+  routesOverlap(
+    selected.path.toLowerCase().replace(/\/\*$/u, "/**"),
+    other.path.toLowerCase()
+  ) &&
   methods(selected).some((verb) =>
     methods(other).some(
       (peer) =>
@@ -100,8 +84,7 @@ export const routes = (
     const api: Record<string, Endpoint> = getEndpoints(context, options).api;
 
     const omitted = Object.entries(api).filter(
-      ([name, endpoint]) =>
-        selection[name] !== true && endpoint.path?.startsWith("/")
+      ([name, endpoint]) => selection[name] !== true && isHttp(endpoint)
     );
 
     const selected = Object.entries(selection).flatMap(([name, enabled]) => {
@@ -111,7 +94,7 @@ export const routes = (
 
       const endpoint = api[name];
 
-      if (endpoint?.path?.startsWith("/") !== true) {
+      if (endpoint === undefined || !isHttp(endpoint)) {
         throw new Error(
           `Better Auth has no HTTP endpoint "${name}". Select an endpoint configured on this instance.`
         );

@@ -27,6 +27,7 @@ export const routes = Layer.mergeAll(
     oauth2Authorize: true,
     oauth2Token: true,
     oauth2Consent: true,
+    oauth2Introspect: true,
     oauth2Revoke: true,
   })
 ).pipe(Layer.provide(authenticate));

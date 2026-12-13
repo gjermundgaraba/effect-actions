@@ -396,6 +396,8 @@ export type ServiceClass<
    *
    * **Gotchas**
    *
+   * - Discovery advertises the provider's full configuration. Select the endpoints it advertises.
+   * - Better Auth's types can include pathless server functions such as `setPassword`. Selecting one fails when the layer builds.
    * - An overlap with an unselected endpoint fails the build. Mount a narrower path with `handler` instead.
    * - The same transaction restriction as `handler` applies.
    */

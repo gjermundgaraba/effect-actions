@@ -16,13 +16,18 @@ class Auth extends BetterAuth.Service<Auth>()(
       {
         id: "example",
         endpoints: {
+          serverOnly: createAuthEndpoint(
+            "/callback/internal",
+            { method: "GET", metadata: { SERVER_ONLY: true } },
+            async () => null
+          ),
           callback: createAuthEndpoint(
             "/:action/private/confirm",
             { method: "GET" },
             async () => null
           ),
           privateCallback: createAuthEndpoint(
-            "/reset-password/:token/confirm",
+            "/reset-password/:token/confirm/:detail?",
             { method: "GET" },
             async () => null
           ),
