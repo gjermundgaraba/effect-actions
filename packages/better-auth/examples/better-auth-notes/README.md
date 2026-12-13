@@ -11,6 +11,8 @@ node --import tsx packages/better-auth/examples/better-auth-notes/src/server.ts 
 vp test packages/better-auth/examples/better-auth-notes
 ```
 
+The example accepts API keys but leaves key creation disabled. To try it with a fresh database, add `createApiKey: true` to `Auth.routesFor` in [src/routes.ts](src/routes.ts) and restart the server. Once signed in, send `POST /api/auth/api-key/create` with the session cookie, `Origin: http://localhost:3000` and the JSON body `{"name":"notes"}`. Pass the returned `key` in the `x-api-key` header on action requests.
+
 ## Layout
 
 ```text
