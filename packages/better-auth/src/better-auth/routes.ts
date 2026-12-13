@@ -1,6 +1,7 @@
 import type { AuthContext, BetterAuthPlugin } from "@better-auth/core";
 import type { BetterAuthOptions } from "better-auth";
 import { getEndpoints } from "better-auth/api";
+import { Array as Arr } from "effect";
 import type { Effect } from "effect";
 import { HttpRouter } from "effect/http";
 import type {
@@ -25,8 +26,7 @@ export type Selection<
 
 type Endpoint = NonNullable<BetterAuthPlugin["endpoints"]>[string];
 
-const methods = ({ options: { method } }: Endpoint) =>
-  Array.isArray(method) ? method : [method];
+const methods = (endpoint: Endpoint) => Arr.ensure(endpoint.options.method);
 
 const isHttp = (endpoint: {
   readonly path?: string;

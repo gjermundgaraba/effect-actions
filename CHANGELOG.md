@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Choose which Better Auth endpoints to serve.** `Auth.routesFor({ signInSocial: true, callbackOAuth: true, signOut: true })` mounts those endpoints with Better Auth’s paths and methods. Plugin endpoints are selectable too. Selecting `oauth2Authorize` includes OAuth discovery. Keep `Auth.routes` to serve every endpoint.
+**Choose which Better Auth endpoints to serve.** `Auth.routesFor({ signInSocial: true, callbackOAuth: true, error: true, signOut: true })` mounts those endpoints with Better Auth’s paths and methods. Plugin endpoints are selectable too. Selecting `oauth2Authorize` includes OAuth discovery. Keep `Auth.routes` to serve every endpoint.
 
 ## 0.43.0
 

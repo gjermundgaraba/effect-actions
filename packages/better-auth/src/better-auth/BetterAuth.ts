@@ -391,11 +391,12 @@ export type ServiceClass<
   /**
    * Mounts the selected Better Auth endpoints, including plugins, at their configured paths
    * with every method they declare. For example, `Auth.routesFor({ signInSocial: true,
-   * callbackOAuth: true, signOut: true })` includes GET and POST callbacks for every provider.
+   * callbackOAuth: true, error: true, signOut: true })` includes GET and POST callbacks for every provider.
    * Selecting `oauth2Authorize` also serves the authorization server's discovery document.
    *
    * **Gotchas**
    *
+   * - Use paths both routers understand, such as `/callback/:id`. For plugin patterns such as `/assets/**` or `/assets/:path+`, mount `handler` on the corresponding Effect route and check which other endpoints it can reach.
    * - Discovery advertises the provider's full configuration. Select the endpoints it advertises.
    * - Better Auth's types can include pathless server functions such as `setPassword`. Selecting one fails when the layer builds.
    * - An overlap with an unselected endpoint fails the build. Mount a narrower path with `handler` instead.
