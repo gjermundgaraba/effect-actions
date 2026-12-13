@@ -2,7 +2,7 @@ import type { AuthContext, BetterAuthPlugin } from "@better-auth/core";
 import type { BetterAuthOptions } from "better-auth";
 import { getEndpoints } from "better-auth/api";
 import type { Effect } from "effect";
-import { FindMyWay, HttpRouter } from "effect/http";
+import { HttpRouter } from "effect/http";
 import type {
   HttpServerError,
   HttpServerRequest,
@@ -26,6 +26,45 @@ type Endpoint = NonNullable<BetterAuthPlugin["endpoints"]>[string];
 
 const methods = ({ options: { method } }: Endpoint) =>
   Array.isArray(method) ? method : [method];
+
+const segments = (path: string) =>
+  path.toLowerCase().split("/").filter(Boolean);
+
+const pathsOverlap = (a: string, b: string) => {
+  const left = segments(a);
+  const right = segments(b);
+
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const x = left[i];
+    const y = right[i];
+
+    if (x === "*" || y === "*") {
+      return true;
+    }
+
+    if (
+      x === undefined ||
+      y === undefined ||
+      (x !== y && !x.startsWith(":") && !y.startsWith(":"))
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const overlap = (selected: Endpoint, other: Endpoint) =>
+  pathsOverlap(selected.path, other.path) &&
+  methods(selected).some((verb) =>
+    methods(other).some(
+      (peer) =>
+        verb === peer ||
+        verb === "*" ||
+        peer === "*" ||
+        (verb === "GET" && peer === "HEAD")
+    )
+  );
 
 const discovery = "/.well-known/oauth-authorization-server/*";
 
@@ -59,7 +98,11 @@ export const routes = (
     }
 
     const api: Record<string, Endpoint> = getEndpoints(context, options).api;
-    const mounted = FindMyWay.make<string>();
+
+    const omitted = Object.entries(api).filter(
+      ([name, endpoint]) =>
+        selection[name] !== true && endpoint.path?.startsWith("/")
+    );
 
     const selected = Object.entries(selection).flatMap(([name, enabled]) => {
       if (enabled !== true) {
@@ -74,34 +117,18 @@ export const routes = (
         );
       }
 
-      const path = pathFor(endpoint.path);
+      const conflict = omitted.find(([, other]) => overlap(endpoint, other));
 
-      return methods(endpoint).map((verb) => {
-        if (verb === "*") {
-          mounted.all(path, name);
-        } else {
-          mounted.on(verb, path, name);
-        }
+      if (conflict !== undefined) {
+        throw new Error(
+          `Better Auth route "${name}" overlaps "${conflict[0]}" (${conflict[1].path}). Select both or mount a narrower path with handler.`
+        );
+      }
 
-        return HttpRouter.route(verb, path, handler);
-      });
+      return methods(endpoint).map((verb) =>
+        HttpRouter.route(verb, pathFor(endpoint.path), handler)
+      );
     });
-
-    for (const [name, endpoint] of Object.entries(api)) {
-      if (selection[name] === true || !endpoint.path) {
-        continue;
-      }
-
-      for (const method of methods(endpoint)) {
-        const match = mounted.find(method, pathFor(endpoint.path));
-
-        if (match !== undefined) {
-          throw new Error(
-            `Better Auth route "${match.handler}" also matches "${name}" (${method} ${endpoint.path}). Select both or mount a narrower path with handler.`
-          );
-        }
-      }
-    }
 
     if (selection["oauth2Authorize"] === true) {
       selected.push(HttpRouter.route("GET", discovery, handler));

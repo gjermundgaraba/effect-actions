@@ -16,8 +16,13 @@ class Auth extends BetterAuth.Service<Auth>()(
       {
         id: "example",
         endpoints: {
+          callback: createAuthEndpoint(
+            "/:action/private/confirm",
+            { method: "GET" },
+            async () => null
+          ),
           privateCallback: createAuthEndpoint(
-            "/reset-password/private",
+            "/reset-password/:token/confirm",
             { method: "GET" },
             async () => null
           ),
@@ -56,9 +61,9 @@ it.effect(
     Effect.gen(function* () {
       const exit = yield* Effect.exit(
         Layer.build(
-          CoreTesting.layer(
-            Auth.routesFor({ requestPasswordResetCallback: true })
-          ).pipe(Layer.provide(Auth.layer))
+          CoreTesting.layer(Auth.routesFor({ callback: true })).pipe(
+            Layer.provide(Auth.layer)
+          )
         )
       );
 
