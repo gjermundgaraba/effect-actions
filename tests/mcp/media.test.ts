@@ -488,6 +488,9 @@ describe("media fields over MCP", () => {
         const client = yield* ActionMcp.client(actions);
 
         expect(yield* client.shot()).toStrictEqual({ screen, image });
+        expect(
+          yield* ActionMcp.decodeResult(Shot, expectedResults[0])
+        ).toStrictEqual({ screen, image });
         expect(yield* client.maybe({ present: true })).toStrictEqual({
           title: "Home",
           image,

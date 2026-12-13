@@ -180,7 +180,7 @@ const bodyOf = (
       )
     : Effect.map(response.text, (text) => [text]);
 
-export const failWith = (
+const failWith = (
   errors: Action.Errors,
   text: string,
   otherwise: McpCallError

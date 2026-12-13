@@ -59,6 +59,70 @@ const rawAnswer = (method: string, params: ActionMcp.Params) =>
     http.execute(ActionMcp.request(method, params))
   ).pipe(Effect.flatMap((response) => response.json));
 
+describe("decodeResult", () => {
+  const errorKey = "io.github.gjermundgaraba.effect-actions/error";
+  const missing = { _tag: "UserNotFound", id: "404" };
+
+  const failed = {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(missing) }],
+    structuredContent: { id: "1", name: "Ada" },
+  };
+
+  it.effect("decodes only failures declared by the action or built in", () =>
+    Effect.gen(function* () {
+      const result = { ...failed, _meta: { [errorKey]: missing } };
+      expect(
+        yield* Effect.flip(ActionMcp.decodeResult(GetUser, result))
+      ).toStrictEqual(new UserNotFound({ id: "404" }));
+      expect(
+        yield* Effect.flip(ActionMcp.decodeResult(Status, result))
+      ).toMatchObject({
+        _tag: "McpCallError",
+        target: "status",
+        reason: { _tag: "UndeclaredError" },
+      });
+
+      const unavailable = { _tag: "Unavailable", message: "Busy" };
+      expect(
+        yield* Effect.flip(
+          ActionMcp.decodeResult(Status, {
+            ...failed,
+            _meta: { [errorKey]: unavailable },
+          })
+        )
+      ).toStrictEqual(new Action.Unavailable({ message: "Busy" }));
+    })
+  );
+
+  it.effect.each([
+    failed,
+    { ...failed, _meta: { [errorKey]: { _tag: "UserNotFound" } } },
+  ])(
+    "never reads a failure from text or accepts success data on an error %#",
+    (result) =>
+      Effect.gen(function* () {
+        expect(
+          yield* Effect.flip(ActionMcp.decodeResult(GetUser, result))
+        ).toMatchObject({
+          _tag: "McpCallError",
+          reason: { _tag: "UndeclaredError" },
+        });
+      })
+  );
+
+  it.effect.each([
+    { content: [], structuredContent: "42" },
+    { content: [], structuredContent: 42, isError: "false" },
+  ])("validates the envelope and the action's success %#", (result) =>
+    Effect.gen(function* () {
+      expect(
+        yield* Effect.flip(ActionMcp.decodeResult(Double, result))
+      ).toBeInstanceOf(Schema.SchemaError);
+    })
+  );
+});
+
 describe("client", () => {
   it.effect(
     "encodes the input and decodes the success from the structured content",
@@ -130,6 +194,11 @@ describe("client", () => {
         ]).pipe(Effect.provide(Testing.layer(routes)));
 
         expect(decoded).toStrictEqual(value);
+        expect(
+          yield* ActionMcp.decodeResult(Read, {
+            content: [{ type: "text", text }],
+          })
+        ).toStrictEqual(value);
         expect(sent).toMatchObject({
           result: { isError: false, content: [{ type: "text", text }] },
         });
