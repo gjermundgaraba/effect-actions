@@ -23,7 +23,7 @@ import { split } from "../contract/listed.js";
 import { assertOnce } from "../contract/names.js";
 import type { CallOptions, Reporting } from "../contract/progress.js";
 import { elementOf, toolSuccessOf } from "../contract/stream.js";
-import type { Answer } from "../contract/stream.js";
+import type { Answer, ToolSuccess } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
 import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
 import { decodedSink } from "./progress.js";
@@ -31,7 +31,6 @@ import { defaultPath, errorKey, layoutOf, unliftedFrom } from "./protocol.js";
 import {
   callError,
   exchange,
-  failWith,
   ProtocolError,
   replyOf,
   UndeclaredError,
@@ -73,13 +72,16 @@ export interface ClientOptions<
   readonly authentication?: D;
 }
 
-type CallError<A extends Action.Any, D> =
+type ResultError<A extends Action.Any> =
   | A["error"][number]["Type"]
-  | VerifierError<A, D>["Type"]
   | BuiltIn
   | Schema.SchemaError
-  | HttpClientError.HttpClientError
   | McpCallError;
+
+type CallError<A extends Action.Any, D> =
+  | ResultError<A>
+  | VerifierError<A, D>["Type"]
+  | HttpClientError.HttpClientError;
 
 type WatchError<W extends Event.Any, D> =
   | Event.SubscriptionError
@@ -133,11 +135,87 @@ const decodeReply = replyOf(McpSchema.CallToolResult);
 
 const method = "tools/call";
 
-const callTool = (endpoint: Endpoint, action: Action.Any) => {
+const resultDecoder = (action: Action.Any) => {
   const { name } = action;
   const success = toolSuccessOf(action.success);
   const layout = layoutOf(success);
   const decodeSuccess = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
+
+  const decodeError = Schema.decodeUnknownEffect(
+    Schema.toCodecJson(Schema.Union(projectedErrors(action)))
+  );
+
+  return (result: McpSchema.CallToolResult, body = "") =>
+    Effect.gen(function* () {
+      const firstText = textOf(
+        result.content.find((block) => block.type === "text")
+      );
+
+      if (result.isError === true) {
+        const undeclared = callError(
+          method,
+          name,
+          new UndeclaredError({ text: firstText ?? "" })
+        );
+
+        const declared = result._meta?.[errorKey];
+
+        return yield* declared === undefined
+          ? Effect.fail(undeclared)
+          : decodeError(declared).pipe(
+              Effect.mapError(() => undeclared),
+              Effect.flatMap(Effect.fail)
+            );
+      }
+
+      const answersText =
+        layout.text !== undefined &&
+        result.content.every((block) => block.type === "text");
+
+      if (answersText) {
+        return firstText === undefined || result.structuredContent !== undefined
+          ? yield* callError(method, name, new UnexpectedContent({ body }))
+          : yield* decodeSuccess(firstText);
+      }
+
+      if (
+        layout.structured !== undefined &&
+        result.structuredContent === undefined
+      ) {
+        return yield* callError(method, name, new UnexpectedContent({ body }));
+      }
+
+      return yield* decodeSuccess(unliftedFrom(layout.fields, result));
+    });
+};
+
+const decodeEnvelope = Schema.decodeUnknownEffect(McpSchema.CallToolResult);
+
+/**
+ * Decodes the `result` of a `tools/call` reply already received by another MCP client, not the
+ * JSON-RPC message. Uses the same success and failure schemas as `client` without sending a
+ * request. For a stream action the success is the collected array.
+ *
+ * **Gotchas**
+ *
+ * - An `isError` result without a decodable declared or built-in error fails with `McpCallError` (reason `UndeclaredError`), never a failure inferred from text.
+ * - Missing required structured content, or a text answer with no text or with structured content alongside it, fails with `McpCallError` (reason `UnexpectedContent`).
+ * - An invalid result envelope or a value that fails the success schema produces `SchemaError`. Diagnostics can contain untrusted tool output.
+ */
+export function decodeResult<A extends Action.Any>(
+  action: A,
+  result: unknown
+): Effect.Effect<
+  A extends Action.Any ? ToolSuccess<A["success"]>["Type"] : never,
+  ResultError<A>
+>;
+export function decodeResult(action: Action.Any, result: unknown) {
+  return Effect.flatMap(decodeEnvelope(result), resultDecoder(action));
+}
+
+const callTool = (endpoint: Endpoint, action: Action.Any) => {
+  const { name } = action;
+  const decode = resultDecoder(action);
 
   return (
     input: Schema.Json,
@@ -169,48 +247,7 @@ const callTool = (endpoint: Endpoint, action: Action.Any) => {
         );
       }
 
-      const { result } = reply;
-
-      const firstText = textOf(
-        result.content.find((block) => block.type === "text")
-      );
-
-      if (result.isError === true) {
-        const undeclared = callError(
-          method,
-          name,
-          new UndeclaredError({ text: firstText ?? "" })
-        );
-
-        const declared = result._meta?.[errorKey];
-
-        return yield* declared === undefined
-          ? Effect.fail(undeclared)
-          : failWith(
-              projectedErrors(action),
-              JSON.stringify(declared),
-              undeclared
-            );
-      }
-
-      const answersText =
-        layout.text !== undefined &&
-        result.content.every((block) => block.type === "text");
-
-      if (answersText) {
-        return firstText === undefined || result.structuredContent !== undefined
-          ? yield* callError(method, name, new UnexpectedContent({ body }))
-          : yield* decodeSuccess(firstText);
-      }
-
-      if (
-        layout.structured !== undefined &&
-        result.structuredContent === undefined
-      ) {
-        return yield* callError(method, name, new UnexpectedContent({ body }));
-      }
-
-      return yield* decodeSuccess(unliftedFrom(layout.fields, result));
+      return yield* decode(reply.result, body);
     });
 };
 

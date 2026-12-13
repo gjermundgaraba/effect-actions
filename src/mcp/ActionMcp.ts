@@ -72,7 +72,7 @@ import {
 } from "./protocol.js";
 import type { Layout } from "./protocol.js";
 
-export { client } from "./client.js";
+export { client, decodeResult } from "./client.js";
 
 export { McpCallError } from "./reply.js";
 
