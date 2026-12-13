@@ -1,3 +1,4 @@
+import { isString } from "effect/Predicate";
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 import type { Definition, ESTree, SourceCode } from "vite-plus/lint/plugins";
 
@@ -773,6 +774,98 @@ const constrainMatchResultsOnce = defineRule({
   },
 });
 
+const tagField = (field: ESTree.Node) =>
+  (field.type === "Property" || field.type === "TSPropertySignature") &&
+  !field.computed &&
+  field.key.type === "Identifier" &&
+  field.key.name === "_tag";
+
+const variantTag = (member: ESTree.Node) => {
+  if (member.type !== "TSTypeLiteral") {
+    return undefined;
+  }
+
+  const field = member.members.find(tagField);
+
+  const type =
+    field?.type === "TSPropertySignature"
+      ? field.typeAnnotation?.typeAnnotation
+      : undefined;
+
+  return type?.type === "TSLiteralType" &&
+    type.literal.type === "Literal" &&
+    isString(type.literal.value)
+    ? type.literal.value
+    : undefined;
+};
+
+const deriveTaggedConstructors = defineRule({
+  create({ sourceCode, report }) {
+    return {
+      ObjectExpression(node) {
+        if (
+          node.parent.type !== "ReturnStatement" &&
+          node.parent.type !== "ArrowFunctionExpression"
+        ) {
+          return;
+        }
+
+        const tag = node.properties.find(tagField);
+
+        if (
+          tag?.type !== "Property" ||
+          tag.value.type !== "Literal" ||
+          !isString(tag.value.value)
+        ) {
+          return;
+        }
+
+        const fn = sourceCode.getScope(node).variableScope.block;
+
+        if (!("returnType" in fn) || !fn.returnType) {
+          return;
+        }
+
+        const result = fn.returnType.typeAnnotation;
+
+        const alternatives =
+          result.type === "TSUnionType" ? result.types : [result];
+
+        for (const type of alternatives) {
+          if (
+            type.type !== "TSTypeReference" ||
+            type.typeName.type !== "Identifier"
+          ) {
+            continue;
+          }
+
+          const alias = variableOf(sourceCode, type.typeName)?.defs.find(
+            (def) => def.node.type === "TSTypeAliasDeclaration"
+          )?.node;
+
+          if (
+            alias?.type !== "TSTypeAliasDeclaration" ||
+            alias.typeAnnotation.type !== "TSUnionType"
+          ) {
+            continue;
+          }
+
+          const tags = new Set(alias.typeAnnotation.types.map(variantTag));
+
+          if (!tags.has(undefined) && tags.has(tag.value.value)) {
+            report({
+              node: tag,
+              message: `Use a constructor for ${type.typeName.name} from its schema or Data.taggedEnum instead of repeating the _tag.`,
+            });
+
+            return;
+          }
+        }
+      },
+    };
+  },
+});
+
 const dispatchUnionsExhaustively = defineRule({
   create({ report }) {
     return {
@@ -926,6 +1019,7 @@ export default definePlugin({
   rules: {
     "choose-pipes-by-step-count": choosePipesByStepCount,
     "constrain-match-results-once": constrainMatchResultsOnce,
+    "derive-tagged-constructors": deriveTaggedConstructors,
     "dispatch-unions-exhaustively": dispatchUnionsExhaustively,
     "keep-effect-import-names": keepEffectImportNames,
     "name-option-bindings-maybe": nameOptionBindingsMaybe,

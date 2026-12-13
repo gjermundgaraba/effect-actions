@@ -1,4 +1,4 @@
-import { Array, Predicate, Schema, SchemaAST } from "effect";
+import { Array, Data, Predicate, Schema, SchemaAST } from "effect";
 
 import { unsuspended } from "./ast.js";
 import type { Codec, ErasedValue } from "./codec.js";
@@ -26,6 +26,8 @@ type Lift =
       readonly fields: readonly Field[];
       readonly otherwise: Codec;
     };
+
+const Lift = Data.taggedEnum<Lift>();
 
 const kindOfUnsuspended = (ast: SchemaAST.AST) => kindOf(unsuspended(ast));
 
@@ -78,11 +80,10 @@ export const liftOf = (success: Codec): Lift | undefined => {
   const whole = wholeSuccessMediaOf(ast);
 
   if (whole !== undefined) {
-    return {
-      _tag: "Media",
+    return Lift.Media({
       fields: [{ name: undefined, ...whole }],
       rest: undefined,
-    };
+    });
   }
 
   if (SchemaAST.isUnion(ast) && ast.encoding === undefined) {
@@ -101,14 +102,13 @@ export const liftOf = (success: Codec): Lift | undefined => {
 
     if (Array.isArrayNonEmpty(media)) {
       if (Array.isArrayNonEmpty(others)) {
-        return {
-          _tag: "Either",
+        return Lift.Either({
           fields: media,
           otherwise: others.length === 1 ? others[0] : Schema.Union(others),
-        };
+        });
       }
 
-      return { _tag: "Media", fields: media, rest: undefined };
+      return Lift.Media({ fields: media, rest: undefined });
     }
   }
 
@@ -138,8 +138,7 @@ export const liftOf = (success: Codec): Lift | undefined => {
   const { identifier: _identifierOfWholeSuccess, ...annotationsOfRest } =
     ast.annotations ?? {};
 
-  return {
-    _tag: "Media",
+  return Lift.Media({
     fields,
     rest:
       Array.isArrayEmpty(rest) &&
@@ -148,7 +147,7 @@ export const liftOf = (success: Codec): Lift | undefined => {
         : Schema.make<Codec>(
             new SchemaAST.Objects(rest, ast.indexSignatures, annotationsOfRest)
           ),
-  };
+  });
 };
 
 export interface Lifted {
