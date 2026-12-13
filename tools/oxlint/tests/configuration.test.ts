@@ -37,6 +37,37 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "uses constructors for returned variants of local tagged unions",
+    files: {
+      "src/contract/state.ts": [
+        'import { Data } from "effect";',
+        'type State = { _tag: "Idle" } | { _tag: "Busy"; task: string };',
+        "const State = Data.taggedEnum<State>();",
+        'export const start = (task: string): State => ({ _tag: "Busy", task });',
+        "export const stop = (): State => State.Idle();",
+      ].join("\n\n"),
+      "packages/auth/src/auth/error.ts": [
+        'type Reason = { _tag: "Denied" } | { _tag: "Unavailable" };',
+        'export const reason = (denied: boolean): Reason | undefined => {\n  if (denied) {\n    return { _tag: "Denied" };\n  }\n};',
+      ].join("\n\n"),
+      "src/contract/allowed.ts": [
+        'type Wire = { _tag?: "Pending" } | { _tag: "Sent"; id: string };',
+        'export const sent = (id: string): Wire => ({ _tag: "Sent", id });',
+        'interface Frame { _tag: "Progress"; value: number }',
+        'export const frame = (value: number): Frame => ({ _tag: "Progress", value });',
+        'export const raw = (value: number) => ({ _tag: "Progress", value });',
+      ].join("\n\n"),
+      "tests/sample.ts": [
+        'type State = { _tag: "Idle" } | { _tag: "Busy"; task: string };',
+        'export const start = (task: string): State => ({ _tag: "Busy", task });',
+      ].join("\n\n"),
+    },
+    findings: [
+      "packages/auth/src/auth/error.ts: effect-actions(derive-tagged-constructors)",
+      "src/contract/state.ts: effect-actions(derive-tagged-constructors)",
+    ],
+  },
+  {
     name: "reports a repeated return type once per tagged match",
     files: {
       "src/contract/method.ts": [

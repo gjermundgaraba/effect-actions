@@ -88,17 +88,18 @@ export class SchemaDrift extends Data.TaggedError("SchemaDrift")<{
   }
 }
 
+const Reason = Data.taggedEnum<Reason>();
+
 const reasonOf = (cause: unknown): Reason => {
   if (isAPIError(cause) && cause.statusCode < 500 && cause.statusCode !== 429) {
-    return {
-      _tag: "Refused",
+    return Reason.Refused({
       status: cause.statusCode,
       code: cause.body?.code,
       message: cause.body?.message ?? cause.message,
-    };
+    });
   }
 
-  return { _tag: "Unavailable", cause };
+  return Reason.Unavailable({ cause });
 };
 
 const failed = (cause: unknown) =>
