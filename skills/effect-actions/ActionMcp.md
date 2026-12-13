@@ -66,6 +66,10 @@ ActionMcp.runStdio([status, notes, identity], {
 
 To try a server by hand, send one request as `ActionMcp.request` builds it, its 2026-07-28 metadata in `_meta`: [mcp-tools](node_modules/@gjermundgaraba/effect-actions/examples/mcp-tools/README.md#connect-a-client) has the `curl`, with HTTP's five headers, and [notes-service](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/README.md#run-it) the stdio command.
 
+## Decode a tool result from another client
+
+Use `ActionMcp.client` to make and decode a call over HTTP. If another MCP client already called [listNotes](node_modules/@gjermundgaraba/effect-actions/examples/notes-service/src/notes/Notes.ts), pass its tool result to `yield* ActionMcp.decodeResult(ListNotes, result)` instead. Pass the whole result, including content blocks and metadata, not the surrounding JSON-RPC reply or just `structuredContent`.
+
 ## Describe tools to a model
 
 A tool is its contract ([Action.md](Action.md#define-a-contract)): a model knows only the action's name, its `description`, and its input schema with each field's `description`; how the tool presents itself is `Action.Options`'s `mcp`. The server's `instructions` say what the tools are for together. See [mcp-tools/src/printers/Printers.ts](node_modules/@gjermundgaraba/effect-actions/examples/mcp-tools/src/printers/Printers.ts) and [mcp-tools/src/instructions.ts](node_modules/@gjermundgaraba/effect-actions/examples/mcp-tools/src/instructions.ts).

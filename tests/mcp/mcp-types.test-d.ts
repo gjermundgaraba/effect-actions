@@ -306,11 +306,24 @@ expectTypeOf<Types.ReasonTags<ActionMcp.McpCallError>>().toEqualTypeOf<
   | "FrameTooLarge"
 >();
 
-type CallFailure =
+type ResultFailure =
   | Action.BuiltIn
   | Schema.SchemaError
-  | HttpClientError.HttpClientError
   | ActionMcp.McpCallError;
+
+type CallFailure = ResultFailure | HttpClientError.HttpClientError;
+
+const ReadFile = Action.make("readFile", {
+  ...read,
+  success: Schema.FiniteFromString,
+  error: Missing,
+});
+
+declare const received: unknown;
+
+expectTypeOf(ActionMcp.decodeResult(ReadFile, received)).toEqualTypeOf<
+  Effect.Effect<number, ResultFailure | Missing>
+>();
 
 export const transformErrorsAndServices = Effect.gen(function* () {
   const built = ActionMcp.client([Open, Private], {
@@ -417,6 +430,16 @@ const Tail = Action.make("tail", {
   ...read,
   success: Action.Stream(Schema.String),
 });
+
+expectTypeOf(ActionMcp.decodeResult(Tail, received)).toEqualTypeOf<
+  Effect.Effect<readonly string[], ResultFailure>
+>();
+
+declare const action: typeof ReadFile | typeof Tail;
+
+expectTypeOf(ActionMcp.decodeResult(action, received)).toEqualTypeOf<
+  Effect.Effect<number | readonly string[], ResultFailure | Missing>
+>();
 
 export const streamedFromCollected = Effect.gen(function* () {
   const tailed = (yield* ActionMcp.client([Tail])).tail();

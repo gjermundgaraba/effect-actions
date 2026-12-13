@@ -39,6 +39,7 @@ const served = Testing.layer(
 
 const Called = Schema.Struct({
   result: Schema.Struct({
+    content: Schema.Array(Schema.Json),
     isError: Schema.Boolean,
     structuredContent: Schema.Json,
   }),
@@ -72,7 +73,10 @@ describe("an MCP tool of an action answering a stream", () => {
           HttpClientResponse.schemaBodyJson(Listed)
         );
 
-        expect(called.result).toStrictEqual({
+        expect(
+          yield* ActionMcp.decodeResult(Tail, called.result)
+        ).toStrictEqual([{ n: 1 }, { n: 2 }]);
+        expect(called.result).toMatchObject({
           isError: false,
           structuredContent: [{ n: 1 }, { n: 2 }],
         });
