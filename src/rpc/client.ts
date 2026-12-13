@@ -1,4 +1,4 @@
-import { Array, Effect, Schema, Stream } from "effect";
+import { Array, Effect, Match, Schema, Stream } from "effect";
 import type { Duration } from "effect";
 
 import type * as Action from "../contract/Action.js";
@@ -12,7 +12,8 @@ import { pageOf } from "../contract/pages.js";
 import { answerFrom, elementsFrom } from "../contract/progress.js";
 import type { Progressed } from "../contract/progress.js";
 import { PushedOf } from "../contract/push.js";
-import { answeringOf, Answering } from "../contract/stream.js";
+import { answeringOf } from "../contract/stream.js";
+import type { Answering } from "../contract/stream.js";
 import {
   Subscribed,
   WebhookCancellationOf,
@@ -198,10 +199,7 @@ export type Reach = (
   input: ErasedValue
 ) => Effect.Effect<ErasedCall, Action.Forbidden>;
 
-export const actionMethodOf = (
-  action: Action.Any,
-  binding: Declaring
-): ((reach: Reach) => CheckedMethod<unknown>) => {
+export const actionMethodOf = (action: Action.Any, binding: Declaring) => {
   const failed = failedOf(Schema.Union(bindingErrors(action, binding)));
 
   const progressedBy = (streamed: Schema.Codec<Progressed>) => {
@@ -221,8 +219,11 @@ export const actionMethodOf = (
       Effect.map(reach(action, value), (call) => [call, json] as const)
     );
 
-  return Answering.$match(answeringOf(action), {
-    Value: ({ success }): ((reach: Reach) => CheckedMethod<unknown>) => {
+  const methodFor = Match.typeTags<
+    Answering,
+    (reach: Reach) => CheckedMethod<unknown>
+  >()({
+    Value: ({ success }) => {
       const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(success));
 
       return (reach) =>
@@ -234,10 +235,7 @@ export const actionMethodOf = (
             )
           );
     },
-    Progressed: ({
-      success,
-      progress,
-    }): ((reach: Reach) => CheckedMethod<unknown>) => {
+    Progressed: ({ success, progress }) => {
       const progressed = progressedBy(ProgressedOf(progress, success));
 
       return (reach) =>
@@ -246,10 +244,7 @@ export const actionMethodOf = (
             answerFrom(progressed(call, json), onProgressOf(args))
           );
     },
-    Elements: ({
-      element,
-      progress,
-    }): ((reach: Reach) => CheckedMethod<unknown>) => {
+    Elements: ({ element, progress }) => {
       const progressed = progressedBy(elementedOf(element, progress));
 
       return (reach) =>
@@ -262,6 +257,8 @@ export const actionMethodOf = (
           );
     },
   });
+
+  return methodFor(answeringOf(action));
 };
 
 export const methodsOf = (

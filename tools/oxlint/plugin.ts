@@ -706,6 +706,70 @@ const choosePipesByStepCount = defineRule({
   },
 });
 
+const constrainMatchResultsOnce = defineRule({
+  create({ sourceCode, report }) {
+    const isTagMatch = (callee: ESTree.Node) => {
+      if (callee.type === "CallExpression") {
+        const factory = calledFunction(sourceCode, callee.callee);
+
+        return factory?.module === "Match" && factory.member === "typeTags";
+      }
+
+      const called = calledFunction(sourceCode, callee);
+
+      return (
+        called?.member === "$match" ||
+        (called?.module === "Match" &&
+          (called.member === "valueTags" ||
+            called.member === "tags" ||
+            called.member === "tagsExhaustive"))
+      );
+    };
+
+    return {
+      ObjectExpression(node) {
+        const call = node.parent;
+
+        if (
+          call.type !== "CallExpression" ||
+          call.arguments.at(-1) !== node ||
+          !isTagMatch(call.callee)
+        ) {
+          return;
+        }
+
+        const results = new Set<string>();
+
+        for (const property of node.properties) {
+          if (
+            property.type !== "Property" ||
+            (property.value.type !== "ArrowFunctionExpression" &&
+              property.value.type !== "FunctionExpression") ||
+            !property.value.returnType
+          ) {
+            continue;
+          }
+
+          const annotation = property.value.returnType.typeAnnotation;
+          const result = sourceCode.getText(annotation);
+
+          if (results.has(result)) {
+            report({
+              node: annotation,
+              message:
+                "Set the result type once on the match or its handler contract, for example with Match.typeTags<Input, Result>(). Let the branches infer it.",
+            });
+
+            return;
+          }
+
+          results.add(result);
+        }
+      },
+    };
+  },
+});
+
 const dispatchUnionsExhaustively = defineRule({
   create({ report }) {
     return {
@@ -858,6 +922,7 @@ export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
     "choose-pipes-by-step-count": choosePipesByStepCount,
+    "constrain-match-results-once": constrainMatchResultsOnce,
     "dispatch-unions-exhaustively": dispatchUnionsExhaustively,
     "keep-effect-import-names": keepEffectImportNames,
     "name-option-bindings-maybe": nameOptionBindingsMaybe,
