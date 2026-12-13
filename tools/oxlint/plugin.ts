@@ -751,7 +751,10 @@ const constrainMatchResultsOnce = defineRule({
           }
 
           const annotation = property.value.returnType.typeAnnotation;
-          const result = sourceCode.getText(annotation);
+
+          const result = JSON.stringify(
+            sourceCode.getTokens(annotation).map((token) => token.value)
+          );
 
           if (results.has(result)) {
             report({
