@@ -37,6 +37,33 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "reports a repeated return type once per tagged match",
+    files: {
+      "src/contract/method.ts": [
+        'import { Data } from "effect";',
+        "type State = Data.TaggedEnum<{ Idle: { since: number }; Busy: { task: string }; Done: { elapsed: number } }>;",
+        "const State = Data.taggedEnum<State>();",
+        "export const label = State.$match({ Idle: (): string => 'idle', Busy: (): string => 'busy', Done: (): string => 'done' });",
+      ].join("\n\n"),
+      "packages/auth/src/auth/result.ts": [
+        'import { Effect, Match as M } from "effect";',
+        'type Result = { _tag: "Yes" } | { _tag: "No" };',
+        "export const read = (result: Result) => M.valueTags(result, { Yes: (): Effect.Effect<number> => Effect.succeed(1), No: (): Effect.Effect<\n  number\n> => Effect.succeed(0) });",
+      ].join("\n\n"),
+      "src/contract/allowed.ts": [
+        'import { Match } from "effect";',
+        'type Result = { _tag: "Yes" } | { _tag: "No" };',
+        "export const read = Match.typeTags<Result, number>()({ Yes: () => 1, No: () => 0 });",
+        "export const mixed = Match.typeTags<Result>()({ Yes: (): number => 1, No: (): string => 'no' });",
+        "export const flags = { yes: (): number => 1, no: (): number => 0 };",
+      ].join("\n\n"),
+    },
+    findings: [
+      "packages/auth/src/auth/result.ts: effect-actions(constrain-match-results-once)",
+      "src/contract/method.ts: effect-actions(constrain-match-results-once)",
+    ],
+  },
+  {
     name: "names Effect Option bindings once and leaves unwrapped values and fields alone",
     files: {
       "src/contract/created.ts":
