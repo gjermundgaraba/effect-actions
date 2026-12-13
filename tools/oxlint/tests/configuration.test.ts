@@ -51,6 +51,8 @@ const cases = [
         'export const reason = (denied: boolean): Reason | undefined => {\n  if (denied) {\n    return { _tag: "Denied" };\n  }\n};',
       ].join("\n\n"),
       "src/contract/allowed.ts": [
+        'type Wire = { _tag?: "Pending" } | { _tag: "Sent"; id: string };',
+        'export const sent = (id: string): Wire => ({ _tag: "Sent", id });',
         'interface Frame { _tag: "Progress"; value: number }',
         'export const frame = (value: number): Frame => ({ _tag: "Progress", value });',
         'export const raw = (value: number) => ({ _tag: "Progress", value });',

@@ -788,7 +788,7 @@ const variantTag = (member: ESTree.Node) => {
   const field = member.members.find(tagField);
 
   const type =
-    field?.type === "TSPropertySignature"
+    field?.type === "TSPropertySignature" && !field.optional
       ? field.typeAnnotation?.typeAnnotation
       : undefined;
 
