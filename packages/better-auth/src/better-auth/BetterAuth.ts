@@ -31,6 +31,8 @@ import type { HttpApiSecurity } from "effect/http-api";
 
 import { callerOf, withCaller } from "./caller.js";
 import { SqlDialect } from "./database.js";
+import { routes } from "./routes.js";
+import type { Handler, Selection } from "./routes.js";
 
 export { database } from "./database.js";
 
@@ -200,20 +202,13 @@ export type SessionOf<A extends Instance> = A["$Infer"]["Session"];
 
 const http = Symbol("effect-actions-better-auth/http");
 
-type Handler = Effect.Effect<
-  HttpServerResponse.HttpServerResponse,
-  HttpServerError.HttpServerError,
-  HttpServerRequest.HttpServerRequest
->;
-
 /** The instance and its calls in the context of the calling Effect. */
 export interface Auth<A extends Instance> {
   /** The instance itself, for what `api` does not cover. */
   readonly instance: A;
   /**
-   * Serves one request through Better Auth. To mount selected endpoints, resolve
-   * `const { handler } = yield* Auth` when building the routes and pass it to
-   * `HttpRouter.add("POST", "/api/auth/sign-out", handler)`. Each call reads its own request.
+   * Serves one request through Better Auth. Use `routesFor` to select whole endpoints or pass
+   * this handler to `HttpRouter.add` to narrow a route to one method or callback provider.
    *
    * **Gotchas**
    *
@@ -222,7 +217,7 @@ export interface Auth<A extends Instance> {
    */
   readonly handler: Handler;
   readonly [http]: {
-    readonly basePath: string;
+    readonly routes: ReturnType<typeof routes>;
     readonly sessionCookie: string;
   };
   /**
@@ -271,16 +266,13 @@ const make = <A extends Instance>(instance: A) =>
 
     const sql = sqlOf(context);
 
-    const basePath =
-      URL.parse(context.baseURL)?.pathname ??
-      context.options.basePath ??
-      "/api/auth";
+    const handler = handlerOf(instance, sql);
 
     return {
       instance,
-      handler: handlerOf(instance, sql),
+      handler,
       [http]: {
-        basePath,
+        routes: routes(context, instance.options, handler),
         sessionCookie: context.authCookies.sessionToken.name,
       },
       api: <B>(
@@ -334,6 +326,14 @@ const pending = (auth: Auth<Instance>) =>
     )
   );
 
+type Routes<Self> = Layer.Layer<
+  never,
+  never,
+  | HttpRouter.HttpRouter
+  | HttpRouter.Request<"Error", HttpServerError.HttpServerError>
+  | Self
+>;
+
 /** What `Service` returns: a `Context.Service` class with the layer building it and its routes. */
 export type ServiceClass<
   Self,
@@ -384,16 +384,25 @@ export type ServiceClass<
    *
    * **Gotchas**
    *
-   * - This includes endpoints such as `update-user`, `unlink-account` and `get-access-token`. To serve only selected endpoints, mount `handler` on each instead.
+   * - This includes endpoints such as `update-user`, `unlink-account` and `get-access-token`. Use `routesFor` to choose which endpoints to serve.
    * - The same transaction restriction as `handler` applies.
    */
-  readonly routes: Layer.Layer<
-    never,
-    never,
-    | HttpRouter.HttpRouter
-    | HttpRouter.Request<"Error", HttpServerError.HttpServerError>
-    | Self
-  >;
+  readonly routes: Routes<Self>;
+  /**
+   * Mounts the selected Better Auth endpoints, including plugins, at their configured paths
+   * with every method they declare. For example, `Auth.routesFor({ signInSocial: true,
+   * callbackOAuth: true, error: true, signOut: true })` includes GET and POST callbacks for every provider.
+   * Selecting `oauth2Authorize` also serves the authorization server's discovery document.
+   *
+   * **Gotchas**
+   *
+   * - Use paths both routers understand, such as `/callback/:id`. For plugin patterns such as `/assets/**` or `/assets/:path+`, mount `handler` on the corresponding Effect route and check which other endpoints it can reach.
+   * - Discovery advertises the provider's full configuration. Select the endpoints it advertises.
+   * - Better Auth's types can include pathless server functions such as `setPassword`. Selecting one fails when the layer builds.
+   * - An overlap with an unselected endpoint fails the build. Mount a narrower path with `handler` instead.
+   * - The same transaction restriction as `handler` applies.
+   */
+  readonly routesFor: (selection: Selection<A["options"]>) => Routes<Self>;
 };
 
 /**
@@ -419,19 +428,10 @@ export const Service =
       layer: Layer.effect(Tag, built),
       migrate: Tag.use(migrate),
       pending: Tag.use(pending),
-      routes: Layer.unwrap(
-        Tag.useSync(({ handler, [http]: { basePath } }) => {
-          const base = basePath.replaceAll(/^\/+|\/+$/gu, "");
-
-          return Layer.mergeAll(
-            HttpRouter.add("*", base === "" ? "/*" : `/${base}/*`, handler),
-            HttpRouter.add(
-              "*",
-              "/.well-known/oauth-authorization-server/*",
-              handler
-            )
-          );
-        })
+      routesFor: (selection: Selection<A["options"]>) =>
+        HttpRouter.addAll(Tag.useSync((auth) => auth[http].routes(selection))),
+      routes: HttpRouter.addAll(
+        Tag.useSync((auth) => auth[http].routes("all"))
       ),
     });
   };

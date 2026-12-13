@@ -46,7 +46,8 @@
     "prepublishOnly": "vp run build"
   },
   "dependencies": {
-    "kysely": "^0.28.17 || ^0.29.0"
+    "kysely": "^0.28.17 || ^0.29.0",
+    "rou3": "0.9.2"
   },
   "devDependencies": {
     "@better-auth/api-key": "1.7.30",

@@ -18,5 +18,16 @@ export const routes = Layer.mergeAll(
     version: "1.0.0",
     authentication: Login,
   }),
-  Auth.routes
+  Auth.routesFor({
+    signUpEmail: true,
+    signInEmail: true,
+    signOut: true,
+    getSession: true,
+    getJwks: true,
+    oauth2Authorize: true,
+    oauth2Token: true,
+    oauth2Consent: true,
+    oauth2Introspect: true,
+    oauth2Revoke: true,
+  })
 ).pipe(Layer.provide(authenticate));

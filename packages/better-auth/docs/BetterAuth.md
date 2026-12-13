@@ -54,7 +54,9 @@ The cookie's name is a deployment fact: Better Auth puts `__Secure-` first over 
 
 Pass the instance returned by `betterAuth(...)` directly so TypeScript keeps its plugin endpoints and session fields. If you wrap it, preserve `$context` with its string `baseURL`. The same `BetterAuth.Instance` works with `OAuth.accessToken`.
 
-`Auth.layer` builds the instance and awaits its `$context`. Mount `Auth.routes` for all Better Auth endpoints, including plugin endpoints and OAuth discovery. To serve only selected endpoints, resolve `const { handler } = yield* Auth` inside `Layer.unwrap` when building the routes. Register each with `HttpRouter.add("POST", "/api/auth/sign-out", handler)` using the path Better Auth resolves from its base URL. Provide `Auth.layer` to the route layer. Each request supplies its own headers and context.
+`Auth.layer` builds the instance and awaits its `$context`. Use `Auth.routesFor` to choose which endpoints callers can reach, as [the notes server](../examples/better-auth-notes/src/routes.ts) does. The names include the plugins configured on the instance. Use `Auth.routes` when every endpoint should be public. Provide `Auth.layer` to the route layer.
+
+For a narrower route, such as GET for a single provider's callback, resolve `const { handler } = yield* Auth` inside `Layer.unwrap` and register it with `HttpRouter.add("GET", "/api/auth/callback/github", handler)`. Each request supplies its own headers and context.
 
 Write Better Auth's hooks and callbacks, such as `databaseHooks`, email senders and plugin callbacks, as Effects: yield `BetterAuth.callback<R>()` in the Effect building the instance, and wrap each with the `run` it gives. A callback runs with the services the instance was built with, `R`, overlaid with the request's when Better Auth calls it during one; `BetterAuth.HookRefusal` answers the caller 403 with its code, as a `before` hook refusing a sign-up, which then saves no user.
 
@@ -120,7 +122,7 @@ export class Auth extends BetterAuth.Service<Auth>()(
 ) {}
 ```
 
-`BetterAuth.layer` is the descriptor's provider: it hands each request to the lookup of the scheme it chose, `getSession` unless `lookup` names one, forwards the cookies Better Auth renews to the response, and gives your one identity rule `{ scheme, found }`: the scheme's name and what its lookup found, the session typed from the instance with every plugin's fields, or an access token's claims. Matching on `scheme` maps both to the same user. Here the Bearer scheme takes OAuth access tokens, which the instance issues with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does: `OAuth.accessToken({ resource })`, the `bearer` entry, verifies a token was issued for the server, and the provider publishes that `resource` with the instance's issuer for a client's discovery, whose metadata `Auth.routes` serves.
+`BetterAuth.layer` is the descriptor's provider: it hands each request to the lookup of the scheme it chose, `getSession` unless `lookup` names one, forwards the cookies Better Auth renews to the response, and gives your one identity rule `{ scheme, found }`: the scheme's name and what its lookup found, the session typed from the instance with every plugin's fields, or an access token's claims. Matching on `scheme` maps both to the same user. Here the Bearer scheme takes OAuth access tokens, which the instance issues with `jwt()` and `@better-auth/oauth-provider`, as `demoOptions` above does: `OAuth.accessToken({ resource })`, the `bearer` entry, verifies a token was issued for the server, and the provider publishes that `resource` with the instance's issuer for a client's discovery. Selecting `oauth2Authorize` serves the authorization server's metadata.
 
 ```ts example=better-auth-notes/src/platform/login.ts
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
@@ -163,7 +165,7 @@ Bind the actions with the served descriptor and provide the provider, as [better
 
 `BetterAuth.database` shares the application's SQLite or Postgres `SqlClient`. Inside `sql.withTransaction`, call endpoints through `api` and return their result directly. To use the adapter, call `api((_, context) => context.internalAdapter.deleteUserSessions(id))`. The call runs in a savepoint. After hooks wait for the outer commit and are discarded on rollback.
 
-Mount `Auth.routes` and the service’s `handler` outside transactions on that client. Better Auth manages its own HTTP hook queue, so the handler rejects a nested request before any writes. A `before` hook written with `BetterAuth.callback` joins Better Auth's transaction.
+Mount Better Auth’s HTTP routes outside transactions on that client. Better Auth manages its own HTTP hook queue, so the handler rejects a nested request before any writes. A `before` hook written with `BetterAuth.callback` joins Better Auth's transaction.
 
 `Auth.migrate` creates Better Auth's tables at startup, for its options and plugins, and fails with `SchemaDrift` when a table cannot be brought to Better Auth's schema. To review a schema change before it runs, such as a new plugin's or an upgrade's, read `Auth.pending`, the SQL `migrate` would run as an `Option`, and fail startup while it is `Some`, shipping the change as a migration of the application's own. Built on a `SqlClient` of its own, such as a separate file, Better Auth keeps to that database, and joins no transaction of the application's.
 
@@ -203,7 +205,7 @@ The first declared scheme with a credential wins. In this example the session co
 
 The lookup receives the full `cookie` header for a session (including cookies such as `dont_remember`), only `authorization` for Bearer, and no headers for an API key. `BetterAuth.apiKeyGetter` reads the key from the lookup's request object. A `lookup` entry replaces `getSession` only for the scheme it names.
 
-Better Auth's own routes, those `Auth.routes` serves, see every header the client sends; an API key is a session to the actions' lookup alone, as `BetterAuth.apiKeyGetter` says.
+Better Auth's own routes see every header the client sends; an API key is a session to the actions' lookup alone, as `BetterAuth.apiKeyGetter` says.
 
 A session renews through `ActionHttp`, `ActionMcp` and `protect`; over `ActionRpc` no renewed cookie reaches the client.
 

@@ -22,6 +22,10 @@ expectTypeOf<
 >().toEqualTypeOf<HttpServerRequest.HttpServerRequest>();
 
 export const layerTypes = () => {
+  Auth.routesFor({ callbackOAuth: true, createOrganization: true });
+  // @ts-expect-error This instance has no OAuth provider plugin.
+  Auth.routesFor({ oauth2Token: true });
+
   BetterAuth.layer(
     Authentication.make("test.Typed", CurrentUser, {
       security: { bearer: HttpApiSecurity.bearer },

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+**Choose which Better Auth endpoints to serve.** `Auth.routesFor({ signInSocial: true, callbackOAuth: true, error: true, signOut: true })` mounts those endpoints with Better Auth’s paths and methods. Plugin endpoints are selectable too. Selecting `oauth2Authorize` includes OAuth discovery. Keep `Auth.routes` to serve every endpoint.
+
 ## 0.44.0
 
 `ActionMcp.decodeResult(action, result)` decodes a tool result received by another MCP client without calling the tool again. A stream action returns its collected elements as an array.
