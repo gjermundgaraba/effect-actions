@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.44.0
 
 `ActionMcp.decodeResult(action, result)` decodes a tool result received by another MCP client without calling the tool again. A stream action returns its collected elements as an array.
 
