@@ -18,7 +18,7 @@ Each principle quotes what Gjermund actually said, with the example or decision 
 
    > "The workflow concept was never meant to be a hardcoded complex web of perfect execution... it was meant to be generic so you could easily compose them and rely mostly on skills and agent instructions."
 
-   On a chat redesign in Loom he accepted leaving out a general adapter for every channel until a later channel needs it.
+   When redesigning chat, he agreed to defer a general adapter until another channel needs it.
 
 3. **No special handling for unlikely corner cases.** Accept what the simplest design does on a rare race or edge case. The rule and its one exception, a hard boundary, are in the `architecture` skill.
 
@@ -30,7 +30,7 @@ Each principle quotes what Gjermund actually said, with the example or decision 
 
    > "churn and breaking changes are fine."
 
-   To get rid of a checkpoint migration in Loom he cancelled the runs waiting on the old checkpoint versions instead of keeping code for them. effect-actions releases may break its API with no compatibility period: a fix ships in a new release, never as a backport (`SECURITY.md`), and a break's migration is explained in `CHANGELOG.md`.
+   To avoid a checkpoint migration, he cancelled the runs waiting on old checkpoint versions instead of keeping code for them. effect-actions releases may break its API with no compatibility period: a fix ships in a new release, never as a backport (`SECURITY.md`), and a break's migration is explained in `CHANGELOG.md`.
 
 5. **The change can include the refactor.** A change can include the refactoring that makes the design simpler. Put that refactor in the spec instead of bolting the feature onto the old shape.
 

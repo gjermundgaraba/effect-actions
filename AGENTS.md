@@ -88,7 +88,7 @@ These are the project's own hard boundaries: reasons to keep handling for a corn
 
 ## Standing rules
 
-Go-aheads and limits people set for agents in this project, such as a release that needs no go-ahead or who reviews what. Each is in the words of the person who set it, with who and when, and wins over the skills. When a person sets one, add it here in a PR.
+Go-aheads and limits people set for agents in this project, such as a release that needs no go-ahead or who reviews what. Each is in the words of the person who set it, with who and when, and wins over the skills. When a person sets one, add it here and update any affected skills in `.agents/skills/` in the same PR.
 
 ## Enforced rules
 
