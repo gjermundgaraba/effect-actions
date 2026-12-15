@@ -54,10 +54,22 @@ const reconnectDelay = Duration.seconds(1);
 
 const maxReconnectDelay = Duration.seconds(30);
 
+type Reconnection = Pick<Event.WatchOptions, "reconnect" | "onWatch">;
+
+const observe = (
+  { onWatch }: Reconnection,
+  signal: Parameters<NonNullable<Reconnection["onWatch"]>>[0]
+) =>
+  onWatch === undefined
+    ? Effect.void
+    : Effect.ignoreCause(Effect.suspend(() => onWatch(signal)));
+
 const afterFailures = <E>(
   transient: (error: E) => boolean,
-  reconnect: Event.WatchOptions["reconnect"]
+  options: Reconnection
 ) => {
+  const { reconnect } = options;
+
   const backoff = Schedule.min([
     Schedule.exponential(reconnectDelay),
     Schedule.spaced(maxReconnectDelay),
@@ -70,9 +82,12 @@ const afterFailures = <E>(
     reconnect === undefined ? backoff : Schedule.max([backoff, reconnect])
   ).pipe(
     Schedule.tap(({ input, duration }) =>
-      Effect.logWarning(
-        `A watch reconnects in ${Duration.format(duration)} after a failure`,
-        input
+      Effect.andThen(
+        observe(options, "retry"),
+        Effect.logWarning(
+          `A watch reconnects in ${Duration.format(duration)} after a failure`,
+          input
+        )
       )
     )
   );
@@ -93,7 +108,7 @@ const pushRefused = Predicate.compose(
 
 const reconnecting = <E, R>(
   transient: (error: E) => boolean,
-  reconnect: Event.WatchOptions["reconnect"],
+  options: Reconnection,
   open: (cursor: string | null) => Stream.Stream<Fed, E, R>,
   cursor: string | null,
   polled?: (cursor: string | null) => Stream.Stream<Fed, E, R>
@@ -108,10 +123,15 @@ const reconnecting = <E, R>(
     )
   );
 
+  const retryable = Predicate.or(transient, isUnavailable);
+
   const reopened = once.pipe(
     Stream.repeat(Schedule.spaced(reconnectDelay)),
-    Stream.retry(
-      afterFailures(Predicate.or(transient, isUnavailable), reconnect)
+    Stream.retry(afterFailures(retryable, options)),
+    Stream.tapError((error) =>
+      options.onWatch !== undefined && retryable(error)
+        ? observe(options, "exhausted")
+        : Effect.void
     )
   );
 
@@ -131,7 +151,7 @@ export const polling =
   <E, R>(
     { poll }: Pick<Transport<E, R>, "poll">,
     transient: (error: E) => boolean,
-    reconnect?: Event.WatchOptions["reconnect"]
+    options: Reconnection = {}
   ) =>
   (cursor: string | null): Stream.Stream<Fed, E, R> =>
     Stream.suspend(() => {
@@ -139,7 +159,7 @@ export const polling =
 
       return reconnecting(
         transient,
-        reconnect,
+        options,
         (at) => paged((from) => poll(from, watch), at),
         cursor
       );
@@ -214,14 +234,15 @@ const delivered = <E, R>(
 
 export const watching = <E, R, SE = never>(
   transport: Transport<E, R>,
-  { cursor: given, mode, resume, reconnect }: Event.WatchOptions<SE> = {}
+  options: Event.WatchOptions<SE> = {}
 ): Stream.Stream<
   Event.Received<Event.Any>,
   E | SE | Event.SubscriptionError | Schema.SchemaError,
   R
 > => {
+  const { cursor: given, mode, resume } = options;
   const { transient } = transport;
-  const polled = polling(transport, transient, reconnect);
+  const polled = polling(transport, transient, options);
 
   const webhooked = (
     { baseUrl, ttl }: Event.WebhookDelivery,
@@ -268,7 +289,7 @@ export const watching = <E, R, SE = never>(
 
         return reconnecting(
           transient,
-          reconnect,
+          options,
           (at) => delivered(webhook, request, received, at),
           cursor
         );
@@ -299,6 +320,12 @@ export const watching = <E, R, SE = never>(
     const handled = Effect.fnUntraced(function* (
       fed: Fed
     ): Effect.fn.Return<ReadonlyArray<Event.Received<Event.Any>>, SE> {
+      const isNew = Predicate.isTagged(fed, "Occurrence") && fresh(fed.eventId);
+
+      if (isNew || Predicate.isTagged(fed, "Checked")) {
+        yield* observe(options, "progress");
+      }
+
       yield* keep(keptOnNextPull);
       keptOnNextPull = null;
 
@@ -314,7 +341,7 @@ export const watching = <E, R, SE = never>(
 
       keptOnNextPull = fed.cursor;
 
-      return fresh(fed.eventId) ? [fed] : [];
+      return isNew ? [fed] : [];
     });
 
     const start: Effect.Effect<string | null, SE> =
@@ -334,7 +361,7 @@ export const watching = <E, R, SE = never>(
 
         return reconnecting(
           transient,
-          reconnect,
+          options,
           transport.stream,
           cursor,
           mode === "stream" ? undefined : polled

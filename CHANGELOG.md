@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+`client.watch(event, input, { onWatch })` reports retries, progress (including quiet checkpoints) and retry exhaustion without adding items to the stream.
+
 ## 0.45.0
 
 **Choose which Better Auth endpoints to serve.** `Auth.routesFor({ signInSocial: true, callbackOAuth: true, error: true, signOut: true })` mounts those endpoints with Better Auth’s paths and methods. Plugin endpoints are selectable too. Selecting `oauth2Authorize` includes OAuth discovery. Keep `Auth.routes` to serve every endpoint.
