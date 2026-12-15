@@ -632,6 +632,19 @@ export interface WatchOptions<E = never> {
    * - The count starts again at anything the watch receives, a stream's 30-second heartbeat included, so it bounds failures in a row, not a watch's lifetime.
    */
   readonly reconnect?: Schedule.Schedule<unknown> | undefined;
+  /**
+   * Observes the watch from its first attempt. It reports `retry` before waiting after a
+   * failure, `progress` before saving cursors for a new occurrence or a checkpoint (even
+   * with no cursor change), and `exhausted` when `reconnect` stops a retryable failure.
+   *
+   * **Gotchas**
+   *
+   * - A gap or duplicate resets the backoff without reporting progress. A clean end can reopen without a retry. Refusals and cancellation never report exhaustion.
+   * - Keep the observer short: the watch waits for it and ignores its defects.
+   */
+  readonly onWatch?:
+    | ((signal: "retry" | "progress" | "exhausted") => Effect.Effect<void>)
+    | undefined;
 }
 
 type Target = Any | readonly Any[];

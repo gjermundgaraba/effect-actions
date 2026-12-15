@@ -248,4 +248,4 @@ Provide one `Event.layerMemory` around the handlers and the surfaces serving the
 
 ## Watch in process
 
-Give `Action.client` the event implementations and call `watch(event, input, options)`. The stream authorizes the caller when it starts. It emits `Event.Received` values, including a `Gap` when occurrences were missed. To resume across watches, reuse a cursor store such as `Event.memoryCursors()` in `resume: { store }`. See `Event.WatchOptions` for cursor keys and [Testing.md](Testing.md#test-events) for an in-process watch.
+Give `Action.client` the event implementations and call `watch(event, input, options)`. The stream authorizes the caller when it starts. It emits `Event.Received` values, including a `Gap` when occurrences were missed. To resume across watches, reuse a cursor store such as `Event.memoryCursors()` in `resume: { store }`. Use `onWatch` to observe reconnects and progress even when the watch has no occurrences to deliver. See `Event.WatchOptions` for signals and cursor keys and [Testing.md](Testing.md#test-events) for an in-process watch.
