@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.46.0
 
 `client.watch(event, input, { onWatch })` reports retries, progress (including quiet checkpoints) and retry exhaustion without adding items to the stream.
 
