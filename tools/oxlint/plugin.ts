@@ -526,6 +526,7 @@ const preferDirectTypes = defineRule({
         const binding = variableOf(sourceCode, objectType.typeName)?.defs[0];
 
         if (
+          binding?.node.type !== "ClassDeclaration" &&
           binding?.node.type !== "TSInterfaceDeclaration" &&
           binding?.node.type !== "TSTypeAliasDeclaration" &&
           !(

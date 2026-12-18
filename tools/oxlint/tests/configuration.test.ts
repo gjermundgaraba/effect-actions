@@ -41,9 +41,15 @@ const cases = [
     files: {
       "src/contract/options.ts":
         "export interface Options<A> { readonly onDone?: (value: A) => void }\n",
+      "src/contract/job.ts": [
+        "export class Job<A> { declare readonly done: (value: A) => boolean; declare readonly value: A }",
+        'export const finish = (done: Job<unknown>["done"]) => done("ok");',
+      ].join("\n\n"),
       "src/contract/send.ts": [
+        'import type { Job } from "./job.js";',
         'import type { Options } from "./options.js";',
         'export const send = (done: Options<unknown>["onDone"]) => done?.("sent");',
+        'export const finish = (done: Job<unknown>["done"]) => done("ok");',
       ].join("\n\n"),
       "packages/auth/src/auth/notify.ts": [
         "type Call<A> = Partial<{ readonly onSuccess: (value: A) => boolean }>;",
@@ -61,6 +67,8 @@ const cases = [
     },
     findings: [
       "packages/auth/src/auth/notify.ts: effect-actions(prefer-direct-types)",
+      "src/contract/job.ts: effect-actions(prefer-direct-types)",
+      "src/contract/send.ts: effect-actions(prefer-direct-types)",
       "src/contract/send.ts: effect-actions(prefer-direct-types)",
     ],
   },
