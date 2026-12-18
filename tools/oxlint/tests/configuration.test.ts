@@ -42,6 +42,8 @@ const cases = [
       "src/contract/state.ts": [
         'import { Data } from "effect";',
         'type State = { _tag: "Ready" } | { _tag: "Busy"; task: string };',
+        "declare const initial: State;",
+        'export const initiallyReady = initial._tag === "Ready";',
         "const State = Data.taggedEnum<State>();",
         'export const ready = (state: State) => state._tag === "Ready";',
         'export const busy = State.$is("Busy");',

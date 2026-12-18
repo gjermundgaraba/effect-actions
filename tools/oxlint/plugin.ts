@@ -1057,6 +1057,7 @@ const preferUnionVariantGuards = defineRule({
 
         if (
           owner?.type !== "VariableDeclarator" ||
+          owner.range[1] > node.range[0] ||
           owner.id.type !== "Identifier" ||
           owner.init?.type !== "CallExpression"
         ) {
