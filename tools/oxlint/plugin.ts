@@ -1014,6 +1014,76 @@ const nameOptionBindingsMaybe = defineRule({
   },
 });
 
+const taggedEnumCall = (sourceCode: SourceCode, value: ESTree.Node) => {
+  let call = value;
+
+  if (value.type === "Identifier") {
+    const owner = variableOf(sourceCode, value)?.defs.find(
+      (def) => def.type === "Variable"
+    )?.node;
+
+    if (
+      owner?.type !== "VariableDeclarator" ||
+      owner.id.type !== "Identifier" ||
+      !owner.init
+    ) {
+      return undefined;
+    }
+
+    call = owner.init;
+  }
+
+  if (call.type !== "CallExpression") {
+    return undefined;
+  }
+
+  const factory = calledFunction(sourceCode, call.callee);
+
+  return factory?.module === "Data" && factory.member === "taggedEnum"
+    ? call
+    : undefined;
+};
+
+const qualifyVariantConstructors = defineRule({
+  create({ sourceCode, report }) {
+    const check = (key: ESTree.Node, computed: boolean) => {
+      const literal = key.type === "Literal" ? key.value : undefined;
+      const name = key.type === "Identifier" && !computed ? key.name : literal;
+
+      if (isString(name) && name !== "$is" && name !== "$match") {
+        report({
+          node: key,
+          message: `Keep ${name} on its tagged union. Call the constructor through the union at the point of use.`,
+        });
+      }
+    };
+
+    return {
+      VariableDeclarator({ id, init }) {
+        if (
+          id.type === "ObjectPattern" &&
+          init &&
+          taggedEnumCall(sourceCode, init)
+        ) {
+          for (const field of id.properties) {
+            if (field.type === "Property") {
+              check(field.key, field.computed);
+            }
+          }
+        }
+
+        if (
+          id.type === "Identifier" &&
+          init?.type === "MemberExpression" &&
+          taggedEnumCall(sourceCode, init.object)
+        ) {
+          check(init.property, init.computed);
+        }
+      },
+    };
+  },
+});
+
 const preferUnionVariantGuards = defineRule({
   create({ sourceCode, report }) {
     return {
@@ -1052,18 +1122,13 @@ const preferUnionVariantGuards = defineRule({
           return;
         }
 
-        const union = variableOf(sourceCode, type.typeName);
-        const owner = union?.defs.find((def) => def.type === "Variable")?.node;
+        const factory = taggedEnumCall(sourceCode, type.typeName);
 
-        if (
-          owner?.type !== "VariableDeclarator" ||
-          owner.range[1] > node.range[0] ||
-          owner.id.type !== "Identifier" ||
-          owner.init?.type !== "CallExpression"
-        ) {
+        if (!factory || factory.range[1] > node.range[0]) {
           return;
         }
 
+        const union = variableOf(sourceCode, type.typeName);
         let scope = sourceCode.getScope(node);
 
         while (scope.upper && !scope.set.has(type.typeName.name)) {
@@ -1074,12 +1139,9 @@ const preferUnionVariantGuards = defineRule({
           return;
         }
 
-        const factory = calledFunction(sourceCode, owner.init.callee);
-        const model = owner.init.typeArguments?.params[0];
+        const model = factory.typeArguments?.params[0];
 
         if (
-          factory?.module === "Data" &&
-          factory.member === "taggedEnum" &&
           model?.type === "TSTypeReference" &&
           variableOf(sourceCode, model.typeName) === union
         ) {
@@ -1110,6 +1172,7 @@ export default definePlugin({
     "prefer-effect-array-helpers": preferEffectArrayHelpers,
     "prefer-filter": preferFilter,
     "prefer-union-variant-guards": preferUnionVariantGuards,
+    "qualify-variant-constructors": qualifyVariantConstructors,
     "use-named-combinators": useNamedCombinators,
   },
 });

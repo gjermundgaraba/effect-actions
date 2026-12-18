@@ -37,6 +37,39 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "keeps variant constructors qualified while allowing guards and matchers",
+    files: {
+      "src/contract/state.ts": [
+        'import { Data } from "effect";',
+        'type State = { _tag: "Ready" } | { _tag: "Busy"; task: string };',
+        "const State = Data.taggedEnum<State>();",
+        "const { Busy: start, $is } = State;",
+        'export const active = $is("Busy")(start({ task: "write" }));',
+        "export const reset = State.Ready;",
+      ].join("\n\n"),
+      "packages/auth/src/auth/reason.ts": [
+        'import { taggedEnum } from "effect/Data";',
+        'type Reason = { _tag: "Denied" } | { _tag: "Unavailable" };',
+        "const { Denied } = taggedEnum<Reason>();",
+        "export const refused = Denied();",
+      ].join("\n\n"),
+      "src/contract/allowed.ts": [
+        'import { Data } from "effect";',
+        'type State = { _tag: "Ready" } | { _tag: "Busy" };',
+        "const State = Data.taggedEnum<State>();",
+        "export const { $is, $match } = State;",
+        "export const initial = State.Ready();",
+        "const buttons = { Ready: () => State.Ready() };",
+        "export const { Ready } = buttons;",
+      ].join("\n\n"),
+    },
+    findings: [
+      "packages/auth/src/auth/reason.ts: effect-actions(qualify-variant-constructors)",
+      "src/contract/state.ts: effect-actions(qualify-variant-constructors)",
+      "src/contract/state.ts: effect-actions(qualify-variant-constructors)",
+    ],
+  },
+  {
     name: "uses a variant guard only when the typed union provides one",
     files: {
       "src/contract/state.ts": [
