@@ -5,7 +5,7 @@ import { Base64 } from "effect/encoding";
 
 import type * as Action from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
-import { liftOf } from "../contract/lift.js";
+import { Lift, liftOf } from "../contract/lift.js";
 import type { Field } from "../contract/lift.js";
 import { isMarked } from "../contract/media.js";
 
@@ -92,7 +92,7 @@ export interface Layout {
 export const layoutOf = (success: Codec): Layout => {
   const lift = liftOf(success);
 
-  if (lift?._tag === "Media") {
+  if (Lift.$is("Media")(lift)) {
     return {
       fields: lift.fields,
       structured: lift.rest,
@@ -100,7 +100,7 @@ export const layoutOf = (success: Codec): Layout => {
     };
   }
 
-  if (lift?._tag === "Either" && encodesOnlyToString(lift.otherwise)) {
+  if (Lift.$is("Either")(lift) && encodesOnlyToString(lift.otherwise)) {
     return {
       fields: lift.fields,
       structured: undefined,

@@ -1014,6 +1014,86 @@ const nameOptionBindingsMaybe = defineRule({
   },
 });
 
+const preferUnionVariantGuards = defineRule({
+  create({ sourceCode, report }) {
+    return {
+      BinaryExpression(node) {
+        const { left, operator, right } = node;
+
+        if (operator !== "===" && operator !== "!==") {
+          return;
+        }
+
+        const [access, tag] =
+          left.type === "Literal" ? [right, left] : [left, right];
+
+        if (
+          access.type !== "MemberExpression" ||
+          access.computed ||
+          access.property.name !== "_tag" ||
+          access.object.type !== "Identifier" ||
+          tag.type !== "Literal" ||
+          !isString(tag.value)
+        ) {
+          return;
+        }
+
+        const binding = variableOf(sourceCode, access.object)?.defs[0]?.name;
+
+        const type =
+          binding?.type === "Identifier"
+            ? binding.typeAnnotation?.typeAnnotation
+            : undefined;
+
+        if (
+          type?.type !== "TSTypeReference" ||
+          type.typeName.type !== "Identifier"
+        ) {
+          return;
+        }
+
+        const union = variableOf(sourceCode, type.typeName);
+        const owner = union?.defs.find((def) => def.type === "Variable")?.node;
+
+        if (
+          owner?.type !== "VariableDeclarator" ||
+          owner.id.type !== "Identifier" ||
+          owner.init?.type !== "CallExpression"
+        ) {
+          return;
+        }
+
+        let scope = sourceCode.getScope(node);
+
+        while (scope.upper && !scope.set.has(type.typeName.name)) {
+          scope = scope.upper;
+        }
+
+        if (scope.set.get(type.typeName.name) !== union) {
+          return;
+        }
+
+        const factory = calledFunction(sourceCode, owner.init.callee);
+        const model = owner.init.typeArguments?.params[0];
+
+        if (
+          factory?.module === "Data" &&
+          factory.member === "taggedEnum" &&
+          model?.type === "TSTypeReference" &&
+          variableOf(sourceCode, model.typeName) === union
+        ) {
+          const guard = `${type.typeName.name}.$is(${sourceCode.getText(tag)})(${access.object.name})`;
+
+          report({
+            node,
+            message: `Use ${operator === "!==" ? "!" : ""}${guard} to check this variant.`,
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "effect-actions" },
   rules: {
@@ -1028,6 +1108,7 @@ export default definePlugin({
     "no-predicate-mutation": noPredicateMutation,
     "prefer-effect-array-helpers": preferEffectArrayHelpers,
     "prefer-filter": preferFilter,
+    "prefer-union-variant-guards": preferUnionVariantGuards,
     "use-named-combinators": useNamedCombinators,
   },
 });
