@@ -28,8 +28,10 @@ export type ReportingOf<A extends { readonly progress: Codec | undefined }> =
         },
       ];
 
+export type OnProgress<P = unknown> = (progress: P) => Effect.Effect<void>;
+
 export interface CallOptions<P> {
-  readonly onProgress?: ((progress: P) => Effect.Effect<void>) | undefined;
+  readonly onProgress?: OnProgress<P> | undefined;
 }
 
 export type ProgressArgs<A extends { readonly progress: Codec | undefined }> =
@@ -126,7 +128,7 @@ export const streamReportedTo = <A, E, R>(
 };
 
 const shownIgnoringFailures =
-  (onProgress: NonNullable<CallOptions<unknown>["onProgress"]>) =>
+  (onProgress: OnProgress) =>
   (value: ErasedValue): Effect.Effect<void> =>
     Effect.catchCauseIf(
       Effect.suspend(() => onProgress(value)),
@@ -135,7 +137,7 @@ const shownIgnoringFailures =
     );
 
 export const progressSink = (
-  onProgress: CallOptions<unknown>["onProgress"]
+  onProgress: OnProgress | undefined
 ): Reporting | undefined =>
   onProgress === undefined
     ? undefined
@@ -157,7 +159,7 @@ const endedEarly = Effect.die(
 
 export const answerFrom = <E, R>(
   stream: Stream.Stream<Progressed, E, R>,
-  onProgress: CallOptions<unknown>["onProgress"]
+  onProgress: OnProgress | undefined
 ): Effect.Effect<unknown, E, R> => {
   const report = progressSink(onProgress)?.progress ?? (() => Effect.void);
 
@@ -176,7 +178,7 @@ export const answerFrom = <E, R>(
 
 export const elementsFrom = <E, R>(
   stream: Stream.Stream<Progressed, E, R>,
-  onProgress: CallOptions<unknown>["onProgress"]
+  onProgress: OnProgress | undefined
 ): Stream.Stream<unknown, E, R> => {
   const report = progressSink(onProgress)?.progress ?? (() => Effect.void);
 

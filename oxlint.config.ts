@@ -54,6 +54,7 @@ const lint: ReturnType<typeof config> = config({
         "effect-actions/named-parameters": "error",
         "effect-actions/no-literal-failures": "error",
         "effect-actions/no-predicate-mutation": "error",
+        "effect-actions/prefer-direct-types": "error",
         "effect-actions/prefer-effect-array-helpers": "error",
         "effect-actions/prefer-filter": "warn",
         "effect-actions/prefer-union-variant-guards": "error",

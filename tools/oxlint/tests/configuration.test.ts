@@ -37,6 +37,34 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "names fields taken from local types with unknown in place of a type argument",
+    files: {
+      "src/contract/options.ts":
+        "export interface Options<A> { readonly onDone?: (value: A) => void }\n",
+      "src/contract/send.ts": [
+        'import type { Options } from "./options.js";',
+        'export const send = (done: Options<unknown>["onDone"]) => done?.("sent");',
+      ].join("\n\n"),
+      "packages/auth/src/auth/notify.ts": [
+        "type Call<A> = Partial<{ readonly onSuccess: (value: A) => boolean }>;",
+        'export const notify = (done: NonNullable<Call<unknown>["onSuccess"]>) => done("ok");',
+      ].join("\n\n"),
+      "src/contract/allowed.ts": [
+        'import type { Option } from "effect/Option";',
+        'import type { Options } from "./options.js";',
+        "interface Box<A> { readonly Type: A; readonly Service: A }",
+        'export type Done = Options<unknown>["onDone"];',
+        'export const send = <A>(done: Options<A>["onDone"], value: A) => done?.(value);',
+        'export const show = (tag: Option<unknown>["_tag"]) => tag.toLowerCase();',
+        'export const read = (box: Box<unknown>["Service"]): Box<unknown>["Type"] => box;',
+      ].join("\n\n"),
+    },
+    findings: [
+      "packages/auth/src/auth/notify.ts: effect-actions(prefer-direct-types)",
+      "src/contract/send.ts: effect-actions(prefer-direct-types)",
+    ],
+  },
+  {
     name: "keeps variant constructors qualified while allowing guards and matchers",
     files: {
       "src/contract/state.ts": [

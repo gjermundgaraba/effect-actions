@@ -3,7 +3,7 @@ import { Array, Effect, Predicate, Schema, Stream } from "effect";
 import type * as Action from "./Action.js";
 import type { Codec, ErasedValue } from "./codec.js";
 import { InvalidInput } from "./errors.js";
-import type { CallOptions, ProgressArgs } from "./progress.js";
+import type { CallOptions, OnProgress, ProgressArgs } from "./progress.js";
 
 export type Call<A extends Action.Any, R> = {} extends A["input"]["Encoded"]
   ? (...input: [] | [input: A["input"]["Type"], ...ProgressArgs<A>]) => R
@@ -15,7 +15,7 @@ const isCallOptions = (options: ErasedValue): options is CallOptions<unknown> =>
 
 export const onProgressOf = (
   args: readonly ErasedValue[]
-): CallOptions<unknown>["onProgress"] => {
+): OnProgress | undefined => {
   const [, options] = args;
 
   return isCallOptions(options) ? options.onProgress : undefined;
@@ -105,7 +105,7 @@ export const checked = <S, R, A = ErasedValue>(
   check: CheckedInput<S>,
   send: (
     input: S,
-    onProgress: CallOptions<unknown>["onProgress"]
+    onProgress: OnProgress | undefined
   ) => Effect.Effect<A, unknown, R>
 ): ((...input: readonly ErasedValue[]) => Effect.Effect<A, unknown, R>) => {
   const encode = check(action);
@@ -129,7 +129,7 @@ export const checkedStream = <S, R>(
   check: CheckedInput<S>,
   send: (
     input: S,
-    onProgress: CallOptions<unknown>["onProgress"]
+    onProgress: OnProgress | undefined
   ) => Stream.Stream<ErasedValue, unknown, R>
 ): ErasedStreamMethod<R> => {
   const method = checked(action, check, (input, onProgress) =>

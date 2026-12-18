@@ -4,7 +4,7 @@ import type { McpServer } from "effect/ai";
 
 import type { Codec } from "../contract/codec.js";
 import { progressSink } from "../contract/progress.js";
-import type { CallOptions, Reporting } from "../contract/progress.js";
+import type { OnProgress, Reporting } from "../contract/progress.js";
 
 const progressKey = "io.github.gjermundgaraba.effect-actions/progress";
 
@@ -64,7 +64,7 @@ export const progressOf = (data: string): Option.Option<Schema.Json> =>
 
 export const decodedSink = (
   progress: Codec | undefined,
-  onProgress: CallOptions<unknown>["onProgress"]
+  onProgress: OnProgress | undefined
 ): Reporting | undefined => {
   const sink = progressSink(onProgress);
 
