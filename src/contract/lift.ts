@@ -27,7 +27,7 @@ type Lift =
       readonly otherwise: Codec;
     };
 
-const Lift = Data.taggedEnum<Lift>();
+export const Lift = Data.taggedEnum<Lift>();
 
 const kindOfUnsuspended = (ast: SchemaAST.AST) => kindOf(unsuspended(ast));
 

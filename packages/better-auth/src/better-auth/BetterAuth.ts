@@ -59,6 +59,10 @@ export type Reason =
     }
   | { readonly _tag: "Unavailable"; readonly cause: unknown };
 
+const Reason = Data.taggedEnum<Reason>();
+
+const isRefused = Reason.$is("Refused");
+
 /**
  * A call through `Service`'s `api` failed: `reason` says whether Better Auth refused it, with its
  * status and error code, or could not answer now, such as its database failing or its rate limit.
@@ -69,7 +73,7 @@ export class BetterAuthError extends Data.TaggedError("BetterAuthError")<{
   override get message(): string {
     const { reason } = this;
 
-    return reason._tag === "Refused"
+    return isRefused(reason)
       ? `Better Auth refused the call with ${reason.status}${reason.code === undefined ? "" : ` ${reason.code}`}: ${reason.message}`
       : "Better Auth could not answer the call: try again later";
   }
@@ -87,8 +91,6 @@ export class SchemaDrift extends Data.TaggedError("SchemaDrift")<{
     return `Better Auth's tables drifted from its schema:\n${Array.join(this.problems, "\n")}`;
   }
 }
-
-const Reason = Data.taggedEnum<Reason>();
 
 const reasonOf = (cause: unknown): Reason => {
   if (isAPIError(cause) && cause.statusCode < 500 && cause.statusCode !== 429) {
@@ -783,7 +785,7 @@ export const layer = <
               )
           ).pipe(
             Effect.mapError(({ reason }) =>
-              reason._tag === "Refused"
+              isRefused(reason)
                 ? new Action.Unauthenticated()
                 : new Action.Unavailable()
             )
