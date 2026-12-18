@@ -488,6 +488,64 @@ const useNamedCombinators = defineRule({
   },
 });
 
+const preferDirectTypes = defineRule({
+  create({ sourceCode, report }) {
+    return {
+      TSTypeAnnotation({ typeAnnotation }) {
+        const node =
+          typeAnnotation.type === "TSTypeReference" &&
+          typeAnnotation.typeName.type === "Identifier" &&
+          typeAnnotation.typeName.name === "NonNullable"
+            ? typeAnnotation.typeArguments?.params[0]
+            : typeAnnotation;
+
+        if (node?.type !== "TSIndexedAccessType") {
+          return;
+        }
+
+        const { objectType, indexType } = node;
+
+        if (
+          objectType.type !== "TSTypeReference" ||
+          objectType.typeName.type !== "Identifier" ||
+          objectType.typeArguments?.params.length !== 1 ||
+          objectType.typeArguments.params[0]?.type !== "TSUnknownKeyword" ||
+          indexType.type !== "TSLiteralType" ||
+          indexType.literal.type !== "Literal" ||
+          !isString(indexType.literal.value)
+        ) {
+          return;
+        }
+
+        const field = indexType.literal.value;
+
+        if (field === "Type" || field === "Service") {
+          return;
+        }
+
+        const binding = variableOf(sourceCode, objectType.typeName)?.defs[0];
+
+        if (
+          binding?.node.type !== "ClassDeclaration" &&
+          binding?.node.type !== "TSInterfaceDeclaration" &&
+          binding?.node.type !== "TSTypeAliasDeclaration" &&
+          !(
+            binding?.parent?.type === "ImportDeclaration" &&
+            binding.parent.source.value.startsWith(".")
+          )
+        ) {
+          return;
+        }
+
+        report({
+          node,
+          message: `Name the type of ${field} where ${objectType.typeName.name} is defined, or let TypeScript infer it.`,
+        });
+      },
+    };
+  },
+});
+
 const preferEffectArrayHelpers = defineRule({
   create(context) {
     return {
@@ -1169,6 +1227,7 @@ export default definePlugin({
     "named-parameters": namedParameters,
     "no-literal-failures": noLiteralFailures,
     "no-predicate-mutation": noPredicateMutation,
+    "prefer-direct-types": preferDirectTypes,
     "prefer-effect-array-helpers": preferEffectArrayHelpers,
     "prefer-filter": preferFilter,
     "prefer-union-variant-guards": preferUnionVariantGuards,

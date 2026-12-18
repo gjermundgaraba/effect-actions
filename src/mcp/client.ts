@@ -21,7 +21,7 @@ import type { BuiltIn } from "../contract/errors.js";
 import type * as Event from "../contract/Event.js";
 import { split } from "../contract/listed.js";
 import { assertOnce } from "../contract/names.js";
-import type { CallOptions, Reporting } from "../contract/progress.js";
+import type { OnProgress, Reporting } from "../contract/progress.js";
 import { elementOf, toolSuccessOf } from "../contract/stream.js";
 import type { Answer } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
@@ -302,7 +302,7 @@ export function client(
               refusedWith: gateErrors(authentication, action.caller),
             };
 
-            const sinkOf = (onProgress: CallOptions<unknown>["onProgress"]) =>
+            const sinkOf = (onProgress: OnProgress | undefined) =>
               decodedSink(action.progress, onProgress);
 
             const call = callTool(endpoint, action);

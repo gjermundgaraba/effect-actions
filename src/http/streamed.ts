@@ -19,7 +19,7 @@ import type {
   ErasedStreamHandler,
 } from "../contract/dispatch.js";
 import { answerFrom, elementsFrom, Progressed } from "../contract/progress.js";
-import type { CallOptions, Reporting } from "../contract/progress.js";
+import type { OnProgress, Reporting } from "../contract/progress.js";
 import { concealed } from "../contract/reported.js";
 import type { StreamOf } from "../contract/stream.js";
 
@@ -243,12 +243,12 @@ const sentFrom = (answer: ErasedValue): Stream.Stream<Progressed, unknown> =>
 
 export const readWithProgress = (
   answer: ErasedValue,
-  onProgress: CallOptions<unknown>["onProgress"]
+  onProgress: OnProgress | undefined
 ): Effect.Effect<ErasedValue, unknown> =>
   answerFrom(sentFrom(answer), onProgress);
 
 export const readElements = (
   answer: ErasedValue,
-  onProgress: CallOptions<unknown>["onProgress"]
+  onProgress: OnProgress | undefined
 ): Stream.Stream<ErasedValue, unknown> =>
   elementsFrom(sentFrom(answer), onProgress);

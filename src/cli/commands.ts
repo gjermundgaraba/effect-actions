@@ -18,7 +18,7 @@ import { errorSchemas } from "../contract/declared.js";
 import * as Event from "../contract/Event.js";
 import { assertDistinct } from "../contract/names.js";
 import { ReceivedOf } from "../contract/occurrence.js";
-import type { CallOptions } from "../contract/progress.js";
+import type { OnProgress } from "../contract/progress.js";
 import { elementOf } from "../contract/stream.js";
 import type { Each } from "../contract/stream.js";
 import { withStderrConsole } from "../stdio/console.js";
@@ -189,7 +189,7 @@ const aliasFlag = (alias: string) =>
 
 const progressLinesOf = (
   progress: Action.Any["progress"]
-): CallOptions<unknown>["onProgress"] => {
+): OnProgress | undefined => {
   if (progress === undefined) {
     return undefined;
   }
@@ -246,7 +246,7 @@ export const command = <A extends Action.Any, E, R>(
   action: A,
   execute: (
     input: A["input"]["Type"],
-    onProgress: CallOptions<unknown>["onProgress"]
+    onProgress: OnProgress | undefined
   ) => Stream.Stream<ErasedValue, E, R>,
   options: Options<A> | undefined,
   errors: Action.Errors
