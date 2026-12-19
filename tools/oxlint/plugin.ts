@@ -590,24 +590,28 @@ const preferEffectArrayHelpers = defineRule({
   },
 });
 
+const projectImportPrefixes = [
+  "./",
+  "../",
+  "@gjermundgaraba/effect-actions/",
+  "@gjermundgaraba/effect-actions-better-auth/",
+];
+
 const importModulesAsNamespaces = defineRule({
   create({ report }) {
     return {
       ImportDeclaration(node) {
-        const {
-          source,
-          specifiers: [binding],
-        } = node;
+        const source = node.source.value;
+        const [binding] = node.specifiers;
 
         if (
           !binding ||
-          (!source.value.startsWith(".") &&
-            !source.value.startsWith("@gjermundgaraba/effect-actions/"))
+          !projectImportPrefixes.some((prefix) => source.startsWith(prefix))
         ) {
           return;
         }
 
-        const name = source.value.split("/").at(-1)?.replace(/\.js$/u, "");
+        const name = source.split("/").at(-1)?.replace(/\.js$/u, "");
 
         if (name === undefined || !/^[A-Z]\w*$/u.test(name)) {
           return;
@@ -619,7 +623,7 @@ const importModulesAsNamespaces = defineRule({
         ) {
           report({
             node,
-            message: `Use import${node.importKind === "type" ? " type" : ""} * as ${name} from "${source.value}" so references keep the module name.`,
+            message: `Use import${node.importKind === "type" ? " type" : ""} * as ${name} from "${source}" so references keep the module name.`,
           });
         }
       },

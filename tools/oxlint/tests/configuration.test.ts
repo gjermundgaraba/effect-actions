@@ -46,6 +46,15 @@ const cases = [
         'import * as E from "../contract/Event.js";\n\nexport const label = E.name;\n',
       "packages/auth/src/auth/named.ts":
         'import type { Errors } from "@gjermundgaraba/effect-actions/Action";\n\nexport type Failures = Errors;\n',
+      "packages/better-auth/package.json": JSON.stringify({
+        name: "@gjermundgaraba/effect-actions-better-auth",
+        type: "module",
+        exports: { "./BetterAuth": "./src/better-auth/BetterAuth.ts" },
+      }),
+      "packages/better-auth/src/better-auth/BetterAuth.ts":
+        "export interface Instance { readonly name: string }\n",
+      "packages/better-auth/src/auth/provider.ts":
+        'import type { Instance } from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";\n\nexport type Provider = Instance;\n',
       "src/contract/private.ts": "export const count = 1;\n",
       "src/contract/allowed.ts": [
         'import { isString } from "effect/Predicate";',
@@ -58,6 +67,7 @@ const cases = [
     },
     findings: [
       "packages/auth/src/auth/named.ts: effect-actions(import-modules-as-namespaces)",
+      "packages/better-auth/src/auth/provider.ts: effect-actions(import-modules-as-namespaces)",
       "src/contract/named.ts: effect-actions(import-modules-as-namespaces)",
       "src/http/alias.ts: effect-actions(import-modules-as-namespaces)",
     ],
