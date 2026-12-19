@@ -49,6 +49,7 @@ const lint: ReturnType<typeof config> = config({
         "effect-actions/constrain-match-results-once": "error",
         "effect-actions/derive-tagged-constructors": "error",
         "effect-actions/dispatch-unions-exhaustively": "error",
+        "effect-actions/import-modules-as-namespaces": "error",
         "effect-actions/keep-effect-import-names": "error",
         "effect-actions/name-option-bindings-maybe": "error",
         "effect-actions/named-parameters": "error",

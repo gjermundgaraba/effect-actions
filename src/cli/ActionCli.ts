@@ -30,13 +30,7 @@ import type {
   Served,
   ServedActions,
 } from "../contract/serving.js";
-import { client as httpClient } from "../http/ActionHttp.js";
-import type {
-  Any as AnyHttp,
-  Client,
-  ClientOptions,
-  WatchError,
-} from "../http/ActionHttp.js";
+import * as ActionHttp from "../http/ActionHttp.js";
 import {
   command as makeCommand,
   failingAsDerived,
@@ -178,7 +172,7 @@ type Local<App, A extends Action.Any> = Effect.Effect<
 const overClient = <A extends Action.Any>(
   action: A,
   client: Effect.Effect<
-    Client<AnyHttp, unknown, unknown> | Action.Client<Served>,
+    ActionHttp.Client<ActionHttp.Any, unknown, unknown> | Action.Client<Served>,
     unknown,
     unknown
   >,
@@ -204,12 +198,16 @@ const overClient = <A extends Action.Any>(
   );
 
 const connected = (
-  binding: AnyHttp,
+  binding: ActionHttp.Any,
   connection: Connecting<unknown, unknown, unknown, unknown>["connection"]
-): Effect.Effect<Client<AnyHttp, unknown, unknown>, unknown, unknown> =>
+): Effect.Effect<
+  ActionHttp.Client<ActionHttp.Any, unknown, unknown>,
+  unknown,
+  unknown
+> =>
   Effect.flatMap(
     Effect.isEffect(connection) ? connection : Effect.succeed(connection),
-    (options) => httpClient(binding, options ?? {})
+    (options) => ActionHttp.client(binding, options ?? {})
   );
 
 type LocalCall<Apps extends Served, O> = [
@@ -233,11 +231,11 @@ type LocalWatch<App, Listed extends Event.Any> = [
       RequestOf<App, WatchedOf<App, Listed>> | BuildServices<App, Listed>
     >;
 
-type WatchFailure<H extends AnyHttp, W extends Event.Any, E> = [W] extends [
-  never,
-]
+type WatchFailure<H extends ActionHttp.Any, W extends Event.Any, E> = [
+  W,
+] extends [never]
   ? never
-  : WatchError<W, H> | E;
+  : ActionHttp.WatchError<W, H> | E;
 
 type WatchServices<W extends Event.Any, R> = [W] extends [never]
   ? never
@@ -246,7 +244,7 @@ type WatchServices<W extends Event.Any, R> = [W] extends [never]
 const watched = (
   event: Event.Any,
   client: Effect.Effect<
-    Pick<Client<AnyHttp, unknown, unknown>, "watch">,
+    Pick<ActionHttp.Client<ActionHttp.Any, unknown, unknown>, "watch">,
     unknown,
     unknown
   >,
@@ -405,7 +403,7 @@ export function command(
  * nothing locally and names no caller: the server verifies the credentials its client sends.
  */
 export function remoteCommand<
-  const H extends AnyHttp,
+  const H extends ActionHttp.Any,
   A extends H["actions"][number],
   const O = {},
   CE = never,
@@ -424,7 +422,7 @@ export function remoteCommand<
   NoInfer<CR>
 >;
 export function remoteCommand<
-  const H extends AnyHttp,
+  const H extends ActionHttp.Any,
   A extends H["actions"][number],
   const O,
   E,
@@ -437,7 +435,7 @@ export function remoteCommand<
   options: RemoteCommandOptions<A, O> & Connecting<E, R, CE, CR>
 ): RemoteCommand<H, A, E, R, NoInfer<CE>, NoInfer<CR>>;
 export function remoteCommand(
-  binding: AnyHttp,
+  binding: ActionHttp.Any,
   action: Action.Any,
   options?: CommandOptions<Action.Any> &
     Connecting<unknown, unknown, unknown, unknown>
@@ -475,8 +473,8 @@ export interface Connecting<E = never, R = never, CE = never, CR = never> {
    * - Never transform the `HttpClient` around the program instead: it rewrites every request the program makes, an absolute URL too, and sends each one the token.
    */
   readonly connection?:
-    | ClientOptions<E, R>
-    | Effect.Effect<ClientOptions<E, R>, CE, CR>
+    | ActionHttp.ClientOptions<E, R>
+    | Effect.Effect<ActionHttp.ClientOptions<E, R>, CE, CR>
     | undefined;
 }
 
@@ -503,7 +501,7 @@ type RemoteCommandOptions<A extends Action.Any, O> = O &
   NoInfer<Known<O, RemoteKeys<CommandOptions<Action.Any>>>>;
 
 type RemoteCommand<
-  H extends AnyHttp,
+  H extends ActionHttp.Any,
   A extends Action.Any,
   E,
   R,
@@ -513,18 +511,18 @@ type RemoteCommand<
   string,
   never,
   {},
-  Failing<CE | CallError<Called<Client<H, E, R>, A>>>,
-  CallServices<Client<H, E, R>, A> | CR
+  Failing<CE | CallError<Called<ActionHttp.Client<H, E, R>, A>>>,
+  CallServices<ActionHttp.Client<H, E, R>, A> | CR
 >;
 
-type RemoteOptions<H extends AnyHttp, O, Own extends Subcommands> = O &
+type RemoteOptions<H extends ActionHttp.Any, O, Own extends Subcommands> = O &
   NoInfer<Options<H["actions"][number] | H["events"][number]>> &
   NoInfer<KnownOptions<O, RemoteKeys<Options>, H["actions"][number]>> & {
     readonly subcommands?: Own | undefined;
   };
 
 type Remote<
-  H extends AnyHttp,
+  H extends ActionHttp.Any,
   O,
   Own extends Subcommands,
   E,
@@ -537,12 +535,14 @@ type Remote<
   {},
   | Failing<
       | CE
-      | CallError<Called<Client<H, E, R>, Selected<O, H["actions"][number]>>>
+      | CallError<
+          Called<ActionHttp.Client<H, E, R>, Selected<O, H["actions"][number]>>
+        >
       | WatchFailure<H, Selected<O, H["events"][number]>, E>
     >
   | Command.Error<OwnCommand<Own>>,
   | CR
-  | CallServices<Client<H, E, R>, Selected<O, H["actions"][number]>>
+  | CallServices<ActionHttp.Client<H, E, R>, Selected<O, H["actions"][number]>>
   | WatchServices<Selected<O, H["events"][number]>, R>
   | Command.Services<OwnCommand<Own>>
 >;
@@ -647,7 +647,7 @@ export function make(
  * `examples/build-events/src/commands.ts`.
  */
 export function remote<
-  const H extends AnyHttp,
+  const H extends ActionHttp.Any,
   const O extends Selection<H["actions"][number] | H["events"][number]> = {},
   const Own extends Subcommands = [],
   CE = never,
@@ -666,7 +666,7 @@ export function remote<
   NoInfer<CR>
 >;
 export function remote<
-  const H extends AnyHttp,
+  const H extends ActionHttp.Any,
   const O extends Selection<H["actions"][number] | H["events"][number]>,
   const Own extends Subcommands,
   E,
@@ -678,7 +678,7 @@ export function remote<
   options: RemoteOptions<H, O, Own> & Connecting<E, R, CE, CR>
 ): Remote<H, O, Own, E, R, NoInfer<CE>, NoInfer<CR>>;
 export function remote(
-  binding: AnyHttp,
+  binding: ActionHttp.Any,
   options: Options & Connecting<unknown, unknown, unknown, unknown>
 ): Command.Command<string, {}, {}, unknown, unknown> {
   const { contracts } = options;

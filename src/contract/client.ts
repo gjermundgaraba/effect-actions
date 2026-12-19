@@ -18,8 +18,7 @@ import { projectedErrors } from "./declared.js";
 import { Dispatched, failuresThrough } from "./dispatch.js";
 import type { ErasedHandler } from "./dispatch.js";
 import type { BuiltIn } from "./errors.js";
-import type * as Event from "./Event.js";
-import { NotServed, SubscriptionError } from "./Event.js";
+import * as Event from "./Event.js";
 import { defaultNextPoll } from "./feed.js";
 import type { Feed } from "./feed.js";
 import type {
@@ -190,7 +189,9 @@ const watcherOf =
     const maybeFeed = Array.findFirst(feeds, (held) => held.event === event);
 
     if (Option.isNone(maybeFeed)) {
-      return Elements.fail(SubscriptionError.of(event.name, new NotServed()));
+      return Elements.fail(
+        Event.SubscriptionError.of(event.name, new Event.NotServed())
+      );
     }
 
     return sentInput(event, input).pipe(

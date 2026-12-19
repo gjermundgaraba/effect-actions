@@ -3,7 +3,7 @@ import type * as Authentication from "@gjermundgaraba/effect-actions/Authenticat
 import type { JWTPayload } from "better-auth";
 import { Effect } from "effect";
 
-import type { Instance, Resolver } from "../better-auth/BetterAuth.js";
+import type * as BetterAuth from "../better-auth/BetterAuth.js";
 
 /**
  * What `accessToken` takes: the OAuth protected resource to publish, its authorization server
@@ -31,8 +31,10 @@ export type AccessTokenOptions = Omit<
 export const accessToken =
   (published: AccessTokenOptions) =>
   (
-    auth: Instance
-  ): Effect.Effect<Resolver<JWTPayload, Authentication.ProtectedResource>> =>
+    auth: BetterAuth.Instance
+  ): Effect.Effect<
+    BetterAuth.Resolver<JWTPayload, Authentication.ProtectedResource>
+  > =>
     Effect.promise(async () => {
       const actions = oauthProviderResourceClient(auth).getActions();
 

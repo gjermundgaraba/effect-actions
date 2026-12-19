@@ -19,7 +19,7 @@ import {
 } from "effect/http";
 import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
 
-import type { Errors } from "../contract/Action.js";
+import type * as Action from "../contract/Action.js";
 import type { Codec } from "../contract/codec.js";
 import {
   assertDistinctTags,
@@ -388,7 +388,7 @@ export interface Options<A = unknown> {
    *
    * - A failure that is not the caller's, such as an issuer the verifier cannot reach, is the built-in `Action.Unavailable`, which every verifier may fail with undeclared, or an error of its own declared here with `{ httpApiStatus: 503 }`: an `Unauthenticated` would have the caller sign in again.
    */
-  readonly error?: Errors | Errors[number];
+  readonly error?: Action.Errors | Action.Errors[number];
   /**
    * The stable id of an identity, such as its user id, `(user) => user.id`: what a surface keys
    * by caller, a poll subscription's `subscription` hook, a webhook subscription and an
@@ -619,7 +619,7 @@ export function layer<
   I,
   A,
   const S extends Schemes,
-  E extends Errors,
+  E extends Action.Errors,
   R,
   EX = never,
   RX = never,
@@ -824,7 +824,7 @@ export function admit<
   A,
   S extends Schemes,
   Name extends string,
-  E extends Errors,
+  E extends Action.Errors,
 >(
   authentication: Descriptor<I, A, S, Name, E>,
   request: Admitting
@@ -834,7 +834,7 @@ export function admit<
   A,
   S extends Schemes,
   Name extends string,
-  E extends Errors,
+  E extends Action.Errors,
   X,
   EX,
   RX,
@@ -902,7 +902,7 @@ export const protect = <
   A,
   S extends Schemes,
   Name extends string,
-  E extends Errors,
+  E extends Action.Errors,
 >(
   authentication: Descriptor<I, A, S, Name, E>
 ): Protection<I, Name> =>
