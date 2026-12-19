@@ -938,6 +938,61 @@ const dispatchUnionsExhaustively = defineRule({
   },
 });
 
+const representMissingLookupsExplicitly = defineRule({
+  create({ sourceCode, report }) {
+    return {
+      CallExpression(node) {
+        const called = calledFunction(sourceCode, node.callee);
+
+        if (
+          called?.module !== "Option" ||
+          (called.member !== "getOrUndefined" && called.member !== "getOrNull")
+        ) {
+          return;
+        }
+
+        const compared = (value: ESTree.Node) => {
+          const comparison = value.parent;
+
+          if (
+            comparison?.type !== "BinaryExpression" ||
+            (comparison.operator !== "===" && comparison.operator !== "!==")
+          ) {
+            return false;
+          }
+
+          const other =
+            comparison.left === value ? comparison.right : comparison.left;
+
+          return called.member === "getOrNull"
+            ? other.type === "Literal" && other.value === null
+            : other.type === "Identifier" && other.name === "undefined";
+        };
+
+        const { parent } = node;
+
+        if (
+          compared(node) ||
+          (parent.type === "VariableDeclarator" &&
+            parent.id.type === "Identifier" &&
+            parent.parent.type === "VariableDeclaration" &&
+            parent.parent.kind === "const" &&
+            sourceCode
+              .getDeclaredVariables(parent)[0]
+              ?.references.some(({ identifier }) => compared(identifier)) ===
+              true)
+        ) {
+          report({
+            node,
+            message:
+              "Check the Option with Option.isNone or Option.isSome before unwrapping it so a present value stays distinct from a missing one.",
+          });
+        }
+      },
+    };
+  },
+});
+
 const optionInputs = new Map([
   ["getOrElse", 2],
   ["getOrNull", 1],
@@ -1232,6 +1287,7 @@ export default definePlugin({
     "prefer-filter": preferFilter,
     "prefer-union-variant-guards": preferUnionVariantGuards,
     "qualify-variant-constructors": qualifyVariantConstructors,
+    "represent-missing-lookups-explicitly": representMissingLookupsExplicitly,
     "use-named-combinators": useNamedCombinators,
   },
 });

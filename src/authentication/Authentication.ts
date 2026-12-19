@@ -274,11 +274,13 @@ const refusingOf = (
         return refused(error);
       }
 
-      const schema = Option.getOrUndefined(
-        Array.findFirst(declared, (each) => Schema.is(each)(error))
+      const maybeSchema = Array.findFirst(declared, (each) =>
+        Schema.is(each)(error)
       );
 
-      return schema === undefined ? undefined : responseOf(schema, error);
+      return Option.isSome(maybeSchema)
+        ? responseOf(maybeSchema.value, error)
+        : undefined;
     },
     answeringStepUp: (route) =>
       oauth ? answerStepUp(route, metadataUrl) : route,

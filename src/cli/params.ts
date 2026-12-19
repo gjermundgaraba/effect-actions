@@ -538,14 +538,15 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
     const maybeStdinField = Option.map(
       Option.fromUndefinedOr(stdin),
       (field) => {
-        const property = Option.getOrUndefined(
-          Array.findFirst(
-            encoded.propertySignatures,
-            ({ name }) => name === field
-          )
+        const maybeProperty = Array.findFirst(
+          encoded.propertySignatures,
+          ({ name }) => name === field
         );
 
-        if (property === undefined || SchemaAST.isOptional(property.type)) {
+        if (
+          Option.isNone(maybeProperty) ||
+          SchemaAST.isOptional(maybeProperty.value.type)
+        ) {
           throw new Error(
             `Not a required input field: ${field} (stdin names a required field of the action's input)`
           );
@@ -556,6 +557,8 @@ export const inputConfig = <A extends Pick<Action.Any, "input">>(
             `Both positional and stdin: ${field} (take it from one of them)`
           );
         }
+
+        const property = maybeProperty.value;
 
         const description = descriptionOf(
           declaredFieldsUnlessRenamed.get(property.name),
