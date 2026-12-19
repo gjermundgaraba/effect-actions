@@ -172,14 +172,13 @@ export const acceptsEventStream = (
         return false;
       }
 
-      const quality = Option.getOrUndefined(
-        Array.findFirst(parameters, (parameter) =>
-          /^\s*q\s*=/iu.test(parameter)
-        )
+      const maybeQuality = Array.findFirst(parameters, (parameter) =>
+        /^\s*q\s*=/iu.test(parameter)
       );
 
-      const weight =
-        quality === undefined ? 1 : globalThis.Number(quality.split("=")[1]);
+      const weight = Option.isNone(maybeQuality)
+        ? 1
+        : globalThis.Number(maybeQuality.value.split("=")[1]);
 
       return weight > 0 && weight <= 1;
     }

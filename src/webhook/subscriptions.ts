@@ -667,19 +667,26 @@ const restoredFrom = (
 ) =>
   Effect.gen(function* () {
     const maybeStored = yield* store.get(id);
-    const record = Option.getOrUndefined(maybeStored);
 
-    if (record === undefined) {
+    if (Option.isNone(maybeStored)) {
       return yield* registry.dropped(id);
     }
 
-    const feed = Option.getOrUndefined(
-      Array.findFirst(feeds, ({ event }) => event.name === record.event)
+    const record = maybeStored.value;
+
+    const maybeFeed = Array.findFirst(
+      feeds,
+      ({ event }) => event.name === record.event
     );
 
-    const schema = feed?.keyed.schema;
+    if (Option.isNone(maybeFeed)) {
+      return;
+    }
 
-    if (feed === undefined || schema === undefined) {
+    const feed = maybeFeed.value;
+    const { schema } = feed.keyed;
+
+    if (schema === undefined) {
       return;
     }
 

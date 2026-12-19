@@ -37,6 +37,35 @@ const openSwitch = `export const label = (kind: string) => {
 
 const cases = [
   {
+    name: "checks presence on the Option and permits conversion at a boundary",
+    files: {
+      "src/contract/read.ts": [
+        'import { Option } from "effect";',
+        "const maybeValue = Option.some<undefined | string>(undefined);",
+        "const value = Option.getOrUndefined(maybeValue);",
+        "export const missing = value === undefined;",
+      ].join("\n\n"),
+      "packages/auth/src/auth/check.ts": [
+        'import { getOrNull, some } from "effect/Option";',
+        'export const found = getOrNull(some("Ada")) !== null;',
+      ].join("\n\n"),
+      "src/contract/allowed.ts": [
+        'import { Option } from "effect";',
+        'const maybeName = Option.some("Ada");',
+        "export const present = Option.isSome(maybeName);",
+        "export const wire = Option.getOrNull(maybeName);",
+        "export const optional = Option.getOrUndefined(maybeName);",
+        "export const check = (name: string | undefined) => name === undefined;",
+      ].join("\n\n"),
+      "src/contract/local.ts":
+        "const Option = { getOrUndefined: (value?: string) => value };\n\nexport const missing = Option.getOrUndefined() === undefined;\n",
+    },
+    findings: [
+      "packages/auth/src/auth/check.ts: effect-actions(represent-missing-lookups-explicitly)",
+      "src/contract/read.ts: effect-actions(represent-missing-lookups-explicitly)",
+    ],
+  },
+  {
     name: "names fields taken from local types with unknown in place of a type argument",
     files: {
       "src/contract/options.ts":

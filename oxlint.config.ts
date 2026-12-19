@@ -59,6 +59,7 @@ const lint: ReturnType<typeof config> = config({
         "effect-actions/prefer-filter": "warn",
         "effect-actions/prefer-union-variant-guards": "error",
         "effect-actions/qualify-variant-constructors": "error",
+        "effect-actions/represent-missing-lookups-explicitly": "error",
         "effect-actions/use-named-combinators": "warn",
         "effecttsgo/prefer-effect-array": "error",
         "effecttsgo/yield-in-call-argument": "error",

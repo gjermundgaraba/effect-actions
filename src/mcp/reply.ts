@@ -246,11 +246,11 @@ export const exchange = <A, R>(
 
     const body = Array.join(messages, "\n");
 
-    const reply = Option.getOrUndefined(
-      Array.findLast(messages, (message) => decodeReply(message))
+    const maybeReply = Array.findLast(messages, (message) =>
+      decodeReply(message)
     );
 
-    return reply === undefined
+    return Option.isNone(maybeReply)
       ? yield* callError(method, name, new NoReply({ body }))
-      : { reply, body };
+      : { reply: maybeReply.value, body };
   });

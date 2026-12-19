@@ -119,6 +119,11 @@ const variableOf = (sourceCode: SourceCode, target: ESTree.Node) =>
     .getScope(target)
     .references.find(({ identifier }) => identifier === target)?.resolved;
 
+const isGlobalUndefined = (sourceCode: SourceCode, node: ESTree.Node) =>
+  node.type === "Identifier" &&
+  node.name === "undefined" &&
+  variableOf(sourceCode, node)?.defs[0] === undefined;
+
 const calledFunction = (sourceCode: SourceCode, callee: ESTree.Node) => {
   if (callee.type === "Identifier") {
     return effectImport(variableOf(sourceCode, callee)?.defs[0]);
@@ -459,11 +464,7 @@ const useNamedCombinators = defineRule({
         return "Option.getOrNull";
       }
 
-      if (
-        none.type === "Identifier" &&
-        none.name === "undefined" &&
-        variableOf(sourceCode, none)?.defs[0] === undefined
-      ) {
+      if (isGlobalUndefined(sourceCode, none)) {
         return "Option.getOrUndefined";
       }
 
@@ -938,6 +939,61 @@ const dispatchUnionsExhaustively = defineRule({
   },
 });
 
+const representMissingLookupsExplicitly = defineRule({
+  create({ sourceCode, report }) {
+    return {
+      CallExpression(node) {
+        const called = calledFunction(sourceCode, node.callee);
+
+        if (
+          called?.module !== "Option" ||
+          (called.member !== "getOrUndefined" && called.member !== "getOrNull")
+        ) {
+          return;
+        }
+
+        const compared = (value: ESTree.Node) => {
+          const comparison = value.parent;
+
+          if (
+            comparison?.type !== "BinaryExpression" ||
+            (comparison.operator !== "===" && comparison.operator !== "!==")
+          ) {
+            return false;
+          }
+
+          const other =
+            comparison.left === value ? comparison.right : comparison.left;
+
+          return called.member === "getOrNull"
+            ? other.type === "Literal" && other.value === null
+            : isGlobalUndefined(sourceCode, other);
+        };
+
+        const { parent } = node;
+
+        if (
+          compared(node) ||
+          (parent.type === "VariableDeclarator" &&
+            parent.id.type === "Identifier" &&
+            parent.parent.type === "VariableDeclaration" &&
+            parent.parent.kind === "const" &&
+            sourceCode
+              .getDeclaredVariables(parent)[0]
+              ?.references.some(({ identifier }) => compared(identifier)) ===
+              true)
+        ) {
+          report({
+            node,
+            message:
+              "Check the Option with Option.isNone or Option.isSome before unwrapping it so a present value stays distinct from a missing one.",
+          });
+        }
+      },
+    };
+  },
+});
+
 const optionInputs = new Map([
   ["getOrElse", 2],
   ["getOrNull", 1],
@@ -1232,6 +1288,7 @@ export default definePlugin({
     "prefer-filter": preferFilter,
     "prefer-union-variant-guards": preferUnionVariantGuards,
     "qualify-variant-constructors": qualifyVariantConstructors,
+    "represent-missing-lookups-explicitly": representMissingLookupsExplicitly,
     "use-named-combinators": useNamedCombinators,
   },
 });

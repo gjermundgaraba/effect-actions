@@ -187,16 +187,14 @@ const polledOn =
 const watcherOf =
   (feeds: readonly Feed[]): ErasedWatch =>
   (event, input, options) => {
-    const feed = Option.getOrUndefined(
-      Array.findFirst(feeds, (held) => held.event === event)
-    );
+    const maybeFeed = Array.findFirst(feeds, (held) => held.event === event);
 
-    if (feed === undefined) {
+    if (Option.isNone(maybeFeed)) {
       return Elements.fail(SubscriptionError.of(event.name, new NotServed()));
     }
 
     return sentInput(event, input).pipe(
-      Effect.flatMap(({ value }) => feed.open(value)),
+      Effect.flatMap(({ value }) => maybeFeed.value.open(value)),
       Effect.map((opened) =>
         watching(
           {
