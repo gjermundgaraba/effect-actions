@@ -119,6 +119,11 @@ const variableOf = (sourceCode: SourceCode, target: ESTree.Node) =>
     .getScope(target)
     .references.find(({ identifier }) => identifier === target)?.resolved;
 
+const isGlobalUndefined = (sourceCode: SourceCode, node: ESTree.Node) =>
+  node.type === "Identifier" &&
+  node.name === "undefined" &&
+  variableOf(sourceCode, node)?.defs[0] === undefined;
+
 const calledFunction = (sourceCode: SourceCode, callee: ESTree.Node) => {
   if (callee.type === "Identifier") {
     return effectImport(variableOf(sourceCode, callee)?.defs[0]);
@@ -459,11 +464,7 @@ const useNamedCombinators = defineRule({
         return "Option.getOrNull";
       }
 
-      if (
-        none.type === "Identifier" &&
-        none.name === "undefined" &&
-        variableOf(sourceCode, none)?.defs[0] === undefined
-      ) {
+      if (isGlobalUndefined(sourceCode, none)) {
         return "Option.getOrUndefined";
       }
 
@@ -966,7 +967,7 @@ const representMissingLookupsExplicitly = defineRule({
 
           return called.member === "getOrNull"
             ? other.type === "Literal" && other.value === null
-            : other.type === "Identifier" && other.name === "undefined";
+            : isGlobalUndefined(sourceCode, other);
         };
 
         const { parent } = node;
