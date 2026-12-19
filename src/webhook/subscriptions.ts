@@ -655,7 +655,8 @@ const restoredFrom = (
   id: string
 ) =>
   Effect.gen(function* () {
-    const record = Option.getOrUndefined(yield* store.get(id));
+    const stored = yield* store.get(id);
+    const record = Option.getOrUndefined(stored);
 
     if (record === undefined) {
       return yield* registry.dropped(id);
@@ -682,6 +683,8 @@ const restoredFrom = (
       record.identity
     );
 
+    const current = yield* Effect.context<unknown>();
+
     const subscription: Held = {
       id,
       url,
@@ -691,7 +694,7 @@ const restoredFrom = (
       secret,
       previous: undefined,
       context: Context.add(
-        Context.merge(built, snapshotOf(yield* Effect.context<unknown>())),
+        Context.merge(built, snapshotOf(current)),
         feed.event.caller,
         identity
       ),
@@ -799,7 +802,8 @@ export const makeWebhooks = (
 
     const terminatedOnRefusal = (id: string, cause: Cause.Cause<unknown>) =>
       Effect.gen(function* () {
-        const existing = registry.live(id, yield* Clock.currentTimeMillis);
+        const now = yield* Clock.currentTimeMillis;
+        const existing = registry.live(id, now);
 
         if (existing !== undefined && refusalIn(cause) !== undefined) {
           yield* registry.swapHeldWorker(
@@ -835,13 +839,11 @@ export const makeWebhooks = (
             );
 
             const now = yield* Clock.currentTimeMillis;
+            const current = yield* Effect.context<unknown>();
 
             const granted: Granted = {
               secret,
-              context: Context.merge(
-                built,
-                snapshotOf(yield* Effect.context<unknown>())
-              ),
+              context: Context.merge(built, snapshotOf(current)),
               kept: yield* encodeKept(storage, subscribing),
               expiresAt: now + Duration.toMillis(grantOf(ttlMs, policy)),
             };
@@ -894,9 +896,9 @@ export const makeWebhooks = (
       Effect.flatMap(idOf(subscription), (id) =>
         registry.locked(id)(
           Effect.gen(function* () {
-            if (
-              registry.live(id, yield* Clock.currentTimeMillis) !== undefined
-            ) {
+            const now = yield* Clock.currentTimeMillis;
+
+            if (registry.live(id, now) !== undefined) {
               return yield* Effect.andThen(
                 registry.swapHeldWorker(id, undefined, Effect.void),
                 registry.dropped(id)
