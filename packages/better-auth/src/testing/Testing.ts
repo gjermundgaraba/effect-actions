@@ -2,11 +2,7 @@ import { testUtils } from "better-auth/plugins";
 import type { TestCookie, TestHelpers } from "better-auth/plugins";
 import { Effect } from "effect";
 
-import type {
-  BetterAuthError,
-  Instance,
-  ServiceClass,
-} from "../better-auth/BetterAuth.js";
+import type * as BetterAuth from "../better-auth/BetterAuth.js";
 
 /** A user `signedIn` made, and the credentials their session travels as. */
 export interface SignedIn {
@@ -30,10 +26,16 @@ export interface SignedIn {
  *
  * - Better Auth reads the wall clock, not Effect's `TestClock`: moving the `TestClock` past a session's expiry leaves it valid.
  */
-export const signedIn = <Self, Id extends string, A extends Instance, E, R>(
-  service: ServiceClass<Self, Id, A, E, R>,
+export const signedIn = <
+  Self,
+  Id extends string,
+  A extends BetterAuth.Instance,
+  E,
+  R,
+>(
+  service: BetterAuth.ServiceClass<Self, Id, A, E, R>,
   fields: { readonly email: string } & Parameters<TestHelpers["createUser"]>[0]
-): Effect.Effect<SignedIn, BetterAuthError, Self> =>
+): Effect.Effect<SignedIn, BetterAuth.BetterAuthError, Self> =>
   service.use(({ api }) =>
     api(async (_, context) => {
       const { test } = testUtils().init(context).context;
@@ -101,14 +103,14 @@ const challenge = "NPg-uw0wm7ALSX3IS_X2WgV5JJ8p7qD6ykW3rQGmMNE";
 export const accessToken = <
   Self,
   Id extends string,
-  A extends Instance & { readonly api: OAuthProviderEndpoints },
+  A extends BetterAuth.Instance & { readonly api: OAuthProviderEndpoints },
   E,
   R,
 >(
-  service: ServiceClass<Self, Id, A, E, R>,
+  service: BetterAuth.ServiceClass<Self, Id, A, E, R>,
   user: SignedIn,
   { resource }: { readonly resource: string }
-): Effect.Effect<string, BetterAuthError, Self> =>
+): Effect.Effect<string, BetterAuth.BetterAuthError, Self> =>
   Effect.gen(function* () {
     const { api } = yield* service;
 

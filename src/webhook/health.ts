@@ -1,20 +1,20 @@
 import { DateTime, Duration, Schema } from "effect";
 
-import { CallbackCategory } from "../contract/Event.js";
+import * as Event from "../contract/Event.js";
 import type { DeliveryStatus } from "../contract/subscribe.js";
 
 const LastDeliveryAt = Schema.NullOr(Schema.Finite);
 
 const Failed = {
   lastDeliveryAt: LastDeliveryAt,
-  lastError: CallbackCategory,
+  lastError: Event.CallbackCategory,
   failedSince: Schema.Finite,
 };
 
 export const Health = Schema.Union([
   Schema.TaggedStruct("Delivering", {
     lastDeliveryAt: LastDeliveryAt,
-    lastError: Schema.NullOr(CallbackCategory),
+    lastError: Schema.NullOr(Event.CallbackCategory),
   }),
   Schema.TaggedStruct("Failing", { ...Failed, retryAt: Schema.Finite }),
   Schema.TaggedStruct("Suspended", Failed),
@@ -26,7 +26,7 @@ export type HealthEvent =
   | { readonly _tag: "Delivered"; readonly at: number }
   | {
       readonly _tag: "AttemptFailed";
-      readonly category: CallbackCategory;
+      readonly category: Event.CallbackCategory;
       readonly final: boolean;
       readonly at: number;
     }

@@ -590,6 +590,47 @@ const preferEffectArrayHelpers = defineRule({
   },
 });
 
+const projectImportPrefixes = [
+  "./",
+  "../",
+  "@gjermundgaraba/effect-actions/",
+  "@gjermundgaraba/effect-actions-better-auth/",
+];
+
+const importModulesAsNamespaces = defineRule({
+  create({ report }) {
+    return {
+      ImportDeclaration(node) {
+        const source = node.source.value;
+        const [binding] = node.specifiers;
+
+        if (
+          !binding ||
+          !projectImportPrefixes.some((prefix) => source.startsWith(prefix))
+        ) {
+          return;
+        }
+
+        const name = source.split("/").at(-1)?.replace(/\.js$/u, "");
+
+        if (name === undefined || !/^[A-Z]\w*$/u.test(name)) {
+          return;
+        }
+
+        if (
+          binding.type !== "ImportNamespaceSpecifier" ||
+          binding.local.name !== name
+        ) {
+          report({
+            node,
+            message: `Use import${node.importKind === "type" ? " type" : ""} * as ${name} from "${source}" so references keep the module name.`,
+          });
+        }
+      },
+    };
+  },
+});
+
 const sharedNames = new Set([...effectGlobals, "Iterable", "Record", "Symbol"]);
 
 const keepEffectImportNames = defineRule({
@@ -1278,6 +1319,7 @@ export default definePlugin({
     "constrain-match-results-once": constrainMatchResultsOnce,
     "derive-tagged-constructors": deriveTaggedConstructors,
     "dispatch-unions-exhaustively": dispatchUnionsExhaustively,
+    "import-modules-as-namespaces": importModulesAsNamespaces,
     "keep-effect-import-names": keepEffectImportNames,
     "name-option-bindings-maybe": nameOptionBindingsMaybe,
     "named-parameters": namedParameters,

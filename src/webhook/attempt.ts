@@ -2,12 +2,12 @@ import { Clock, Data, Duration, Effect, Option, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
-import type { CallbackCategory } from "../contract/Event.js";
+import type * as Event from "../contract/Event.js";
 import { standardWebhooksSignature } from "./signing.js";
 import type { Envelope } from "./signing.js";
 
 export class AttemptFailed extends Data.TaggedError("AttemptFailed")<{
-  readonly category: CallbackCategory;
+  readonly category: Event.CallbackCategory;
   readonly final: boolean;
 }> {}
 
@@ -19,7 +19,7 @@ export interface Posting extends Envelope {
 
 const timeout = Duration.seconds(5);
 
-const statusCategory = (status: number): CallbackCategory =>
+const statusCategory = (status: number): Event.CallbackCategory =>
   status >= 500 ? "http_5xx" : "http_4xx";
 
 const outbound = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
