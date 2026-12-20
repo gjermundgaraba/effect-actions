@@ -51,7 +51,7 @@ import type {
   Served,
 } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
-import type { WatchArgs, WatchResult } from "../contract/watch.js";
+import type { PlainWatch, WatchArgs, WatchResult } from "../contract/watch.js";
 import { methodsOf, polledTransport, streamedTransport } from "./client.js";
 import { handlersOf, verifyingNative } from "./server.js";
 import { isApplicationCode, isRpcTransient } from "./watch.js";
@@ -530,10 +530,7 @@ type Watching<B extends Any> = [B["events"][number]] extends [never]
       readonly watch: <
         W extends B["events"][number],
         SE = never,
-        const O extends Event.WatchOptions<unknown, boolean> = Pick<
-          Event.WatchOptions,
-          "synchronize"
-        >,
+        const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
       >(
         event: W,
         ...args: WatchArgs<W, SE, O>

@@ -262,5 +262,14 @@ export const transportOf = <R>(
     read: webhookFed(event),
   };
 
-  return { name, poll, pollOnly: true, stream, webhook, transient };
+  return {
+    name,
+    poll,
+    stream:
+      synchronize === true
+        ? () => Stream.fail(synchronizationUnsupported(name))
+        : stream,
+    webhook,
+    transient,
+  };
 };

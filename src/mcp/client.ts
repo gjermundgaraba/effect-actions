@@ -26,6 +26,7 @@ import { elementOf, toolSuccessOf } from "../contract/stream.js";
 import type { Answer, ToolSuccess } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
 import type {
+  PlainWatch,
   WatchArgs,
   WatchRequirement,
   WatchResult,
@@ -119,10 +120,7 @@ type Watching<Listed extends Event.Any, D, E, R> = [Listed] extends [never]
       readonly watch: <
         W extends Listed,
         SE = never,
-        const O extends Event.WatchOptions<unknown, boolean> = Pick<
-          Event.WatchOptions,
-          "synchronize"
-        >,
+        const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
       >(
         event: W,
         ...args: WatchArgs<W, SE, O>

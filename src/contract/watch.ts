@@ -47,7 +47,6 @@ export interface Transport<E, R> {
     cursor: string | null,
     watch?: string
   ) => Effect.Effect<Page, E, R>;
-  readonly pollOnly?: boolean;
   readonly stream: (
     cursor: string | null,
     synchronize?: boolean
@@ -426,11 +425,7 @@ export function watching<E, R, SE = never>(
             : webhooked(mode, cursor);
         }
 
-        if (synchronize && transport.pollOnly === true && mode === "stream") {
-          return Stream.fail(synchronizationUnsupported(transport.name));
-        }
-
-        if (mode === "poll" || (synchronize && transport.pollOnly === true)) {
+        if (mode === "poll") {
           return polled(cursor);
         }
 
@@ -467,6 +462,8 @@ export function watching<E, R, SE = never>(
       : received;
   });
 }
+
+export type PlainWatch = Pick<Event.WatchOptions, "synchronize">;
 
 export type WatchArgs<
   E extends Event.Any,

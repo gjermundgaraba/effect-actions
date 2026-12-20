@@ -25,6 +25,7 @@ import { Answering, answeringOf } from "../contract/stream.js";
 import type { Answer, StreamOf } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
 import type {
+  PlainWatch,
   WatchArgs,
   WatchRequirement,
   WatchResult,
@@ -138,10 +139,7 @@ type Watching<H extends AnyHttp, E, R> = [H["events"][number]] extends [never]
       readonly watch: <
         W extends H["events"][number],
         SE = never,
-        const O extends Event.WatchOptions<unknown, boolean> = Pick<
-          Event.WatchOptions,
-          "synchronize"
-        >,
+        const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
       >(
         event: W,
         ...args: WatchArgs<W, SE, O>
