@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.47.0
 
 `client.watch(event, input, { synchronize: true })` brackets replay with `CatchingUp` and `CaughtUp`, including when nothing changed. A `Gap` ends this watch so a client can replace its snapshot. Ordinary watches keep delivering occurrences and gaps as before. See [the room view](examples/live-rpc/src/live.ts).
 
