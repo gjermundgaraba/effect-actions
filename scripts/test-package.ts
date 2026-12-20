@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
-import { API, SymbolFlags } from "typescript/unstable/sync";
+import { API, SymbolFlags } from "typescript/sync";
 
 import manifest from "../package.json" with { type: "json" };
 
@@ -111,7 +111,7 @@ const refuseUndocumented = (directory: string, entries: readonly string[]) => {
 
   try {
     const [opened] = api
-      .updateSnapshot({ openProjects: [project] })
+      .createSnapshot({ openProjects: [project] })
       .getProjects();
 
     if (opened === undefined) {
