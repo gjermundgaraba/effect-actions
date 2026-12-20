@@ -51,7 +51,7 @@ import type {
   Served,
 } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
-import type { WatchArgs } from "../contract/watch.js";
+import type { WatchArgs, WatchResult } from "../contract/watch.js";
 import { methodsOf, polledTransport, streamedTransport } from "./client.js";
 import { handlersOf, verifyingNative } from "./server.js";
 import { isApplicationCode, isRpcTransient } from "./watch.js";
@@ -402,7 +402,8 @@ export interface LayerOptions<
  * - A defect, an undeclared failure, a middleware that throws, or a success or an error that does not encode ends that call with an `Error` whose message is `Internal server error`, its cause logged and reported to the call's `ErrorReporter`s; the connection's other calls go on.
  * - An `ErrorReporter` is given only what ends a call with `Internal server error`, never a declared failure, a refusal or `InvalidInput`, unlike `ActionHttp.layer`'s `Info`: an alert counting declared failures counts none from rpcs.
  * - Over a protocol with no router, such as `RpcServer.layerProtocolSocketServer` or `layerProtocolStdio`, there is no route: a provider publishing a `protectedResource` leaves `HttpRouter` owed; the request a handler or a verifier reads is, on every protocol, one holding the message's headers, at `/`, with no query or body.
- * - An event's stream rpc takes `{ input, cursor }`, a `cursor` omitted or `null` reading from now, and streams `Checked`, `Occurrence`, `Gap` and `Failed`, a `Checked` every 30 seconds; over `RpcServer.layerProtocolHttp` serialize with `RpcSerialization.layerNdjson`: under `layerJson` a response is sent once its streams end, so a watch never answers.
+ * - An event's stream rpc takes `{ input, cursor, synchronize? }`, a `cursor` omitted or `null` reading from now, and streams `Checked`, `Occurrence`, `Gap` and `Failed`, a `Checked` every 30 seconds; over `RpcServer.layerProtocolHttp` serialize with `RpcSerialization.layerNdjson`: under `layerJson` a response is sent once its streams end, so a watch never answers.
+ * - With `synchronize: true`, the first frame acknowledges support with `Checked` and `drained: false`; only `drained: true` confirms a complete read, once after opening and again after a `Failed`. Heartbeats never confirm it.
  * - Beside it, an event's `<event>/poll` answers a `Page`, its subscription hook held for the caller's principal, as an `ActionEntity`'s is, so a `client`'s watch in either `mode` watches the layer.
  * - A subscription refused when it starts or later ends its stream rpc with the refusal as the typed failure; a source's failure no refusal explains is logged and reported once, sent as a bare `Failed`, and read again from where it reached after 5 seconds; a defect while a poll rpc reads the event, its source, authorizer or subscription hook, is logged and reported once and answered `Action.Unavailable`, which `client`'s `watch` reads on after.
  * - A stream is read only as fast as its client reads it: a slow reader of a log source falls behind its log, and receives a `Gap`.
@@ -526,10 +527,17 @@ export type WatchError<W extends Event.Any, B extends Any> =
 type Watching<B extends Any> = [B["events"][number]] extends [never]
   ? unknown
   : {
-      readonly watch: <W extends B["events"][number], SE = never>(
+      readonly watch: <
+        W extends B["events"][number],
+        SE = never,
+        const O extends Event.WatchOptions<unknown, boolean> = Pick<
+          Event.WatchOptions,
+          "synchronize"
+        >,
+      >(
         event: W,
-        ...args: WatchArgs<W, SE>
-      ) => Stream.Stream<Event.Received<W>, WatchError<W, B> | SE>;
+        ...args: WatchArgs<W, SE, O>
+      ) => Stream.Stream<WatchResult<W, O>, WatchError<W, B> | SE>;
     };
 
 /**

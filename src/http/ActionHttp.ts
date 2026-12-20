@@ -65,7 +65,7 @@ import { listed } from "../contract/listed.js";
 import type { Only } from "../contract/listed.js";
 import type { Known } from "../contract/options.js";
 import type { pageOf } from "../contract/pages.js";
-import type { SubscriptionOf } from "../contract/push.js";
+import type { StreamSubscriptionOf } from "../contract/push.js";
 import { provideServed, servedOf, servingOf } from "../contract/serving.js";
 import type {
   Member,
@@ -278,7 +278,7 @@ type EventEndpoint<
       `/${string}`,
       never,
       never,
-      Schema.toCodecJson<ReturnType<typeof SubscriptionOf<V>>>,
+      Schema.toCodecJson<ReturnType<typeof StreamSubscriptionOf<V>>>,
       never,
       | Schema.toCodecJson<ReturnType<typeof pageOf<V>>>
       | ReturnType<typeof sentOf<V>>,
@@ -654,7 +654,8 @@ const jsonContentType = Layer.succeed(JsonContentType, (route) =>
  * - `HttpRouter.provideRequest(layer)` builds its layer once, at startup, so it never provides an identity or a tenant.
  * - A request body is read whole, however large, unless the host provides `HttpServerRequest.MaxBodySize` to `HttpRouter.serve`, limiting every route that reads its body whole, MCP endpoints included; a body a route reads as a stream is not limited. A request over it is an empty 413. Under `HttpRouter.toWebHandler` provide it with `HttpRouter.provideRequest`: `Layer.provide` around the routes limits `ActionHttp`'s and no MCP endpoint.
  * - An `ErrorReporter` the server runs with is given, as `Info`, a handler's declared failure and an input that does not decode, never a refusal or a refused credential: give an error class `override readonly [ErrorReporter.ignore] = true` to keep it out, and drop `Info` for a built-in error, which takes no mark.
- * - An event's route takes `{ input, cursor }`, a `cursor` omitted or `null` reading from now, and answers a page, `{ events, cursor, truncated, hasMore, nextPollMs }`, or, to a request accepting `text/event-stream`, an SSE stream of `Checked`, `Occurrence`, `Gap` and `Failed` data, a `Checked` every 30 seconds; the stream carries no `id:`, so `Last-Event-ID` resumes nothing: resume from a cursor in the body.
+ * - An event's route takes `{ input, cursor, synchronize? }`, a `cursor` omitted or `null` reading from now, and answers a page, `{ events, cursor, truncated, hasMore, nextPollMs }`, or, to a request accepting `text/event-stream`, an SSE stream of `Checked`, `Occurrence`, `Gap` and `Failed` data, a `Checked` every 30 seconds; the stream carries no `id:`, so `Last-Event-ID` resumes nothing: resume from a cursor in the body.
+ * - With `synchronize: true`, the first frame acknowledges support with `Checked` and `drained: false`; only `drained: true` confirms a complete read, once after opening and again after a `Failed`. Heartbeats never confirm it.
  * - A subscription is refused as an action's call is, before its stream starts, with the route's 401 or 403; a refusal later ends the stream with Effect's `effect/http-api/stream/failure` event.
  * - A source's failure no refusal explains is logged and reported once, sent as a bare `Failed`, and read again from where it reached after 5 seconds, before the stream's first `Checked` too; a poll's is a 500, or a 503 with `Retry-After` for `Action.Unavailable`, which `client`'s `watch` reconnects after.
  * - A stream is read only as fast as its client reads it: a slow reader of a log source falls behind its log, and receives a `Gap`.

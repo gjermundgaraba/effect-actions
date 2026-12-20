@@ -11,7 +11,7 @@ const positionOf = (sent: Pushed) =>
 
 describe("pushed", () => {
   it.effect(
-    "sends in a heartbeat only a position whose occurrences were delivered",
+    "sends only delivered positions in heartbeats and never marks an unfinished replay complete",
     () =>
       Effect.gen(function* () {
         const occurrence = AnyOccurrence.make({
@@ -25,7 +25,10 @@ describe("pushed", () => {
         const open = (cursor: string | null) =>
           cursor === "0"
             ? Stream.concat(
-                Stream.make(occurrence, Checked.make({ cursor: "1" })),
+                Stream.make(
+                  occurrence,
+                  Checked.make({ cursor: "1", drained: false })
+                ),
                 Stream.never
               )
             : Stream.never;
@@ -47,7 +50,7 @@ describe("pushed", () => {
                 : Effect.void,
               Effect.sync(() => sent.push(positionOf(each)))
             ),
-          { positions: "heartbeat" }
+          { positions: "heartbeat", synchronize: true }
         ).pipe(Effect.forkChild);
 
         yield* Deferred.await(delivering);

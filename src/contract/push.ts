@@ -10,7 +10,7 @@ import {
 } from "effect";
 
 import { Refusal } from "./errors.js";
-import type * as Event from "./Event.js";
+import * as Event from "./Event.js";
 import { defaultNextPoll } from "./feed.js";
 import { Checked, Gap, OccurrenceOf } from "./occurrence.js";
 import type { Fed } from "./pages.js";
@@ -36,32 +36,65 @@ export const SubscriptionOf = <E extends Event.Any>(event: E) =>
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   });
 
+export const StreamSubscriptionOf = <E extends Event.Any>(event: E) =>
+  SubscriptionOf(event).pipe(
+    Schema.fieldsAssign({ synchronize: Schema.optional(Schema.Boolean) })
+  );
+
 export type AnySubscription = ReturnType<
-  typeof SubscriptionOf<Event.Any>
+  typeof StreamSubscriptionOf<Event.Any>
 >["Type"];
 
 const defaultCapacity = 16;
 
 const heartbeatEvery = Duration.seconds(30);
 
-const isFailed = Schema.is(Failed);
+export const synchronizationUnsupported = (name: string) =>
+  Event.SubscriptionError.of(
+    name,
+    new Event.Unsupported({ feature: "synchronize" })
+  );
 
 export const readOn =
-  (surface: string, name: string) =>
-  <E, R>(sent: Stream.Stream<Pushed, E, R>): Stream.Stream<Fed, E, R> =>
-    sent.pipe(
-      Stream.mapEffect((element): Effect.Effect<readonly Fed[]> =>
-        isFailed(element)
-          ? Effect.as(
+  (surface: string, name: string, synchronize = false) =>
+  <E, R>(
+    sent: Stream.Stream<Pushed, E, R>
+  ): Stream.Stream<Fed, E | Event.SubscriptionError, R> =>
+    Stream.suspend(() => {
+      let acknowledged = !synchronize;
+
+      return sent.pipe(
+        Stream.mapEffect(
+          (element): Effect.Effect<readonly Fed[], Event.SubscriptionError> => {
+            if (!acknowledged) {
+              if (element._tag !== "Checked" || element.drained === undefined) {
+                return Effect.fail(synchronizationUnsupported(name));
+              }
+
+              acknowledged = true;
+
+              if (!element.drained) {
+                return Effect.succeed([]);
+              }
+            }
+
+            if (element._tag !== "Failed") {
+              return Effect.succeed([element]);
+            }
+
+            return Effect.as(
               Effect.logWarning(
                 `${surface} event "${name}" failed to read, and resumes`
               ),
-              []
-            )
-          : Effect.succeed([element])
-      ),
-      Stream.flattenIterable
-    );
+              synchronize
+                ? [{ ...Checked.make({ cursor: null }), interrupted: true }]
+                : []
+            );
+          }
+        ),
+        Stream.flattenIterable
+      );
+    });
 
 const isRefused = Schema.is(Refusal);
 
@@ -75,6 +108,7 @@ export const refusalIn = (cause: Cause.Cause<unknown>): Refusal | undefined =>
       )[0];
 
 interface PushOptions {
+  readonly synchronize?: boolean | undefined;
   readonly resumesUnconfirmed?: boolean | undefined;
   readonly positions: "watermark" | "heartbeat";
 }
@@ -83,12 +117,13 @@ export const pushed = <E, DE, R>(
   open: (cursor: string | null) => Stream.Stream<Fed, E, R>,
   cursor: string | null,
   deliver: (sent: Pushed) => Effect.Effect<void, DE>,
-  { resumesUnconfirmed = false, positions }: PushOptions
+  { resumesUnconfirmed = false, positions, synchronize = false }: PushOptions
 ): Effect.Effect<void, E | DE, R> =>
   Effect.gen(function* () {
     const confirmed = yield* Latch.make();
     let reached = cursor;
     let active = false;
+    let catchingUp = synchronize;
     let wait = Duration.zero;
 
     const movedTo = (at: string | null) =>
@@ -102,10 +137,18 @@ export const pushed = <E, DE, R>(
     const sent = (element: Pushed, at: string | null) =>
       Effect.andThen(deliver(element), movedTo(at));
 
-    const delivered = (fed: Fed): Effect.Effect<void, DE> =>
+    const sendFrame = (fed: Fed): Effect.Effect<void, DE> =>
       Match.valueTags(fed, {
         Gap: (gap) => sent(gap, gap.cursor),
-        Checked: (checked) => {
+        Checked: ({ cursor: at, drained }) => {
+          if (catchingUp && drained === true) {
+            catchingUp = false;
+
+            return sent(Checked.make({ cursor: at, drained }), at);
+          }
+
+          const checked = Checked.make({ cursor: at });
+
           if (!active) {
             return sent(checked, checked.cursor);
           }
@@ -127,6 +170,15 @@ export const pushed = <E, DE, R>(
           ),
       });
 
+    const acknowledge = Effect.suspend(() =>
+      synchronize && !active
+        ? sent(Checked.make({ cursor: reached, drained: false }), reached)
+        : Effect.void
+    );
+
+    const delivered = (fed: Fed) =>
+      Effect.andThen(acknowledge, () => sendFrame(fed));
+
     const resumes = (cause: Cause.Cause<E | DE>) =>
       (active || resumesUnconfirmed) &&
       !Cause.hasInterruptsOnly(cause) &&
@@ -142,9 +194,14 @@ export const pushed = <E, DE, R>(
         : Stream.unwrap(Effect.as(Effect.sleep(wait), open(reached)))
     ).pipe(
       Stream.runForEach(delivered),
-      Effect.catchCauseIf(resumes, (cause) =>
-        Effect.andThen(reported(cause), deliver(Failed.make({})))
-      ),
+      Effect.catchCauseIf(resumes, (cause) => {
+        catchingUp = synchronize;
+
+        return Effect.andThen(
+          reported(cause),
+          Effect.andThen(acknowledge, deliver(Failed.make({})))
+        );
+      }),
       Effect.andThen(waiting)
     );
 
@@ -162,7 +219,10 @@ export const pushed = <E, DE, R>(
       : Effect.raceFirst(Effect.forever(once), heartbeat);
   });
 
-interface QueueOptions<E> extends Pick<PushOptions, "positions"> {
+interface QueueOptions<E> extends Pick<
+  PushOptions,
+  "positions" | "synchronize"
+> {
   readonly ending: <R>(
     run: Effect.Effect<void, unknown, R>
   ) => Effect.Effect<void, E, R>;
@@ -173,7 +233,12 @@ export const queuedPush = <A, E>(
   open: (cursor: string | null) => Stream.Stream<Fed, unknown, unknown>,
   cursor: string | null,
   encode: (sent: Pushed) => Effect.Effect<A, unknown>,
-  { ending, positions, capacity = defaultCapacity }: QueueOptions<E>
+  {
+    ending,
+    positions,
+    synchronize,
+    capacity = defaultCapacity,
+  }: QueueOptions<E>
 ) =>
   Effect.gen(function* () {
     const queue = yield* Queue.bounded<A, E | Cause.Done>(capacity);
@@ -183,7 +248,7 @@ export const queuedPush = <A, E>(
       cursor,
       (sent) =>
         Effect.flatMap(encode(sent), (element) => Queue.offer(queue, element)),
-      { resumesUnconfirmed: true, positions }
+      { resumesUnconfirmed: true, positions, synchronize }
     ).pipe(
       ending,
       Queue.into(queue),

@@ -249,3 +249,11 @@ Provide one `Event.layerMemory` around the handlers and the surfaces serving the
 ## Watch in process
 
 Give `Action.client` the event implementations and call `watch(event, input, options)`. The stream authorizes the caller when it starts. It emits `Event.Received` values, including a `Gap` when occurrences were missed. To resume across watches, reuse a cursor store such as `Event.memoryCursors()` in `resume: { store }`. Use `onWatch` to observe reconnects and progress even when the watch has no occurrences to deliver. See `Event.WatchOptions` for signals and cursor keys and [Testing.md](Testing.md#test-events) for an in-process watch.
+
+## Keep a snapshot current
+
+For a view that must distinguish “connected” from “finished replaying”, use `synchronize: true` on the watch, not the `onWatch` observer. See [the room view](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/live.ts) and its [change source](node_modules/@gjermundgaraba/effect-actions/examples/live-rpc/src/chat/changes.ts). The snapshot and its cursor describe the same authorized view. Post notifications alone cannot keep this list current: a deletion must remove the row too.
+
+Fold changes in order. Keep showing the value as stale until the watch says it caught up, even if an occurrence has already arrived. On a gap, read a replacement snapshot **and its cursor** before subscribing again. A stream retry around the whole loop can run forever because each snapshot counts as progress. The example bounds repeated gaps by successful catch-up instead. Stop the old reader before changing identities.
+
+Upgrade HTTP and RPC servers first. Older servers that reject extra input fields refuse a synchronized stream before it opens. Automatic selection can use polling when a peer lacks stream support, but never treats invalid input as permission to try another mode. Use `mode: "poll"` explicitly during a rolling upgrade if the server already returns complete pages.

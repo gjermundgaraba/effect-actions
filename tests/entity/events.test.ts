@@ -818,29 +818,40 @@ describe("ActionEntity.client's watches", () => {
 
       return Effect.gen(function* () {
         const a = yield* ActionEntity.client(Ticker);
-        const received: number[] = [];
+        const received: Array<string | number> = [];
 
         ticks.push(1);
 
         const watched = yield* Effect.forkScoped(
-          a.watch(Ticked, { room: "a" }, { cursor: "0" }).pipe(
-            signedIn("alice"),
-            Stream.take(2),
-            Stream.runForEach((item) =>
-              Effect.sync(() => {
-                received.push(item._tag === "Occurrence" ? item.data.at : -1);
-              })
+          a
+            .watch(Ticked, { room: "a" }, { cursor: "0", synchronize: true })
+            .pipe(
+              signedIn("alice"),
+              Stream.take(6),
+              Stream.runForEach((item) =>
+                Effect.sync(() => {
+                  received.push(
+                    item._tag === "Occurrence" ? item.data.at : item._tag
+                  );
+                })
+              )
             )
-          )
         );
 
-        yield* eventually(() => received.length === 1);
+        yield* eventually(() => received.includes("CaughtUp"));
 
         ticks.push(2);
 
         yield* Fiber.join(watched);
 
-        expect(received).toStrictEqual([1, 2]);
+        expect(received).toStrictEqual([
+          "CatchingUp",
+          1,
+          "CaughtUp",
+          "CatchingUp",
+          2,
+          "CaughtUp",
+        ]);
         expect(counted).toMatchObject({ hooked: 1, unhooked: 0 });
       }).pipe(Effect.scoped, Effect.provide(server));
     },

@@ -20,20 +20,22 @@ vp test examples/live-rpc
 ```text
 src/
 ├── chat/
-│   ├── Chat.ts        contract: schemas, errors, actions, MessagePosted, the room header and its default
+│   ├── Chat.ts        contract: schemas, errors, actions, MessagePosted, MessageChanged, the room header and its default
 │   ├── store.ts       MessageStore, the service the handlers call, and its Layer
 │   ├── room.ts        CurrentRoom, and the RPC middleware providing it per message
 │   ├── authorize.ts   the one authorization rule: a member of the room
-│   ├── handlers.ts    Action.implement: contract to store, a post notifying its room
+│   ├── handlers.ts    Action.implement: contract to store, a post or removal notifying its room
+│   ├── changes.ts    MessageChanged: replacements and removals since a snapshot
 │   └── events.ts      Event.implement: MessagePosted read from the store, keyed by room
 ├── identity/
 │   ├── Identity.ts    contract: CurrentMember and the Login descriptor
 │   ├── members.ts     the demo members
 │   └── verifier.ts    Authentication.layer: tokens to members, server only
-├── Rpc.ts             the RPC binding of every action and MessagePosted
+├── Rpc.ts             the RPC binding of every action and event
 ├── routes.ts          the rpcs, authenticated and with their middleware, not yet on a protocol
 ├── server.ts          entrypoint: the rpcs over a WebSocket at /rpc, its messages bounded, one Events
 ├── browser.ts         client module: the connection and the chat, as one Effect program
+├── live.ts            a snapshot and synchronized watch as one cancellable room view
 ├── page.ts            the same chat as promises, for a page that is not one
 └── client.ts          entrypoint: that client, run from Node
 test/
@@ -66,3 +68,12 @@ test/
 | A handler notifying the room it posted to | `src/chat/handlers.ts` |
 | A page watching a room, its headers on the stream, across drops | `src/browser.ts`, `src/page.ts` |
 | Testing a watch in process, over RPC, and over a real WebSocket | `test/chat/chat.test.ts`, `test/routes.test.ts`, `test/server.test.ts` |
+
+## A live room instead of post notifications
+
+A post notification cannot remove a deleted message. [followRoom](src/live.ts) starts from a snapshot of the authorized room and watches [changes](src/chat/changes.ts) at its cursor. The [in-memory store](src/chat/store.ts) saves only the last ten changed ids, not the text of deleted messages. A change supplies the message as it is now or removes it. This is a list, not a transcript of every edit. A real store must read the list and cursor together and commit a change and its position together.
+
+Treat every view with `current: false` as provisional. A gap clears the list, then the reader takes a replacement snapshot after the watch ends. A second gap before catching up fails with `RepeatedGap`. On exit, including a refusal, `null` clears the view.
+
+- [Two readers on one scoped socket](test/server.test.ts): interrupt one without closing the other, then reconnect with no changes.
+- [Replay, a gap and a change of account](test/routes.test.ts): await interruption of the old reader before starting the next one. Its reload must not write to the new member's screen.

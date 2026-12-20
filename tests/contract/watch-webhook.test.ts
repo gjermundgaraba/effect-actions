@@ -125,6 +125,26 @@ const ids = (received: Iterable<Event.Received<Event.Any>>) =>
   );
 
 describe("a watch by webhook", () => {
+  it.effect("rejects synchronization before registering a callback", () =>
+    Effect.gen(function* () {
+      const server = makeServer();
+
+      const refusal = yield* watching(transportOf(server), {
+        mode: delivery,
+        synchronize: true,
+      }).pipe(
+        Stream.runDrain,
+        Effect.flip,
+        Effect.provide(receivingOf(server))
+      );
+
+      expect(refusal).toMatchObject({
+        reason: { _tag: "Unsupported", feature: "synchronize" },
+      });
+      expect(server.registered).toBe(0);
+    })
+  );
+
   it.effect(
     "subscribes its url with its watch's id, and keeps each grant's position behind what was accepted before it",
     () =>

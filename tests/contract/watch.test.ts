@@ -19,6 +19,7 @@ import { TestClock } from "effect/testing";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import { Checked } from "../../src/contract/occurrence.js";
+import { Failed, readOn } from "../../src/contract/push.js";
 import { watching } from "../../src/contract/watch.js";
 import type { Transport } from "../../src/contract/watch.js";
 
@@ -169,7 +170,7 @@ describe("a watch's reconnects", () => {
       Effect.gen(function* () {
         const opened: number[] = [];
 
-        const transport: Transport<Blip, never> = {
+        const transport: Transport<Blip | Event.SubscriptionError, never> = {
           name: Changed.name,
           poll: () => Effect.die("A streamed watch polled"),
           stream: () =>
@@ -177,11 +178,16 @@ describe("a watch's reconnects", () => {
               Effect.map(Clock.currentTimeMillis, (now) => {
                 opened.push(now);
 
-                return opened.length === 3
-                  ? Stream.make(occurrence("u1")).pipe(
-                      Stream.concat(Stream.fail(new Blip()))
-                    )
-                  : Stream.fail(new Blip());
+                const frame =
+                  opened.length === 3 ? occurrence("u1") : Failed.make({});
+
+                return Stream.make(
+                  Checked.make({ cursor: null, drained: false }),
+                  frame
+                ).pipe(
+                  Stream.concat(Stream.fail(new Blip())),
+                  readOn("RPC", Changed.name, true)
+                );
               })
             ),
           transient: Predicate.isTagged("Blip"),
@@ -193,6 +199,7 @@ describe("a watch's reconnects", () => {
 
         const watched = yield* watching(transport, {
           mode: "stream",
+          synchronize: true,
           reconnect: Schedule.recurs(2),
           resume: { store },
           onWatch: (signal) =>
@@ -203,7 +210,9 @@ describe("a watch's reconnects", () => {
         }).pipe(
           Stream.runForEach((item) =>
             Effect.sync(() => {
-              received.push(item._tag === "Gap" ? "gap" : item.eventId);
+              received.push(
+                item._tag === "Occurrence" ? item.eventId : item._tag
+              );
             })
           ),
           Effect.provide(Logger.layer([])),
@@ -211,11 +220,13 @@ describe("a watch's reconnects", () => {
           Effect.forkChild
         );
 
-        yield* TestClock.adjust("2 minutes");
+        yield* TestClock.adjust("10 seconds");
+
+        expect(opened).toStrictEqual([0, 1000, 3000, 4000, 6000]);
 
         const exit = yield* Fiber.join(watched);
 
-        expect(received).toStrictEqual(["u1"]);
+        expect(received).toStrictEqual(["CatchingUp", "u1"]);
         expect(signals).toStrictEqual([
           "retry",
           "retry",
@@ -225,7 +236,6 @@ describe("a watch's reconnects", () => {
           "exhausted",
         ]);
         expect(yield* store.get(Changed.name)).toBe("u1");
-        expect(opened).toStrictEqual([0, 1000, 3000, 4000, 6000]);
         expect(Exit.findErrorOption(exit)).toStrictEqual(
           Option.some(new Blip())
         );

@@ -3,12 +3,14 @@ import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionRpc from "@gjermundgaraba/effect-actions/ActionRpc";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { Effect, Fiber, Layer, Stream } from "effect";
+import { Effect, Fiber, Latch, Layer, Queue, Stream } from "effect";
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
 import { TestClock } from "effect/testing";
 
 import { MessagePosted, roomHeader } from "../src/chat/Chat.js";
 import { MessageStore } from "../src/chat/store.js";
+import { followRoom, RepeatedGap } from "../src/live.js";
+import type { View } from "../src/live.js";
 import { rpc } from "../src/routes.js";
 import { Rpc } from "../src/Rpc.js";
 
@@ -161,6 +163,130 @@ describe("the chat, over RPC", () => {
 
         expect(refused).toBeInstanceOf(Action.Forbidden);
         expect(refused).toMatchObject({ message: "Not a member of ops." });
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "replaces an expired snapshot, replaying changes made during the reload before going current",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* ActionRpc.client(Rpc);
+        const expired = yield* client.snapshot().pipe(as("ada"));
+
+        const posts = yield* Effect.forEach(
+          Array.from({ length: 11 }, (_, index) => String(index)),
+          (text) => client.postMessage({ text }).pipe(as("ada"))
+        );
+
+        let first = true;
+
+        const snapshot = Effect.fnUntraced(function* () {
+          if (first) {
+            first = false;
+
+            return expired;
+          }
+
+          const fresh = yield* client.snapshot();
+          yield* client.postMessage({ text: "During reload" });
+
+          return fresh;
+        });
+
+        const views = yield* Queue.unbounded<View | null>();
+
+        const reader = yield* followRoom(
+          { watch: client.watch, snapshot },
+          "lobby",
+          "ada",
+          (view) => Queue.offer(views, view).pipe(Effect.asVoid)
+        ).pipe(Effect.forkChild);
+
+        const messages = [
+          ...posts,
+          { id: 12, text: "During reload", author: "ada" },
+        ];
+
+        expect(yield* Queue.takeN(views, 5)).toStrictEqual([
+          { current: false, messages: [] },
+          { current: false, messages: [] },
+          { current: false, messages: posts },
+          { current: false, messages },
+          { current: true, messages },
+        ]);
+        yield* Fiber.interrupt(reader);
+
+        const failed = yield* Effect.flip(
+          followRoom(
+            { watch: client.watch, snapshot: () => Effect.succeed(expired) },
+            "lobby",
+            "ada",
+            () => Effect.void
+          )
+        );
+
+        expect(failed).toBeInstanceOf(RepeatedGap);
+      }).pipe(Effect.provide(served))
+  );
+
+  it.effect(
+    "cancels an in-flight reload before switching to a member refused the room",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* ActionRpc.client(Rpc);
+
+        const post = yield* client
+          .postMessage({ text: "Private" })
+          .pipe(as("ada"), inRoom("ops"));
+
+        const reloading = yield* Latch.make();
+        const release = yield* Latch.make();
+        let first = true;
+
+        const snapshot = Effect.fnUntraced(function* () {
+          const state = yield* client.snapshot();
+
+          if (first) {
+            first = false;
+
+            return { ...state, cursor: "before restart" };
+          }
+
+          yield* reloading.open;
+          yield* release.await;
+
+          return state;
+        });
+
+        const views: Array<View | null> = [];
+
+        const show = (view: View | null) =>
+          Effect.sync(() => {
+            views.push(view);
+          });
+
+        const ada = yield* followRoom(
+          { watch: client.watch, snapshot },
+          "ops",
+          "ada",
+          show
+        ).pipe(Effect.forkChild);
+
+        yield* reloading.await;
+        yield* Fiber.interrupt(ada);
+
+        const refused = yield* Effect.flip(
+          followRoom(client, "ops", "grace", show)
+        );
+
+        expect(refused).toBeInstanceOf(Action.Forbidden);
+        yield* release.open;
+        expect(views).toStrictEqual([
+          { current: false, messages: [post] },
+          { current: false, messages: [] },
+          null,
+          null,
+        ]);
       }).pipe(Effect.provide(served))
   );
 });

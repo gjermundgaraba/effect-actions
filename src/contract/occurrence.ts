@@ -14,6 +14,7 @@ export const Gap = Schema.TaggedStruct("Gap", {
 export type Gap = typeof Gap.Type;
 
 export const Checked = Schema.TaggedStruct("Checked", {
+  drained: Schema.optional(Schema.Boolean),
   cursor: Schema.NullOr(Schema.String),
 });
 

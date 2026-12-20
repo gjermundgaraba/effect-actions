@@ -65,6 +65,11 @@ export const watchOverRpc = Effect.gen(function* () {
   >();
   expectTypeOf<Stream.Services<typeof watching>>().toBeNever();
 
+  const replay = rpc.watch(Ticked, undefined, { synchronize: true });
+  expectTypeOf<Stream.Success<typeof replay>>().toEqualTypeOf<
+    Event.Received<typeof Ticked> | Event.CatchingUp | Event.CaughtUp
+  >();
+
   // @ts-expect-error -- Its input is the event's.
   void rpc.watch(Watched, { id: 1 });
   void rpc.watch(

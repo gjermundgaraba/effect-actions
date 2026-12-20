@@ -5,6 +5,7 @@ import type { ErasedValue } from "../contract/codec.js";
 import * as Event from "../contract/Event.js";
 import { fedOf } from "../contract/pages.js";
 import type { Fed, Page } from "../contract/pages.js";
+import { synchronizationUnsupported } from "../contract/push.js";
 import type { AnySubscription, Pushed } from "../contract/push.js";
 import { Receiving, webhookFed } from "../contract/receiving.js";
 import type {
@@ -75,31 +76,55 @@ export const transportOf = <R>(
         };
 
   const read = (
-    sent: Stream.Stream<Pushed, unknown>
+    sent: Stream.Stream<Pushed, unknown>,
+    synchronize?: boolean
   ): Stream.Stream<Fed, unknown> =>
     sent.pipe(
       Stream.catchIf(Predicate.isTagged("Retry"), () => Stream.empty),
-      receivedFrom("HTTP", event.name)
+      receivedFrom("HTTP", event.name, synchronize)
     );
+
+  let firstPage: Page | undefined;
 
   return {
     name: event.name,
-    poll: (cursor) => answered(poll({ payload: { input, cursor } })),
-    stream: (cursor) =>
+    poll: (cursor) => {
+      if (firstPage === undefined) {
+        return answered(poll({ payload: { input, cursor } }));
+      }
+
+      const page = firstPage;
+      firstPage = undefined;
+
+      return Effect.succeed(page);
+    },
+    stream: (cursor, synchronize = false) =>
       Stream.unwrap(
-        answered(stream({ payload: { input, cursor } })).pipe(
-          Effect.map((answer) =>
-            Stream.isStream(answer)
-              ? read(answer)
-              : Stream.fromIterable(
-                  fedOf({
-                    items: answer.events,
-                    truncated: answer.truncated,
-                    from: cursor,
-                    to: answer.cursor ?? cursor,
-                  })
-                )
-          )
+        answered(
+          stream({
+            payload: { input, cursor, ...(synchronize ? { synchronize } : {}) },
+          })
+        ).pipe(
+          Effect.map((answer) => {
+            if (Stream.isStream(answer)) {
+              return read(answer, synchronize);
+            }
+
+            if (synchronize) {
+              firstPage = answer;
+
+              return Stream.fail(synchronizationUnsupported(event.name));
+            }
+
+            return Stream.fromIterable(
+              fedOf({
+                items: answer.events,
+                truncated: answer.truncated,
+                from: cursor,
+                to: answer.cursor ?? cursor,
+              })
+            );
+          })
         )
       ),
     webhook: webhooks,

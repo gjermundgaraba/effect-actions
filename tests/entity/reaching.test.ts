@@ -213,8 +213,8 @@ describe("ActionEntity.reaching on a TestRunner", () => {
         yield* http.post({ room: "a", text: "two" });
 
         const streamed = yield* http
-          .watch(Posted, { room: "a" }, { cursor: fromA })
-          .pipe(Stream.take(2), Stream.runCollect);
+          .watch(Posted, { room: "a" }, { cursor: fromA, synchronize: true })
+          .pipe(Stream.take(4), Stream.runCollect);
 
         const polled = yield* http
           .watch(Posted, { room: "a" }, { cursor: fromA, mode: "poll" })
@@ -228,7 +228,12 @@ describe("ActionEntity.reaching on a TestRunner", () => {
           .watch(Posted, { room: "b" }, { cursor: fromB, mode: "poll" })
           .pipe(Stream.take(1), Stream.runCollect);
 
-        expect(textsOf(streamed)).toStrictEqual(["one", "two"]);
+        expect(streamed).toMatchObject([
+          { _tag: "CatchingUp" },
+          { _tag: "Occurrence", data: { text: "one" } },
+          { _tag: "Occurrence", data: { text: "two" } },
+          { _tag: "CaughtUp" },
+        ]);
         expect(textsOf(polled)).toStrictEqual(["one", "two"]);
         expect(textsOf(viaMcp)).toStrictEqual(["one", "two"]);
         expect(textsOf(other)).toStrictEqual(["elsewhere"]);

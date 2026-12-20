@@ -45,6 +45,7 @@ const trustingPersisted = Webhook.layer({
 
 const delivery = Webhook.delivery({ baseUrl: "https://notifier.example.com" });
 
+declare const synchronize: boolean;
 declare const either: "poll" | Event.WebhookDelivery;
 
 export const watchOverHttp = Effect.gen(function* () {
@@ -53,10 +54,27 @@ export const watchOverHttp = Effect.gen(function* () {
   );
 
   const delivered = http.watch(Watched, { id: "a" }, { mode: delivery });
-  const chosen = http.watch(Watched, { id: "a" }, { mode: either });
-  const polled = http.watch(Watched, { id: "a" }, { mode: "poll" });
+
+  const chosen = http.watch(
+    Watched,
+    { id: "a" },
+    { mode: either, synchronize }
+  );
+
+  const polled = http.watch(
+    Watched,
+    { id: "a" },
+    { mode: "poll", synchronize: false }
+  );
+
+  expectTypeOf<Stream.Success<typeof polled>>().toEqualTypeOf<
+    Event.Received<typeof Watched>
+  >();
 
   expectTypeOf<Stream.Services<typeof delivered>>().toEqualTypeOf<Receiving>();
+  expectTypeOf<Stream.Success<typeof chosen>>().toEqualTypeOf<
+    Event.Received<typeof Watched> | Event.CatchingUp | Event.CaughtUp
+  >();
   expectTypeOf<Stream.Services<typeof chosen>>().toEqualTypeOf<Receiving>();
   expectTypeOf<Stream.Services<typeof polled>>().toBeNever();
 });
@@ -65,10 +83,13 @@ export const watchOverMcp = Effect.gen(function* () {
   const mcp = yield* ActionMcp.client([Watched], { authentication: Login });
 
   const delivered = mcp.watch(Watched, { id: "a" }, { mode: delivery });
-  const chosen = mcp.watch(Watched, { id: "a" }, { mode: either });
+  const chosen = mcp.watch(Watched, { id: "a" }, { mode: either, synchronize });
   const streamed = mcp.watch(Watched, { id: "a" });
 
   expectTypeOf<Stream.Services<typeof delivered>>().toEqualTypeOf<Receiving>();
+  expectTypeOf<Stream.Success<typeof chosen>>().toEqualTypeOf<
+    Event.Received<typeof Watched> | Event.CatchingUp | Event.CaughtUp
+  >();
   expectTypeOf<Stream.Services<typeof chosen>>().toEqualTypeOf<Receiving>();
   expectTypeOf<Stream.Services<typeof streamed>>().toBeNever();
 });

@@ -326,7 +326,15 @@ expectTypeOf(room.watch(Changed, { room: "a" })).toEqualTypeOf<
   >
 >();
 
-room.watch(Changed, { room: "a" }, { mode: "poll" });
+const replay = room.watch(
+  Changed,
+  { room: "a" },
+  { mode: "poll", synchronize: true }
+);
+
+expectTypeOf<Stream.Success<typeof replay>>().toEqualTypeOf<
+  Event.Received<typeof Changed> | Event.CatchingUp | Event.CaughtUp
+>();
 
 // @ts-expect-error -- an entity serves its events by poll alone.
 room.watch(Changed, { room: "a" }, { mode: "stream" });

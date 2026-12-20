@@ -142,6 +142,50 @@ describe("ActionRpc.socketClient", () => {
       })
   );
 
+  it.live("resumes a synchronized stream on a new socket after a drop", () =>
+    Effect.gen(function* () {
+      const log = makeMessages();
+
+      const received = yield* HttpServer.addressFormattedWith((address) =>
+        Effect.gen(function* () {
+          let connection: WebSocket | undefined;
+
+          const client = yield* ActionRpc.socketClient(Feed, {
+            url: `${address.replace(/^http/u, "ws")}/rpc`,
+            webSocket: (url) => {
+              connection = new globalThis.WebSocket(url);
+
+              return connection;
+            },
+          });
+
+          return yield* client
+            .watch(Posted, {}, { mode: "stream", synchronize: true })
+            .pipe(
+              Stream.tap((item) =>
+                Effect.sync(() => {
+                  if (item._tag === "CaughtUp" && item.cursor === "0") {
+                    connection?.close(3001);
+                    log.post("general", "while away");
+                  }
+                })
+              ),
+              Stream.take(5),
+              Stream.runCollect
+            );
+        }).pipe(Effect.scoped)
+      ).pipe(Effect.provide(serving(log, [])));
+
+      expect(received).toMatchObject([
+        { _tag: "CatchingUp" },
+        { _tag: "CaughtUp", cursor: "0" },
+        { _tag: "CatchingUp" },
+        { _tag: "Occurrence", data: { text: "while away" } },
+        { _tag: "CaughtUp", cursor: "1" },
+      ]);
+    })
+  );
+
   it.live("writes its messages with the serialization it is given", () =>
     Effect.gen(function* () {
       const log = makeMessages();

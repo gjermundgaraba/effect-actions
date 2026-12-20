@@ -20,7 +20,12 @@ import type { Feed } from "../contract/feed.js";
 import type { Entry } from "../contract/implementation.js";
 import { rpcPageOf } from "../contract/pages.js";
 import type { Reporting, Progressed } from "../contract/progress.js";
-import { PushedOf, queuedPush, SubscriptionOf } from "../contract/push.js";
+import {
+  PushedOf,
+  queuedPush,
+  StreamSubscriptionOf,
+  SubscriptionOf,
+} from "../contract/push.js";
 import { concealed, reported } from "../contract/reported.js";
 import { servedOf } from "../contract/serving.js";
 import {
@@ -239,16 +244,17 @@ const subscriptionHandlerOf = (
   steps: readonly Step[],
   error: Schema.Union<Action.Errors>
 ) => {
-  const decode = decodeInput({ input: SubscriptionOf(feed.event) });
+  const decode = decodeInput({ input: StreamSubscriptionOf(feed.event) });
   const encode = Schema.encodeEffect(Schema.toCodecJson(PushedOf(feed.event)));
   const boundary = callBoundaryOf(error);
 
   return servedCall(steps, boundary, (payload) =>
     Effect.gen(function* () {
-      const { input, cursor } = yield* decode(payload);
+      const { input, cursor, synchronize } = yield* decode(payload);
       const { stream: open } = yield* feed.open(input);
 
       return yield* queuedPush(open, cursor, encode, {
+        synchronize,
         ending: boundary,
         positions: "heartbeat",
       });

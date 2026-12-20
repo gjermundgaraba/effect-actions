@@ -5,6 +5,7 @@ import {
   Effect,
   Predicate,
   Queue,
+  Result,
   Schedule,
   Schema,
   Stream,
@@ -16,6 +17,7 @@ import * as Event from "./Event.js";
 import { Checked, Gap } from "./occurrence.js";
 import { paged } from "./pages.js";
 import type { Fed, Page } from "./pages.js";
+import { synchronizationUnsupported } from "./push.js";
 import { watchParameter } from "./receiving.js";
 import type { Delivered, Receiving } from "./receiving.js";
 import { makeRecent } from "./recent.js";
@@ -45,7 +47,11 @@ export interface Transport<E, R> {
     cursor: string | null,
     watch?: string
   ) => Effect.Effect<Page, E, R>;
-  readonly stream: (cursor: string | null) => Stream.Stream<Fed, E, R>;
+  readonly pollOnly?: boolean;
+  readonly stream: (
+    cursor: string | null,
+    synchronize?: boolean
+  ) => Stream.Stream<Fed, E, R>;
   readonly webhook?: WebhookTransport<E, R> | undefined;
   readonly transient: (error: E) => boolean;
 }
@@ -54,7 +60,10 @@ const reconnectDelay = Duration.seconds(1);
 
 const maxReconnectDelay = Duration.seconds(30);
 
-type Reconnection = Pick<Event.WatchOptions, "reconnect" | "onWatch">;
+type Reconnection = Pick<
+  Event.WatchOptions<never, boolean>,
+  "reconnect" | "onWatch" | "synchronize"
+>;
 
 const observe = (
   { onWatch }: Reconnection,
@@ -102,8 +111,8 @@ const pushRefused = Predicate.compose(
   isSubscriptionError,
   ({ reason }) =>
     Predicate.isTagged(reason, "Unsupported") &&
-    reason.feature === "deliveryMode" &&
-    reason.value === "push"
+    ((reason.feature === "deliveryMode" && reason.value === "push") ||
+      reason.feature === "synchronize")
 );
 
 const reconnecting = <E, R>(
@@ -115,17 +124,52 @@ const reconnecting = <E, R>(
 ): Stream.Stream<Fed, E, R> => {
   let at = cursor;
 
-  const once = Stream.suspend(() => open(at)).pipe(
-    Stream.tap((fed) =>
-      Effect.sync(() => {
-        at = fed.cursor ?? at;
-      })
-    )
-  );
-
   const retryable = Predicate.or(transient, isUnavailable);
+  let current = false;
+
+  const interrupted = Stream.succeed<Fed>({
+    ...Checked.make({ cursor: null }),
+    interrupted: true,
+  });
+
+  const attempt = Stream.suspend(() => open(at));
+
+  const once =
+    options.synchronize === true
+      ? attempt.pipe(
+          Stream.concat(interrupted),
+          Stream.catchIf(retryable, (error) =>
+            Stream.concat(interrupted, Stream.fail(error))
+          )
+        )
+      : attempt;
 
   const reopened = once.pipe(
+    Stream.filterMapEffect((fed) =>
+      Effect.sync((): Result.Result<Fed, Fed> => {
+        at = fed.cursor ?? at;
+
+        if (options.synchronize !== true || fed._tag !== "Checked") {
+          return Result.succeed(fed);
+        }
+
+        if (fed.interrupted === true) {
+          if (!current) {
+            return Result.fail(fed);
+          }
+
+          current = false;
+        } else if (fed.drained === true) {
+          if (current) {
+            return Result.succeed(Checked.make({ cursor: fed.cursor }));
+          }
+
+          current = true;
+        }
+
+        return Result.succeed(fed);
+      })
+    ),
     Stream.repeat(Schedule.spaced(reconnectDelay)),
     Stream.retry(afterFailures(retryable, options)),
     Stream.tapError((error) =>
@@ -232,15 +276,29 @@ const delivered = <E, R>(
   );
 };
 
-export const watching = <E, R, SE = never>(
-  transport: Transport<E, R>,
-  options: Event.WatchOptions<SE> = {}
-): Stream.Stream<
-  Event.Received<Event.Any>,
-  E | SE | Event.SubscriptionError | Schema.SchemaError,
+type Watched = WatchResult<Event.Any>;
+
+const catchingUp: Event.CatchingUp = { _tag: "CatchingUp" };
+
+type WatchStream<A, E, R> = Stream.Stream<
+  A,
+  E | Event.SubscriptionError | Schema.SchemaError,
   R
-> => {
-  const { cursor: given, mode, resume } = options;
+>;
+
+export function watching<E, R, SE = never>(
+  transport: Transport<E, R>,
+  options?: Event.WatchOptions<SE>
+): WatchStream<Event.Received<Event.Any>, E | SE, R>;
+export function watching<E, R, SE = never>(
+  transport: Transport<E, R>,
+  options?: Event.WatchOptions<SE, boolean>
+): WatchStream<Watched, E | SE, R>;
+export function watching<E, R, SE = never>(
+  transport: Transport<E, R>,
+  options: Event.WatchOptions<SE, boolean> = {}
+): WatchStream<Watched, E | SE, R> {
+  const { cursor: given, mode, resume, synchronize = false } = options;
   const { transient } = transport;
   const polled = polling(transport, transient, options);
 
@@ -319,10 +377,13 @@ export const watching = <E, R, SE = never>(
 
     const handled = Effect.fnUntraced(function* (
       fed: Fed
-    ): Effect.fn.Return<ReadonlyArray<Event.Received<Event.Any>>, SE> {
+    ): Effect.fn.Return<readonly Watched[], SE> {
       const isNew = Predicate.isTagged(fed, "Occurrence") && fresh(fed.eventId);
 
-      if (isNew || Predicate.isTagged(fed, "Checked")) {
+      if (
+        isNew ||
+        (fed._tag === "Checked" && (!synchronize || fed.interrupted !== true))
+      ) {
         yield* observe(options, "progress");
       }
 
@@ -330,7 +391,15 @@ export const watching = <E, R, SE = never>(
       keptOnNextPull = null;
 
       if (Predicate.isTagged(fed, "Checked")) {
+        if (synchronize && fed.interrupted === true) {
+          return [catchingUp];
+        }
+
         yield* keep(fed.cursor);
+
+        if (synchronize && fed.drained === true) {
+          return [{ _tag: "CaughtUp", cursor: fed.cursor }];
+        }
 
         return [];
       }
@@ -349,25 +418,37 @@ export const watching = <E, R, SE = never>(
         ? Effect.succeed(given ?? null)
         : Effect.map(resume.store.get(key), (kept) => kept ?? null);
 
-    return Stream.unwrap(
+    const source = Stream.unwrap(
       Effect.map(start, (cursor) => {
         if (Predicate.isTagged(mode, "WebhookDelivery")) {
-          return webhooked(mode, cursor);
+          return synchronize
+            ? Stream.fail(synchronizationUnsupported(transport.name))
+            : webhooked(mode, cursor);
         }
 
-        if (mode === "poll") {
+        if (synchronize && transport.pollOnly === true && mode === "stream") {
+          return Stream.fail(synchronizationUnsupported(transport.name));
+        }
+
+        if (mode === "poll" || (synchronize && transport.pollOnly === true)) {
           return polled(cursor);
         }
 
         return reconnecting(
           transient,
           options,
-          transport.stream,
+          (at) => transport.stream(at, synchronize),
           cursor,
           mode === "stream" ? undefined : polled
         );
       })
-    ).pipe(
+    );
+
+    const frames = synchronize
+      ? Stream.takeUntil(source, (fed) => fed._tag === "Gap")
+      : source;
+
+    const received = frames.pipe(
       Stream.rechunk(1),
       Stream.mapEffect(handled),
       Stream.catchCause((cause) =>
@@ -380,16 +461,31 @@ export const watching = <E, R, SE = never>(
       ),
       Stream.flattenIterable
     );
+
+    return synchronize
+      ? Stream.concat(Stream.succeed(catchingUp), received)
+      : received;
   });
-};
+}
 
 export type WatchArgs<
   E extends Event.Any,
   SE,
-  O extends Event.WatchOptions<unknown> = Event.WatchOptions<SE>,
+  O extends Event.WatchOptions<unknown, boolean>,
 > = {} extends E["input"]["Encoded"]
-  ? [input?: E["input"]["Type"], options?: O & Event.WatchOptions<SE>]
-  : [input: E["input"]["Type"], options?: O & Event.WatchOptions<SE>];
+  ? [input?: E["input"]["Type"], options?: O & Event.WatchOptions<SE, boolean>]
+  : [input: E["input"]["Type"], options?: O & Event.WatchOptions<SE, boolean>];
+
+export type WatchResult<
+  W extends Event.Any,
+  O = Event.WatchOptions<unknown, boolean>,
+> =
+  | Event.Received<W>
+  | (O extends { readonly synchronize?: infer S }
+      ? S extends true
+        ? Event.CatchingUp | Event.CaughtUp
+        : never
+      : never);
 
 export type WatchRequirement<O> = O extends { readonly mode?: infer M }
   ? [Extract<M, Event.WebhookDelivery>] extends [never]

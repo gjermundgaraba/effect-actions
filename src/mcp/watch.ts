@@ -17,7 +17,7 @@ import type * as Event from "../contract/Event.js";
 import { defaultNextPoll } from "../contract/feed.js";
 import { Checked, Gap, untaggedOccurrenceOf } from "../contract/occurrence.js";
 import type { Fed, Page } from "../contract/pages.js";
-import { Failed } from "../contract/push.js";
+import { Failed, synchronizationUnsupported } from "../contract/push.js";
 import type { Pushed } from "../contract/push.js";
 import { Receiving, webhookFed } from "../contract/receiving.js";
 import { isTransientStatus } from "../contract/status.js";
@@ -111,7 +111,8 @@ const transient = Predicate.or(
 
 export const transportOf = <R>(
   watched: Watched<R>,
-  input: Schema.Json
+  input: Schema.Json,
+  synchronize?: boolean
 ): Transport<unknown, R | Receiving> => {
   const { name } = watched.event;
   const { event } = watched;
@@ -154,6 +155,13 @@ export const transportOf = <R>(
   const poll = (cursor: string | null): Effect.Effect<Page, unknown, R> =>
     Effect.gen(function* () {
       const result = yield* answered("events/poll", { cursor }, pollReplyOf);
+
+      if (
+        synchronize === true &&
+        (result.truncated === undefined || result.hasMore === undefined)
+      ) {
+        return yield* synchronizationUnsupported(name);
+      }
 
       return {
         events: yield* Effect.forEach(result.events, occurrenceOf),
@@ -254,5 +262,5 @@ export const transportOf = <R>(
     read: webhookFed(event),
   };
 
-  return { name, poll, stream, webhook, transient };
+  return { name, poll, pollOnly: true, stream, webhook, transient };
 };
