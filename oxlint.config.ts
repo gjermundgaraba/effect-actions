@@ -203,7 +203,10 @@ const lint: OxlintConfig = {
     },
     {
       files: ["src/contract/errors.ts"],
-      rules: { "require-unicode-regexp": "off" },
+      rules: {
+        "no-unused-private-class-members": "off",
+        "require-unicode-regexp": "off",
+      },
     },
     {
       files: ["src/contract/{push,subscribe}.ts"],
