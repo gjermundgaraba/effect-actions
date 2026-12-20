@@ -28,6 +28,15 @@ const probe = path.join(
 
 const cases = [
   {
+    name: "rejects prose on private declarations but allows public API docs",
+    files: {
+      "private.ts":
+        "/** A private value. */\nconst value = 1;\n\nexport const result = value;\n",
+      "public.ts": "/** A public value. */\nexport const result = 1;\n",
+    },
+    findings: ["private.ts: clanker(no-prose-comments)"],
+  },
+  {
     name: "rejects module mocking through the repository's test import",
     files: {
       "users.ts": "export const users = 1;\n",

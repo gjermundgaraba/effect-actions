@@ -82,7 +82,6 @@
     "ready": "vp check && vp test && vp run test:package"
   },
   "devDependencies": {
-    "@clanker-stuff/oxlint-config": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/tsgo": "catalog:",

@@ -183,9 +183,6 @@ settings:
 
 catalogs:
   default:
-    '@clanker-stuff/oxlint-config':
-      specifier: 0.6.1
-      version: 0.6.1
     '@effect/platform-node':
       specifier: 4.2.1
       version: 4.2.1
@@ -222,9 +219,6 @@ importers:
 
   .:
     devDependencies:
-      '@clanker-stuff/oxlint-config':
-        specifier: 'catalog:'
-        version: 0.6.1(@effect/tsgo@0.74.3)(ultracite@8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))))(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))
@@ -438,14 +432,6 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
-
-  '@clanker-stuff/oxlint-config@0.6.1':
-    resolution: {integrity: sha512-1S7bLe8daiqPEtQjMCeXGv6elPmkkzgHlTlGrtymvErbTUvuj0uAuDMM9s1UTR4kgXkZKfd+8KVLpsJUl/cv9g==}
-    engines: {node: '>=26.13.1'}
-    peerDependencies:
-      '@effect/tsgo': '>=0.67.1 <0.75.0'
-      ultracite: ^8.1.1
-      vite-plus: ^1.5.0
 
   '@effect/platform-node-shared@4.2.1':
     resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
@@ -2316,12 +2302,6 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.4
       sisteransi: 2.0.1
-
-  '@clanker-stuff/oxlint-config@0.6.1(@effect/tsgo@0.74.3)(ultracite@8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))))(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))':
-    dependencies:
-      '@effect/tsgo': 0.74.3
-      ultracite: 8.3.2(oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1)))
-      vite-plus: 1.9.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1)
 
   '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:

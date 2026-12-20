@@ -128,8 +128,8 @@ The readers are coding agents, and they read two ways. Each fact has one home, c
 
 ## Lint
 
-- `vp check` formats, lints and type checks the package; `vp check --fix` applies the fixes. Lint comes from `@clanker-stuff/oxlint-config` through `config()` in `oxlint.config.ts`, with this repository's overrides there; formatting from `oxfmt.config.ts`, which leaves AGENTS.md to `vp config`, since it rewrites its Vite+ block on every install. `vp install` patches Vite+'s Oxlint for the Effect rules through the root `prepare` script.
-- Every exception to the preset lives in `oxlint.config.ts`, scoped to the files it names. Fix the code rather than add a lint exception. The only inline suppressions are the `oxlint-disable-next-line typescript/no-unsafe-type-assertion` directives on casts at erased generic boundaries; add no others.
+- `vp check` formats, lints and type checks the package; `vp check --fix` applies the fixes. Lint comes from `oxlint.config.ts`; formatting from `oxfmt.config.ts`, which leaves AGENTS.md to `vp config`, since it rewrites its Vite+ block on every install. `vp install` patches Vite+'s Oxlint for the Effect rules through the root `prepare` script.
+- Every lint exception lives in `oxlint.config.ts`, scoped to the files it names. Fix the code rather than add a lint exception. The only inline suppressions are the `oxlint-disable-next-line typescript/no-unsafe-type-assertion` directives on casts at erased generic boundaries; add no others.
 - `oxlint.config.ts` also holds the import fences: a relative import in `src/` is a sibling, another domain's public module, the contract's or a shared private file, and `src/contract` imports nothing outside itself. `tools/oxlint/tests/configuration.test.ts` pins them.
 - Fix the owning cause, not the diagnostic's spelling. Do not hide findings through renaming, inference to `any`, casts, one-use helpers or excluded files. Preserve external-input and third-party boundary safety.
 - In `src/`, put consumer JSDoc on the declaration that ships, including private-module types, not its re-export.

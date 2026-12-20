@@ -8,7 +8,6 @@ updates:
     cooldown:
       default-days: 1
       exclude:
-        - "@clanker-stuff/*"
         - vite-plus
         - "@voidzero-dev/*"
         - oxlint
