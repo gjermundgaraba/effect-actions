@@ -465,24 +465,16 @@ export function watching<E, R, SE = never>(
 
 export type PlainWatch = Pick<Event.WatchOptions, "synchronize">;
 
-export type WatchArgs<
-  E extends Event.Any,
-  SE,
-  O extends Event.WatchOptions<unknown, boolean>,
-> = {} extends E["input"]["Encoded"]
-  ? [input?: E["input"]["Type"], options?: O & Event.WatchOptions<SE, boolean>]
-  : [input: E["input"]["Type"], options?: O & Event.WatchOptions<SE, boolean>];
+export type WatchArgs<E extends Event.Any, O> = {} extends E["input"]["Encoded"]
+  ? [input?: E["input"]["Type"], options?: O]
+  : [input: E["input"]["Type"], options?: O];
 
 export type WatchResult<
   W extends Event.Any,
-  O = Event.WatchOptions<unknown, boolean>,
+  S extends boolean | undefined = boolean,
 > =
   | Event.Received<W>
-  | (O extends { readonly synchronize?: infer S }
-      ? S extends true
-        ? Event.CatchingUp | Event.CaughtUp
-        : never
-      : never);
+  | (S extends true ? Event.CatchingUp | Event.CaughtUp : never);
 
 export type WatchRequirement<O> = O extends { readonly mode?: infer M }
   ? [Extract<M, Event.WebhookDelivery>] extends [never]

@@ -302,6 +302,48 @@ describe("a watch's reconnects", () => {
   );
 
   it.effect(
+    "bracket a duplicate-only replay after a clean reopen without reporting a retry",
+    () =>
+      Effect.gen(function* () {
+        const signals: string[] = [];
+
+        const page = Stream.make(
+          occurrence("u1"),
+          Checked.make({ cursor: "u1", drained: true })
+        );
+
+        const transport: Transport<never, never> = {
+          name: Changed.name,
+          poll: () => Effect.die("A streamed watch polled"),
+          stream: (cursor) =>
+            cursor === null ? page : Stream.concat(page, Stream.never),
+          transient: () => false,
+        };
+
+        const items: string[] = [];
+
+        const reader = yield* watching(transport, {
+          synchronize: true,
+          onWatch: recordIn(signals),
+        }).pipe(
+          Stream.runForEach((item) => recordIn(items)(item._tag)),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("1500 millis");
+        yield* Fiber.interrupt(reader);
+        expect(items).toStrictEqual([
+          "CatchingUp",
+          "Occurrence",
+          "CaughtUp",
+          "CatchingUp",
+          "CaughtUp",
+        ]);
+        expect(signals).not.toContain("retry");
+      })
+  );
+
+  it.effect(
     "report neither a clean reopen as a retry nor cancellation during backoff as exhaustion",
     () =>
       Effect.gen(function* () {

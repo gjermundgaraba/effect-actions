@@ -65,6 +65,9 @@ export const watchOverRpc = Effect.gen(function* () {
   >();
   expectTypeOf<Stream.Services<typeof watching>>().toBeNever();
 
+  // @ts-expect-error -- A valid cursor must not hide a misspelled synchronization option.
+  void rpc.watch(Ticked, undefined, { cursor: "0", synchronise: true });
+
   const replay = rpc.watch(Ticked, undefined, { synchronize: true });
   expectTypeOf<Stream.Success<typeof replay>>().toEqualTypeOf<
     Event.Received<typeof Ticked> | Event.CatchingUp | Event.CaughtUp

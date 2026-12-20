@@ -246,6 +246,10 @@ export interface Appended<E extends Any> {
   /**
    * More entries are ready past `through`: the subscriber reads again without waiting. Ignored on a
    * read that moved the cursor nowhere, which would read the same entries again at once forever.
+   *
+   * **Gotchas**
+   *
+   * - When filtering skips a whole intermediate page, advance `through` too. Otherwise a synchronized watch can report `CaughtUp` before the remaining entries.
    */
   readonly hasMore?: boolean | undefined;
 }

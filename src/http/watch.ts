@@ -119,6 +119,7 @@ export const transportOf = <R>(
             return Stream.fromIterable(
               fedOf({
                 items: answer.events,
+                hasMore: answer.hasMore,
                 truncated: answer.truncated,
                 from: cursor,
                 to: answer.cursor ?? cursor,

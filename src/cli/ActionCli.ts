@@ -243,7 +243,13 @@ type WatchServices<W extends Event.Any, R> = [W] extends [never]
 const watched = (
   event: Event.Any,
   client: Effect.Effect<
-    Pick<Client<AnyHttp, unknown, unknown>, "watch">,
+    {
+      readonly watch: (
+        event: Event.Any,
+        input: Event.Any["input"]["Type"],
+        options: Pick<Event.WatchOptions, "cursor">
+      ) => Stream.Stream<Event.Received<Event.Any>, unknown, unknown>;
+    },
     unknown,
     unknown
   >,

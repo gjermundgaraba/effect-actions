@@ -38,7 +38,7 @@ import { builtWith, selectFrom, servedOf } from "./serving.js";
 import type { Member, Offered, SelectedOf, Served } from "./serving.js";
 import type { Answer } from "./stream.js";
 import { watching } from "./watch.js";
-import type { PlainWatch, WatchArgs, WatchResult } from "./watch.js";
+import type { WatchArgs, WatchResult } from "./watch.js";
 
 type Method<A extends Action.Any, R> = Call<
   A,
@@ -70,12 +70,12 @@ export type Watch<
 > = <
   E extends Extract<Serving<App, Listed>, Event.Any>,
   SE = never,
-  const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
+  S extends boolean = false,
 >(
   event: E,
-  ...args: WatchArgs<E, SE, O>
+  ...args: WatchArgs<E, Event.WatchOptions<SE, S>>
 ) => Elements.Stream<
-  WatchResult<E, O>,
+  WatchResult<E, S>,
   Event.SubscriptionError | BuiltIn | SE,
   RequestOf<App, E>
 >;

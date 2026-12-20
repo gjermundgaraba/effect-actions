@@ -53,7 +53,7 @@ export type Fed =
 export const pollFloor = Duration.seconds(1);
 
 interface Delivered {
-  readonly hasMore?: boolean;
+  readonly hasMore: boolean;
   readonly items: ReadonlyArray<Event.Received<Event.Any>>;
   readonly truncated: boolean;
   readonly from: string | null;
@@ -70,7 +70,7 @@ export const fedOf = (delivered: Delivered): readonly Fed[] => [
   ...delivered.items,
   Checked.make({
     cursor: delivered.to,
-    drained: delivered.hasMore === false && !delivered.truncated,
+    drained: !delivered.hasMore && !delivered.truncated,
   }),
 ];
 

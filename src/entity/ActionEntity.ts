@@ -51,7 +51,7 @@ import { builderOf, servingOf } from "../contract/serving.js";
 import type { Member, Served } from "../contract/serving.js";
 import type { Answer } from "../contract/stream.js";
 import { polling } from "../contract/watch.js";
-import type { PlainWatch, WatchArgs, WatchResult } from "../contract/watch.js";
+import type { WatchArgs, WatchResult } from "../contract/watch.js";
 import { offersWebhook } from "../contract/webhooks.js";
 import type { WebhookHolder } from "../contract/webhooks.js";
 import * as ActionRpc from "../rpc/ActionRpc.js";
@@ -814,11 +814,14 @@ type Watching<B extends ActionRpc.Any> = [B["events"][number]] extends [never]
       readonly watch: <
         W extends B["events"][number],
         SE = never,
-        const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
+        S extends boolean = false,
       >(
         event: W,
-        ...args: WatchArgs<W, SE, O & { readonly mode?: "poll" | undefined }>
-      ) => Stream.Stream<WatchResult<W, O>, WatchError<W, B> | SE>;
+        ...args: WatchArgs<
+          W,
+          Event.WatchOptions<SE, S> & { readonly mode?: "poll" | undefined }
+        >
+      ) => Stream.Stream<WatchResult<W, S>, WatchError<W, B> | SE>;
     };
 
 /**

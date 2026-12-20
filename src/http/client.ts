@@ -142,9 +142,9 @@ type Watching<H extends AnyHttp, E, R> = [H["events"][number]] extends [never]
         const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
       >(
         event: W,
-        ...args: WatchArgs<W, SE, O>
+        ...args: WatchArgs<W, O & Event.WatchOptions<SE, boolean>>
       ) => Stream.Stream<
-        WatchResult<W, O>,
+        WatchResult<W, O["synchronize"]>,
         WatchError<W, H> | E | SE,
         R | WatchRequirement<O>
       >;
