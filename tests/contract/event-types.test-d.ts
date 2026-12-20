@@ -117,6 +117,26 @@ export const watchTypedByTheEventAndOwingItsSubscription = Effect.gen(
       Event.SubscriptionError | Action.BuiltIn | "unavailable"
     >();
 
+    const options: Event.WatchOptions<"unavailable", true> = {
+      synchronize: true,
+      resume: { store: unavailable, key: "changes" },
+    };
+
+    const replay = client.watch(Changed, undefined, options);
+    expectTypeOf(replay).toEqualTypeOf<
+      Stream.Stream<
+        Event.Received<typeof Changed> | Event.CatchingUp | Event.CaughtUp,
+        Event.SubscriptionError | Action.BuiltIn | "unavailable",
+        Tenant | CurrentActor
+      >
+    >();
+
+    const plain: Event.WatchOptions = { cursor: "1" };
+    const forwarded = client.watch(Ticked, undefined, plain);
+    expectTypeOf<Stream.Success<typeof forwarded>>().toEqualTypeOf<
+      Event.Received<typeof Ticked>
+    >();
+
     const own = client.watch(
       Ticked,
       {},

@@ -38,7 +38,7 @@ import { builtWith, selectFrom, servedOf } from "./serving.js";
 import type { Member, Offered, SelectedOf, Served } from "./serving.js";
 import type { Answer } from "./stream.js";
 import { watching } from "./watch.js";
-import type { WatchArgs } from "./watch.js";
+import type { WatchArgs, WatchResult } from "./watch.js";
 
 type Method<A extends Action.Any, R> = Call<
   A,
@@ -67,11 +67,15 @@ export type Client<
 export type Watch<
   App,
   Listed extends Contract = Extract<ContractOf<App>, Contract>,
-> = <E extends Extract<Serving<App, Listed>, Event.Any>, SE = never>(
+> = <
+  E extends Extract<Serving<App, Listed>, Event.Any>,
+  SE = never,
+  S extends boolean = false,
+>(
   event: E,
-  ...args: WatchArgs<E, SE>
+  ...args: WatchArgs<E, Event.WatchOptions<SE, S>>
 ) => Elements.Stream<
-  Event.Received<E>,
+  WatchResult<E, S>,
   Event.SubscriptionError | BuiltIn | SE,
   RequestOf<App, E>
 >;
@@ -153,8 +157,8 @@ export interface ClientOptions<A extends Contract> {
 type ErasedWatch = (
   event: Event.Any,
   input?: ErasedValue,
-  options?: Event.WatchOptions<unknown>
-) => Elements.Stream<Event.Received<Event.Any>, unknown, unknown>;
+  options?: Event.WatchOptions<unknown, boolean>
+) => Elements.Stream<WatchResult<Event.Any>, unknown, unknown>;
 
 const polledOn =
   (surface: string, name: string) =>
@@ -173,6 +177,7 @@ const polledOn =
             )
           ),
           {
+            interrupted: true,
             events: [],
             cursor,
             truncated: false,
@@ -205,17 +210,18 @@ const watcherOf =
                 "In process",
                 event.name
               )((cursor) => opened.poll(cursor)),
-              stream: (cursor) =>
+              stream: (cursor, synchronize) =>
                 Elements.unwrap(
                   Effect.map(
                     queuedPush(opened.stream, cursor, Effect.succeed, {
+                      synchronize,
                       ending: Function.identity,
                       positions: "watermark",
                       capacity: 1,
                     }),
                     (queue) => Elements.fromQueue(queue)
                   )
-                ).pipe(readOn("In process", event.name)),
+                ).pipe(readOn("In process", event.name, synchronize)),
             },
             options
           )

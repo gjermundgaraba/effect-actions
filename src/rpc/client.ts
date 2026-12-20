@@ -19,7 +19,7 @@ import {
   WebhookSubscriptionOf,
 } from "../contract/subscribe.js";
 import { watching } from "../contract/watch.js";
-import type { Transport } from "../contract/watch.js";
+import type { Transport, WatchResult } from "../contract/watch.js";
 import type { WebhookHolder } from "../contract/webhooks.js";
 import { isUnknownTag, polledTransportOf, streamingOf } from "./watch.js";
 import {
@@ -81,13 +81,19 @@ export const streamedTransport =
         ...polling(input),
         stream: streamingOf(
           event,
-          (cursor) =>
-            call.stream(event.name, { input, cursor }).pipe(
-              Stream.catchIf(isDeclared, (failure) =>
-                Stream.fromEffect(failed(failure))
+          (cursor, synchronize = false) =>
+            call
+              .stream(event.name, {
+                input,
+                cursor,
+                ...(synchronize ? { synchronize } : {}),
+              })
+              .pipe(
+                Stream.catchIf(isDeclared, (failure) =>
+                  Stream.fromEffect(failed(failure))
+                ),
+                Stream.mapEffect((json) => Effect.orDie(decode(json)))
               ),
-              Stream.mapEffect((json) => Effect.orDie(decode(json)))
-            ),
           silenceEnds
         ),
       });
@@ -282,8 +288,8 @@ export const methodsOf = (
     const watch = (
       event: Event.Any,
       input?: ErasedValue,
-      watchOptions?: Event.WatchOptions<unknown>
-    ): Stream.Stream<Event.Received<Event.Any>, unknown> => {
+      watchOptions?: Event.WatchOptions<unknown, boolean>
+    ): Stream.Stream<WatchResult<Event.Any>, unknown> => {
       const feed = transport(event, binding);
 
       return Stream.unwrap(

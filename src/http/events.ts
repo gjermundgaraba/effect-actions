@@ -8,7 +8,11 @@ import { Refusal } from "../contract/errors.js";
 import * as Event from "../contract/Event.js";
 import type { Feed } from "../contract/feed.js";
 import { pageOf } from "../contract/pages.js";
-import { PushedOf, queuedPush, SubscriptionOf } from "../contract/push.js";
+import {
+  PushedOf,
+  queuedPush,
+  StreamSubscriptionOf,
+} from "../contract/push.js";
 import type { AnySubscription } from "../contract/push.js";
 import { declared } from "../contract/status.js";
 import {
@@ -36,7 +40,7 @@ export const eventEndpointOf = (
   sent: ReturnType<typeof sentOf<Event.Any>> | typeof servedSent = sentOf(event)
 ) =>
   HttpApiEndpoint.post(event.name, path, {
-    payload: SubscriptionOf(event).pipe(HttpApiSchema.asJson()),
+    payload: StreamSubscriptionOf(event).pipe(HttpApiSchema.asJson()),
     success: [pageOf(event), sent],
     error: errors.map(declared),
   }).annotate(OpenApi.Description, event.description);
@@ -79,7 +83,7 @@ export const answering = (feed: Feed) => {
   const encode = Schema.encodeEffect(Schema.toCodecJson(PushedOf(feed.event)));
 
   return ({
-    payload: { input, cursor },
+    payload: { input, cursor, synchronize },
   }: {
     readonly payload: AnySubscription;
   }) =>
@@ -91,6 +95,7 @@ export const answering = (feed: Feed) => {
 
         return Stream.fromQueue(
           yield* queuedPush(open, cursor, encode, {
+            synchronize,
             ending: Function.identity,
             positions: "heartbeat",
           })

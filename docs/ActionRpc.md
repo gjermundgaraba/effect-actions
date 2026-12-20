@@ -11,12 +11,20 @@ A binding that holds a protected action names its authentication descriptor ([Au
 ```ts example=live-rpc/src/Rpc.ts
 import * as ActionRpc from "@gjermundgaraba/effect-actions/ActionRpc";
 
-import { ListRooms, MessagePosted, Messages } from "./chat/Chat.js";
+import {
+  ListRooms,
+  MessageChanged,
+  MessagePosted,
+  Messages,
+} from "./chat/Chat.js";
 import { Login } from "./identity/Identity.js";
 
-export const Rpc = ActionRpc.make([ListRooms, ...Messages, MessagePosted], {
-  authentication: Login,
-});
+export const Rpc = ActionRpc.make(
+  [ListRooms, ...Messages, MessagePosted, MessageChanged],
+  {
+    authentication: Login,
+  }
+);
 ```
 
 [kitchen-sink/src/Rpc.ts](../examples/kitchen-sink/src/Rpc.ts) adds `error`, what its middleware fails with.
@@ -29,15 +37,20 @@ In the routes file, give `ActionRpc.layer` the binding and the implementations, 
 import * as ActionRpc from "@gjermundgaraba/effect-actions/ActionRpc";
 import { Layer } from "effect";
 
+import { changes } from "./chat/changes.js";
 import { messageEvents } from "./chat/events.js";
 import { messages, rooms } from "./chat/handlers.js";
 import { ResolveRoom, resolveRoom } from "./chat/room.js";
 import { authenticate } from "./identity/verifier.js";
 import { Rpc } from "./Rpc.js";
 
-export const rpc = ActionRpc.layer(Rpc, [rooms, messages, messageEvents], {
-  middleware: [ResolveRoom],
-}).pipe(Layer.provide([resolveRoom, authenticate]));
+export const rpc = ActionRpc.layer(
+  Rpc,
+  [rooms, messages, messageEvents, changes],
+  {
+    middleware: [ResolveRoom],
+  }
+).pipe(Layer.provide([resolveRoom, authenticate]));
 ```
 
 The entrypoint serves the result with `HttpRouter.serve`; a test serves it in memory ([Testing.md](Testing.md#test-rpcs)).

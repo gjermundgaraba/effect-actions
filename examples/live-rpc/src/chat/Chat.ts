@@ -66,7 +66,25 @@ export const DeleteMessage = Action.make("deleteMessage", {
   readOnly: false,
 });
 
-export const Messages = [ReadMessages, PostMessage, DeleteMessage] as const;
+export const Snapshot = Action.make("snapshot", {
+  ...signedIn,
+  description: "Read the room and the position to watch for changes.",
+  success: { messages: Schema.Array(Message), cursor: Schema.String },
+  readOnly: true,
+});
+
+export const Messages = [
+  ReadMessages,
+  PostMessage,
+  DeleteMessage,
+  Snapshot,
+] as const;
+
+export const MessageChanged = Event.make("message.changed", {
+  description: "Replace a message by id, or remove it when null.",
+  payload: { id: Schema.Int, message: Schema.NullOr(Message) },
+  caller: CurrentMember,
+});
 
 export const MessagePosted = Event.make("message.posted", {
   description: "A message posted to the room.",

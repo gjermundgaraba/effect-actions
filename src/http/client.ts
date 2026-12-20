@@ -24,7 +24,12 @@ import type { Receiving } from "../contract/receiving.js";
 import { Answering, answeringOf } from "../contract/stream.js";
 import type { Answer, StreamOf } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
-import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
+import type {
+  PlainWatch,
+  WatchArgs,
+  WatchRequirement,
+  WatchResult,
+} from "../contract/watch.js";
 import type { sentOf } from "./events.js";
 import { readElements, readWithProgress } from "./streamed.js";
 import { transportOf } from "./watch.js";
@@ -134,12 +139,12 @@ type Watching<H extends AnyHttp, E, R> = [H["events"][number]] extends [never]
       readonly watch: <
         W extends H["events"][number],
         SE = never,
-        const O extends Event.WatchOptions<unknown> = {},
+        const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
       >(
         event: W,
-        ...args: WatchArgs<W, SE, O>
+        ...args: WatchArgs<W, O & Event.WatchOptions<SE, boolean>>
       ) => Stream.Stream<
-        Event.Received<W>,
+        WatchResult<W, O["synchronize"]>,
         WatchError<W, H> | E | SE,
         R | WatchRequirement<O>
       >;
@@ -171,8 +176,8 @@ interface NativeClient<M> {
 type ErasedWatch<R> = (
   event: Event.Any,
   input?: ErasedValue,
-  options?: Event.WatchOptions<unknown>
-) => Stream.Stream<Event.Received<Event.Any>, unknown, R | Receiving>;
+  options?: Event.WatchOptions<unknown, boolean>
+) => Stream.Stream<WatchResult<Event.Any>, unknown, R | Receiving>;
 
 interface Methods<R> {
   readonly [name: string]: CheckedMethod<R> | ErasedWatch<R>;

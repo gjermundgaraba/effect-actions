@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 import { CurrentMember } from "../identity/Identity.js";
 import { authorize } from "./authorize.js";
-import { ListRooms, MessagePosted, Messages } from "./Chat.js";
+import { ListRooms, MessageChanged, MessagePosted, Messages } from "./Chat.js";
 import { CurrentRoom } from "./room.js";
 import { MessageStore } from "./store.js";
 
@@ -24,6 +24,14 @@ export const messages = Action.implement(
     const events = yield* Event.Events;
 
     return {
+      snapshot: () =>
+        Effect.gen(function* () {
+          const { messages: current, cursor } = yield* store.snapshot(
+            yield* CurrentRoom
+          );
+
+          return { messages: current, cursor };
+        }),
       readMessages: ({ after }) =>
         Effect.gen(function* () {
           const room = yield* CurrentRoom;
@@ -38,6 +46,8 @@ export const messages = Action.implement(
 
           yield* events.notify(MessagePosted, { key: room });
 
+          yield* events.notify(MessageChanged, { key: room });
+
           return message;
         }),
       deleteMessage: ({ id }) =>
@@ -45,7 +55,8 @@ export const messages = Action.implement(
           const room = yield* CurrentRoom;
           const member = yield* CurrentMember;
 
-          return yield* store.remove(room, member.id, id);
+          yield* store.remove(room, member.id, id);
+          yield* events.notify(MessageChanged, { key: room });
         }),
     };
   }),

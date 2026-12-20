@@ -123,6 +123,53 @@ describe("Action.client given actions", () => {
     });
 
   it.effect(
+    "finishes replay after the last page, including an empty middle page, but stops before a gap's suffix",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* Action.client(
+          Event.implement(Ticked, {
+            check: (_, cursor) => {
+              const n = Number(cursor) + 1;
+
+              return Effect.succeed({
+                cursor: String(n),
+                events: n === 2 ? [] : [{ eventId: String(n), data: { n } }],
+                hasMore: n < 3,
+                truncated: n === 4,
+              });
+            },
+          })
+        );
+
+        for (const mode of ["stream", "poll"] as const) {
+          const store = Event.memoryCursors();
+
+          const items = yield* client
+            .watch(
+              Ticked,
+              {},
+              { mode, synchronize: true, cursor: "0", resume: { store } }
+            )
+            .pipe(Stream.take(4), Stream.runCollect);
+
+          expect(items).toMatchObject([
+            { _tag: "CatchingUp" },
+            { _tag: "Occurrence", data: { n: 1 } },
+            { _tag: "Occurrence", data: { n: 3 } },
+            { _tag: "CaughtUp", cursor: "3" },
+          ]);
+
+          const gap = yield* client
+            .watch(Ticked, {}, { mode, synchronize: true, resume: { store } })
+            .pipe(Stream.runCollect);
+
+          expect(gap).toMatchObject([{ _tag: "CatchingUp" }, { _tag: "Gap" }]);
+          expect(yield* store.get(Ticked.name)).toBe("3");
+        }
+      }).pipe(Effect.provide(Event.layerMemory))
+  );
+
+  it.effect(
     "watches the event types it lists alone, and builds only the implementations holding what it lists",
     () =>
       Effect.gen(function* () {
@@ -667,19 +714,22 @@ describe("a check source, watched in process", () => {
             const client = yield* Action.client(failingSecondRead);
 
             const fiber = yield* client
-              .watch(Posted, {}, { mode })
-              .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+              .watch(Posted, {}, { mode, synchronize: true })
+              .pipe(Stream.take(5), Stream.runCollect, Effect.forkChild);
 
             yield* settle;
             log.post("general", "one");
             yield* TestClock.adjust("5 seconds");
             yield* TestClock.adjust("5 seconds");
 
-            expect([
-              mode,
-              texts(yield* Fiber.join(fiber)),
-              reported.length,
-            ]).toStrictEqual([mode, ["one"], 1]);
+            expect(yield* Fiber.join(fiber)).toMatchObject([
+              { _tag: "CatchingUp" },
+              { _tag: "CaughtUp", cursor: "0" },
+              { _tag: "CatchingUp" },
+              { _tag: "Occurrence", data: { text: "one" } },
+              { _tag: "CaughtUp", cursor: "1" },
+            ]);
+            expect(reported).toHaveLength(1);
           }).pipe(
             Effect.provide([
               ErrorReporter.layer([recorder(reported)]),

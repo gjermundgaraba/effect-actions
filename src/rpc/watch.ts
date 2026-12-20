@@ -9,7 +9,10 @@ import { deliveryUnsupported } from "../contract/subscribe.js";
 import { isTransient, receivedFrom } from "../contract/transient.js";
 import type { Transport } from "../contract/watch.js";
 
-type StreamMethod = (cursor: string | null) => Stream.Stream<Pushed, unknown>;
+type StreamMethod = (
+  cursor: string | null,
+  synchronize?: boolean
+) => Stream.Stream<Pushed, unknown>;
 
 const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
 
@@ -77,10 +80,12 @@ export const streamingOf = (
 
   const unknownTag = isUnknownTag(event.name);
 
-  return (cursor) =>
-    stream(cursor).pipe(
+  return (cursor, synchronize) =>
+    stream(cursor, synchronize).pipe(
       Stream.catchCauseIf(unknownTag, () => unserved),
-      silenceEnds ? receivedFrom("RPC", event.name) : readOn("RPC", event.name)
+      silenceEnds
+        ? receivedFrom("RPC", event.name, synchronize)
+        : readOn("RPC", event.name, synchronize)
     );
 };
 

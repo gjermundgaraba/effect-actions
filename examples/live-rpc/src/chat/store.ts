@@ -3,10 +3,18 @@ import { Context, Effect, Layer } from "effect";
 import { MessageNotFound, NotAuthor } from "./Chat.js";
 import type { Message } from "./Chat.js";
 
+interface Room {
+  readonly last: number;
+  readonly messages: readonly Message[];
+  readonly cursor: string;
+  readonly changes: ReadonlyArray<{ after: string; id: number }>;
+}
+
 export class MessageStore extends Context.Service<
   MessageStore,
   {
     readonly epoch: string;
+    readonly snapshot: (name: string) => Effect.Effect<Room>;
     readonly rooms: Effect.Effect<
       ReadonlyArray<{ name: string; messages: number }>
     >;
@@ -30,15 +38,26 @@ export class MessageStore extends Context.Service<
   static readonly layerMemory = Layer.sync(MessageStore, () => {
     const epoch = crypto.randomUUID();
 
-    const rooms = new Map<
-      string,
-      { last: number; messages: readonly Message[] }
-    >();
+    const rooms = new Map<string, Room>();
 
-    const room = (name: string) => rooms.get(name) ?? { last: 0, messages: [] };
+    const room = (name: string): Room =>
+      rooms.get(name) ?? { last: 0, messages: [], cursor: epoch, changes: [] };
+
+    const save = (name: string, id: number, messages: readonly Message[]) => {
+      const previous = room(name);
+      rooms.set(name, {
+        last: Math.max(previous.last, id),
+        messages,
+        cursor: crypto.randomUUID(),
+        changes: [...previous.changes, { after: previous.cursor, id }].slice(
+          -10
+        ),
+      });
+    };
 
     return MessageStore.of({
       epoch,
+      snapshot: (name) => Effect.sync(() => room(name)),
       rooms: Effect.sync(() =>
         Array.from(rooms, ([name, { messages }]) => ({
           name,
@@ -53,15 +72,12 @@ export class MessageStore extends Context.Service<
           const { last, messages } = room(name);
           const message = { id: last + 1, author, text };
 
-          rooms.set(name, {
-            last: message.id,
-            messages: [...messages, message],
-          });
+          save(name, message.id, [...messages, message]);
 
           return message;
         }),
       remove: Effect.fn("MessageStore.remove")(function* (name, author, id) {
-        const { last, messages } = room(name);
+        const { messages } = room(name);
         const message = messages.find((candidate) => candidate.id === id);
 
         if (message === undefined) {
@@ -72,10 +88,11 @@ export class MessageStore extends Context.Service<
           return yield* new NotAuthor({ id });
         }
 
-        rooms.set(name, {
-          last,
-          messages: messages.filter((kept) => kept !== message),
-        });
+        save(
+          name,
+          id,
+          messages.filter((kept) => kept !== message)
+        );
       }),
     });
   });

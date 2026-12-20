@@ -4,6 +4,7 @@ import type * as Event from "./Event.js";
 import { Checked, Gap, OccurrenceOf } from "./occurrence.js";
 
 export interface Page {
+  readonly interrupted?: boolean;
   readonly events: ReadonlyArray<Event.Occurrence<Event.Any>>;
   readonly cursor: string | null;
   readonly truncated: boolean;
@@ -45,11 +46,14 @@ export const rpcPageOf = <E extends Event.Any>(event: E) =>
  */
 export const AnyPage = rpcPageWith(Schema.Unknown);
 
-export type Fed = Event.Received<Event.Any> | Checked;
+export type Fed =
+  | Event.Received<Event.Any>
+  | (Checked & { readonly interrupted?: boolean });
 
 export const pollFloor = Duration.seconds(1);
 
 interface Delivered {
+  readonly hasMore: boolean;
   readonly items: ReadonlyArray<Event.Received<Event.Any>>;
   readonly truncated: boolean;
   readonly from: string | null;
@@ -64,7 +68,10 @@ export const fedOf = (delivered: Delivered): readonly Fed[] => [
     ? [Gap.make({ cursor: gapSkippingNoneOf(delivered) })]
     : []),
   ...delivered.items,
-  Checked.make({ cursor: delivered.to }),
+  Checked.make({
+    cursor: delivered.to,
+    drained: !delivered.hasMore && !delivered.truncated,
+  }),
 ];
 
 interface Paged extends Pick<Page, "cursor" | "hasMore" | "nextPoll"> {
@@ -105,12 +112,16 @@ export const paged = <E, R>(
     (at) =>
       Effect.map(poll(at), (page) => ({
         ...page,
-        fed: fedOf({
-          items: page.events,
-          truncated: page.truncated,
-          from: at,
-          to: page.cursor ?? at,
-        }),
+        fed:
+          page.interrupted === true
+            ? [{ ...Checked.make({ cursor: at }), interrupted: true }]
+            : fedOf({
+                hasMore: page.hasMore,
+                items: page.events,
+                truncated: page.truncated,
+                from: at,
+                to: page.cursor ?? at,
+              }),
       })),
     cursor
   );

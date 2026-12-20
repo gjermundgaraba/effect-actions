@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+`client.watch(event, input, { synchronize: true })` brackets replay with `CatchingUp` and `CaughtUp`, including when nothing changed. A `Gap` ends this watch so a client can replace its snapshot. Ordinary watches keep delivering occurrences and gaps as before. See [the room view](examples/live-rpc/src/live.ts).
+
+Upgrade HTTP and RPC servers before enabling synchronized streams. A 0.46.0 server rejects the new field as invalid input, even in automatic mode. Explicit `mode: "poll"` needs no new request field. Synchronized MCP watches use polling and require explicit page flags. Webhook delivery and forced MCP streams support ordinary watches only.
+
 ## 0.46.0
 
 `client.watch(event, input, { onWatch })` reports retries, progress (including quiet checkpoints) and retry exhaustion without adding items to the stream.

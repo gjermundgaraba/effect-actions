@@ -149,6 +149,7 @@ export interface Emitted<E extends Any> {
  *
  * **Gotchas**
  *
+ * - Omitting `hasMore` tells synchronized watches the source is drained. Set it whenever another page is ready, even when filtering left this page empty. Omitting `truncated` promises nothing was lost.
  * - A cursor the upstream no longer serves, such as one older than its retention, is answered with `truncated: true` and a fresh cursor: the subscriber then knows it missed occurrences.
  * - A `nextPoll` under a second is read as a second, and one over 5 minutes, `Duration.infinity` included, as 5 minutes, by the server's loop and by a polling client alike.
  */
@@ -245,6 +246,10 @@ export interface Appended<E extends Any> {
   /**
    * More entries are ready past `through`: the subscriber reads again without waiting. Ignored on a
    * read that moved the cursor nowhere, which would read the same entries again at once forever.
+   *
+   * **Gotchas**
+   *
+   * - When filtering skips a whole intermediate page, advance `through` too. Otherwise a synchronized watch can report `CaughtUp` before the remaining entries.
    */
   readonly hasMore?: boolean | undefined;
 }
@@ -449,8 +454,22 @@ export type Occurrence<E extends Any> = OccurrenceSchema<E>["Type"];
 
 export { Gap } from "./occurrence.js";
 
-/** What a subscriber receives: occurrences, and gaps where it missed some, told apart by `_tag`, `"Occurrence"` or `"Gap"`. */
+/** What a watch receives by default: occurrences, and gaps where it missed some, told apart by `_tag`, `"Occurrence"` or `"Gap"`. */
 export type Received<E extends Any> = Occurrence<E> | Gap;
+
+/** A synchronized watch is starting or has lost delivery after being caught up. */
+export interface CatchingUp {
+  readonly _tag: "CatchingUp";
+}
+
+/**
+ * The first complete page since `CatchingUp` has drained through this position, after any
+ * occurrences on that page. This says nothing about other subscriptions or later writes.
+ */
+export interface CaughtUp {
+  readonly _tag: "CaughtUp";
+  readonly cursor: string | null;
+}
 
 /** The server serves no event type of that name, or no longer does. */
 export class NotServed extends Schema.TaggedError<
@@ -601,7 +620,19 @@ export interface WebhookDelivery {
  * - Each run of a watch's stream starts from these options, a retry or a repeat included: to go on where a failed run stopped, give `resume`, which every run reads.
  * - `resume` keeps an occurrence's cursor once the next is pulled, so a consumer stopped while handling one receives it again: deduplicate by `eventId` where that matters.
  */
-export interface WatchOptions<E = never> {
+export interface WatchOptions<E = never, S extends boolean = false> {
+  /**
+   * Add `CatchingUp` and `CaughtUp` to the stream in delivery order, even for an empty replay.
+   * Set `S` to `true` when annotating these options, or to `boolean` for a runtime choice.
+   *
+   * **Gotchas**
+   *
+   * - A synchronized watch ends on a `Gap`: rebuild from a fresh snapshot and its cursor before watching again.
+   * - Without a starting cursor, the watch still starts from now. `CaughtUp` does not replace a snapshot or wait for work forked by the consumer.
+   * - This reports observable interruptions, not retries hidden by a source. A source that keeps returning more pages, or a host holding an empty poll until the next change, can delay `CaughtUp` indefinitely.
+   * - MCP uses polling. Forced MCP streaming and webhook delivery fail with `SubscriptionError` (`Unsupported`).
+   */
+  readonly synchronize?: S | undefined;
   /** Where to start: a cursor an occurrence or a gap carried; defaults to now. */
   readonly cursor?: string | null | undefined;
   /**
@@ -714,7 +745,7 @@ type Implemented<
  * - `check`, `current`, `match`, `transform`, `key` and `subscription` run as the subscriber: what they yield, such as the caller, is resolved per subscription.
  * - A source holds exactly one of `check`, `current` or `log`, checked as a surface serving its event type builds, which fails otherwise: a source of an event type no surface serves is not checked.
  * - Serving or watching an event type needs `Event.Events`, which its source attaches to as it builds: provide `Event.layerMemory` once, around the handlers announcing and the surfaces serving.
- * - An occurrence whose data breaks the event's payload is reported, and every surface sends a `Gap` in its place, a poll's page `truncated`: the rest of its page is still delivered.
+ * - An occurrence whose data breaks the event's payload is reported, and every surface sends a `Gap` in its place, a poll's page `truncated`: only ordinary watches continue with the rest of its page.
  * - A read failing with no refusal is reported once, and the subscription reads on from where it reached: a stream a server holds, a webhook's and `Action.client`'s `watch` after 5 seconds, a client's poll, which a server answers with an error, after its reconnect backoff, from 1 second doubling to 30; a refusal ends the subscription.
  */
 export function implement<

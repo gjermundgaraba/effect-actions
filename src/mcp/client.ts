@@ -25,7 +25,12 @@ import type { CallOptions, Reporting } from "../contract/progress.js";
 import { elementOf, toolSuccessOf } from "../contract/stream.js";
 import type { Answer, ToolSuccess } from "../contract/stream.js";
 import { watching } from "../contract/watch.js";
-import type { WatchArgs, WatchRequirement } from "../contract/watch.js";
+import type {
+  PlainWatch,
+  WatchArgs,
+  WatchRequirement,
+  WatchResult,
+} from "../contract/watch.js";
 import { decodedSink } from "./progress.js";
 import { defaultPath, errorKey, layoutOf, unliftedFrom } from "./protocol.js";
 import {
@@ -115,12 +120,12 @@ type Watching<Listed extends Event.Any, D, E, R> = [Listed] extends [never]
       readonly watch: <
         W extends Listed,
         SE = never,
-        const O extends Event.WatchOptions<unknown> = {},
+        const O extends Event.WatchOptions<unknown, boolean> = PlainWatch,
       >(
         event: W,
-        ...args: WatchArgs<W, SE, O>
+        ...args: WatchArgs<W, O & Event.WatchOptions<SE, boolean>>
       ) => Stream.Stream<
-        Event.Received<W>,
+        WatchResult<W, O["synchronize"]>,
         WatchError<W, D> | E | SE,
         R | WatchRequirement<O>
       >;
@@ -311,7 +316,7 @@ export function client(
     const watch = (
       event: Event.Any,
       input?: Event.Any["input"]["Type"],
-      options?: Event.WatchOptions<unknown>
+      options?: Event.WatchOptions<unknown, boolean>
     ) =>
       Stream.unwrap(
         Effect.map(sentInput(event, input), ({ json }) =>
@@ -323,7 +328,8 @@ export function client(
                 event,
                 refusedWith: gateErrors(authentication, event.caller),
               },
-              json
+              json,
+              options?.synchronize
             ),
             options
           )

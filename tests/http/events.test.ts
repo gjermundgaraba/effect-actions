@@ -935,30 +935,108 @@ describe("ActionHttp.client's watch", () => {
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
-  it.effect("yields no Failed the server sends, only what it reads on to", () =>
-    Effect.gen(function* () {
-      const watched = yield* Effect.gen(function* () {
-        const client = yield* ActionHttp.client(ActionHttp.make([Counted]));
+  it.effect.each([
+    {
+      answer: "an older server's Checked",
+      response: () =>
+        new Response('data: {"_tag":"Checked","cursor":"1"}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      expected: ["m1", "m2"],
+    },
+    {
+      answer: "a finite first page",
+      response: () =>
+        Response.json({
+          cursor: "1",
+          events: [],
+          truncated: false,
+          hasMore: true,
+          nextPollMs: 5000,
+        }),
+      expected: ["m2"],
+    },
+  ])(
+    "rejects $answer on a forced synchronized stream but continues by poll in automatic mode",
+    ({ response, expected }) =>
+      Effect.gen(function* () {
+        const log = makeMessages();
+        log.post("general", "one");
+        log.post("general", "two");
 
-        const fiber = yield* client
-          .watch(Counted, {}, { mode: "stream" })
-          .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+        const client = yield* ActionHttp.client(Http, {
+          transformClient: HttpClient.transform((reply, request) =>
+            request.headers["accept"]?.includes("text/event-stream") === true
+              ? Effect.succeed(HttpClientResponse.fromWeb(request, response()))
+              : reply
+          ),
+        }).pipe(Effect.provide(served(log)));
 
-        yield* settle;
-        yield* TestClock.adjust("5 seconds");
-        yield* TestClock.adjust("5 seconds");
+        const options = { cursor: "0", synchronize: true } as const;
 
-        return yield* Fiber.join(fiber);
-      }).pipe(
-        Effect.provide(
-          Testing.layer(
-            ActionHttp.layer(ActionHttp.make([Counted]), failingSecondRead())
+        const forced = yield* client
+          .watch(Posted, {}, { ...options, mode: "stream" })
+          .pipe(Stream.runDrain, Effect.flip);
+
+        expect(forced).toMatchObject({
+          _tag: "SubscriptionError",
+          reason: { _tag: "Unsupported", feature: "synchronize" },
+        });
+
+        const watched = yield* client.watch(Posted, {}, options).pipe(
+          Stream.takeUntil((item) => item._tag === "CaughtUp"),
+          Stream.runCollect
+        );
+
+        expect(watched).toMatchObject([
+          { _tag: "CatchingUp" },
+          ...expected.map((eventId) => ({ _tag: "Occurrence", eventId })),
+          { _tag: "CaughtUp", cursor: "2" },
+        ]);
+      }).pipe(Effect.provide(Event.layerMemory))
+  );
+
+  it.effect.each([false, true])(
+    "resumes after Failed on the same stream (synchronize: %s)",
+    (synchronize) =>
+      Effect.gen(function* () {
+        const watched = yield* Effect.gen(function* () {
+          const client = yield* ActionHttp.client(ActionHttp.make([Counted]));
+
+          const fiber = yield* client
+            .watch(Counted, {}, { mode: "stream", synchronize })
+            .pipe(
+              Stream.take(synchronize ? 5 : 1),
+              Stream.runCollect,
+              Effect.forkChild
+            );
+
+          yield* settle;
+          yield* TestClock.adjust("5 seconds");
+          yield* TestClock.adjust("5 seconds");
+
+          return yield* Fiber.join(fiber);
+        }).pipe(
+          Effect.provide(
+            Testing.layer(
+              ActionHttp.layer(ActionHttp.make([Counted]), failingSecondRead())
+            )
           )
-        )
-      );
+        );
 
-      expect(watched).toMatchObject([{ _tag: "Occurrence", eventId: "c1" }]);
-    }).pipe(Effect.provide(Event.layerMemory))
+        const occurrence = { _tag: "Occurrence", eventId: "c1" };
+        expect(watched).toMatchObject(
+          synchronize
+            ? [
+                { _tag: "CatchingUp" },
+                { _tag: "CaughtUp", cursor: "0" },
+                { _tag: "CatchingUp" },
+                occurrence,
+                { _tag: "CaughtUp", cursor: "1" },
+              ]
+            : [occurrence]
+        );
+      }).pipe(Effect.provide(Event.layerMemory))
   );
 
   it.effect(

@@ -1,6 +1,7 @@
 import { Cause, Duration, Effect, Predicate, Stream } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 
+import type * as Event from "./Event.js";
 import type { Fed } from "./pages.js";
 import { readOn } from "./push.js";
 import type { Pushed } from "./push.js";
@@ -35,8 +36,8 @@ const failingWhenSilent = <A, E, R>(
   );
 
 export const receivedFrom =
-  (surface: string, name: string) =>
+  (surface: string, name: string, synchronize?: boolean) =>
   <E, R>(
     sent: Stream.Stream<Pushed, E, R>
-  ): Stream.Stream<Fed, E | Cause.TimeoutError, R> =>
-    sent.pipe(failingWhenSilent, readOn(surface, name));
+  ): Stream.Stream<Fed, E | Cause.TimeoutError | Event.SubscriptionError, R> =>
+    sent.pipe(failingWhenSilent, readOn(surface, name, synchronize));

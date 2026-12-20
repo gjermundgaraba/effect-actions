@@ -6,12 +6,9 @@ import { AnyOccurrence, Checked } from "../../src/contract/occurrence.js";
 import { pushed } from "../../src/contract/push.js";
 import type { Pushed } from "../../src/contract/push.js";
 
-const positionOf = (sent: Pushed) =>
-  sent._tag === "Failed" ? "failed" : `${sent._tag} ${sent.cursor ?? "null"}`;
-
 describe("pushed", () => {
   it.effect(
-    "sends in a heartbeat only a position whose occurrences were delivered",
+    "sends only delivered positions in heartbeats and never marks an unfinished replay complete",
     () =>
       Effect.gen(function* () {
         const occurrence = AnyOccurrence.make({
@@ -25,14 +22,17 @@ describe("pushed", () => {
         const open = (cursor: string | null) =>
           cursor === "0"
             ? Stream.concat(
-                Stream.make(occurrence, Checked.make({ cursor: "1" })),
+                Stream.make(
+                  occurrence,
+                  Checked.make({ cursor: "1", drained: false })
+                ),
                 Stream.never
               )
             : Stream.never;
 
         const delivering = yield* Deferred.make<undefined>();
         const delivered = yield* Deferred.make<undefined>();
-        const sent: string[] = [];
+        const sent: Pushed[] = [];
 
         const pushing = yield* pushed(
           open,
@@ -45,9 +45,9 @@ describe("pushed", () => {
                     Deferred.await(delivered)
                   )
                 : Effect.void,
-              Effect.sync(() => sent.push(positionOf(each)))
+              Effect.sync(() => sent.push(each))
             ),
-          { positions: "heartbeat" }
+          { positions: "heartbeat", synchronize: true }
         ).pipe(Effect.forkChild);
 
         yield* Deferred.await(delivering);
@@ -59,9 +59,15 @@ describe("pushed", () => {
         yield* TestClock.adjust("30 seconds");
         yield* Fiber.interrupt(pushing);
 
-        expect([whileDelivering, sent]).toStrictEqual([
-          ["Checked 0", "Checked 0"],
-          ["Checked 0", "Checked 0", "Occurrence 1", "Checked 1"],
+        const opening = Checked.make({ cursor: "0", drained: false });
+        const waiting = Checked.make({ cursor: "0" });
+
+        expect(whileDelivering).toStrictEqual([opening, waiting]);
+        expect(sent).toStrictEqual([
+          opening,
+          waiting,
+          occurrence,
+          Checked.make({ cursor: "1" }),
         ]);
       })
   );

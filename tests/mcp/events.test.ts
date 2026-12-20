@@ -1415,7 +1415,7 @@ describe("ActionMcp.client's watch", () => {
   );
 
   it.effect(
-    "keeps the cursor each polled occurrence of a check source arrives with",
+    "synchronizes by polling, preserving each occurrence cursor, and refuses a forced stream",
     () =>
       Effect.gen(function* () {
         const log = makeLog();
@@ -1423,12 +1423,20 @@ describe("ActionMcp.client's watch", () => {
         yield* log.post("general", "first");
         yield* log.post("general", "second");
 
-        const polled = yield* ActionMcp.client([Posted]).pipe(
-          Effect.flatMap((client) =>
-            client
-              .watch(Posted, {}, { cursor: "0", mode: "poll" })
-              .pipe(Stream.take(2), Stream.runCollect)
-          ),
+        const [polled, forced] = yield* Effect.gen(function* () {
+          const client = yield* ActionMcp.client([Posted]);
+          const options = { cursor: "0", synchronize: true } as const;
+
+          const items = yield* client
+            .watch(Posted, {}, options)
+            .pipe(Stream.take(4), Stream.runCollect);
+
+          const failure = yield* client
+            .watch(Posted, {}, { ...options, mode: "stream" })
+            .pipe(Stream.runDrain, Effect.flip);
+
+          return [items, failure] as const;
+        }).pipe(
           Effect.provide(
             Testing.layer(
               ActionMcp.layerHttp(log.posted, { name: "events", version: "0" })
@@ -1437,9 +1445,15 @@ describe("ActionMcp.client's watch", () => {
         );
 
         expect(polled).toMatchObject([
+          { _tag: "CatchingUp" },
           { eventId: "m1", cursor: "0" },
           { eventId: "m2", cursor: "2" },
+          { _tag: "CaughtUp", cursor: "2" },
         ]);
+        expect(forced).toMatchObject({
+          _tag: "SubscriptionError",
+          reason: { _tag: "Unsupported" },
+        });
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
@@ -1987,13 +2001,40 @@ describe("a request-scoped MCP endpoint", () => {
   );
 });
 
-const answering = (error: Schema.Json) => async (request: Request) => {
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Json }))(
-    await request.json()
-  );
+const answering =
+  (reply: { readonly error: Schema.Json } | { readonly result: Schema.Json }) =>
+  async (request: Request) => {
+    const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Json }))(
+      await request.json()
+    );
 
-  return Response.json({ jsonrpc: "2.0", id, error });
-};
+    return Response.json({ jsonrpc: "2.0", id, ...reply });
+  };
+
+it.effect.each([{ truncated: false }, { hasMore: false }])(
+  "rejects synchronization when the poll supplies only %j",
+  (flags) =>
+    Effect.gen(function* () {
+      const client = yield* ActionMcp.client([Posted]);
+
+      const failure = yield* client
+        .watch(Posted, {}, { mode: "poll", synchronize: true })
+        .pipe(Stream.take(2), Stream.runCollect, Effect.flip);
+
+      expect(failure).toMatchObject({
+        _tag: "SubscriptionError",
+        reason: { _tag: "Unsupported", feature: "synchronize" },
+      });
+    }).pipe(
+      Effect.provide(
+        Testing.layer(
+          answering({
+            result: { resultType: "complete", events: [], ...flags },
+          })
+        )
+      )
+    )
+);
 
 describe("ActionMcp.client's watch, refused in SEP-3415's codes", () => {
   it.effect(
@@ -2009,7 +2050,7 @@ describe("ActionMcp.client's watch, refused in SEP-3415's codes", () => {
             ),
             Effect.flip,
             Effect.provide(
-              Testing.layer(answering({ code, message: "Refused." }))
+              Testing.layer(answering({ error: { code, message: "Refused." } }))
             )
           )
         );
@@ -2042,7 +2083,9 @@ describe("ActionMcp.client's watch, refused in SEP-3415's codes", () => {
     }).pipe(
       Effect.provide(
         Testing.layer(
-          answering({ code: -32_602, message: "channel is required" })
+          answering({
+            error: { code: -32_602, message: "channel is required" },
+          })
         )
       )
     )
