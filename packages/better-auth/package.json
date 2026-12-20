@@ -47,18 +47,18 @@
   },
   "dependencies": {
     "kysely": "^0.28.17 || ^0.29.0",
-    "rou3": "0.9.2"
+    "rou3": "1.0.0"
   },
   "devDependencies": {
-    "@better-auth/api-key": "1.7.30",
-    "@better-auth/core": "1.7.30",
-    "@better-auth/oauth-provider": "1.7.30",
+    "@better-auth/api-key": "1.7.31",
+    "@better-auth/core": "1.7.31",
+    "@better-auth/oauth-provider": "1.7.31",
     "@effect/platform-node": "catalog:",
     "@effect/sql-pglite": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@gjermundgaraba/effect-actions": "workspace:*",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.31",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
