@@ -9,6 +9,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import type { RpcMessage } from "effect/rpc";
 import { RpcSerialization } from "effect/rpc";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
@@ -93,6 +94,68 @@ const served = (reported: string[] = []) => overHttp(server(reported));
 const Counting = ActionRpc.make([Count]);
 
 describe("RPC element streams", () => {
+  const singles = Array.from({ length: 10 }, () => 1);
+
+  it.effect.each([
+    [
+      "acknowledged JSON",
+      { acknowledges: true, codecFor: RpcSerialization.json.codecFor },
+      [8, 1, 1],
+    ],
+    [
+      "unacknowledged JSON",
+      { codecFor: RpcSerialization.json.codecFor },
+      singles,
+    ],
+    ["acknowledged values", { acknowledges: true }, singles],
+  ] as const)(
+    "sends ready values in the expected chunks for %s, keeping large values separate",
+    ([, protocol, chunks]) =>
+      Effect.gen(function* () {
+        const sent: RpcMessage.FromServerEncoded[] = [];
+
+        const Text = Action.make("text", {
+          caller: Action.Anyone,
+          description: "Stream text.",
+          success: Action.Stream(Schema.String),
+          readOnly: true,
+        });
+
+        const binding = ActionRpc.make([Text]);
+        const large = "界".repeat(45_000);
+
+        const values = [
+          ...Array.from({ length: 8 }, (_, i) => String(i)),
+          large,
+          large,
+        ];
+
+        const text = Action.implement(Text, () =>
+          Stream.fromIterable(values, { chunkSize: 1 })
+        );
+
+        const received = yield* Effect.flatMap(
+          ActionRpc.client(binding),
+          (client) => Stream.runCollect(client.text())
+        ).pipe(
+          Effect.scoped,
+          Effect.provide(
+            inMemoryValuesProtocolTo(ActionRpc.layer(binding, text), {
+              sent,
+              ...protocol,
+            })
+          )
+        );
+
+        expect(received).toStrictEqual(values);
+        expect(
+          sent.flatMap((frame) =>
+            frame._tag === "Chunk" ? [frame.values.length] : []
+          )
+        ).toStrictEqual(chunks);
+      })
+  );
+
   it.effect("streams the elements, none for an empty stream", () =>
     Effect.gen(function* () {
       const client = yield* ActionRpc.client(Rpc);

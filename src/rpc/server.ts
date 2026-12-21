@@ -170,6 +170,7 @@ type Sending = (
 const streamingHandlerOf = (
   action: Action.Any,
   sending: Sending,
+  capacity: number,
   steps: readonly Step[],
   error: Schema.Union<Action.Errors>,
   check: Checking
@@ -190,7 +191,7 @@ const streamingHandlerOf = (
       const sent = yield* Queue.bounded<
         Schema.Json,
         DeclaredFailure | Cause.Done
-      >(1);
+      >(capacity);
 
       const send = (each: Sent) => Effect.asVoid(Queue.offer(sent, each));
 
@@ -213,6 +214,48 @@ const streamingHandlerOf = (
     })
   );
 };
+
+const encoder = new TextEncoder();
+
+const fitsTogether = (values: readonly Schema.Json[]) => {
+  let remaining = 256 * 1024 - values.length - 1;
+
+  for (const value of values) {
+    const json = JSON.stringify(value);
+
+    if (json.length > remaining) {
+      return false;
+    }
+
+    remaining -= encoder.encode(json).length;
+
+    if (remaining < 0) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+type OpenStream = ReturnType<typeof streamingHandlerOf>;
+
+export const batched =
+  (open: OpenStream) =>
+  (...args: Parameters<OpenStream>) =>
+    Stream.unwrap(Effect.map(open(...args), Stream.fromQueue)).pipe(
+      Stream.chunks,
+      Stream.flatMap((values) =>
+        Stream.suspend(() =>
+          values.length === 1 || fitsTogether(values)
+            ? Stream.fromArray(values)
+            : Stream.fromIterable(values, { chunkSize: 1 })
+        ).pipe(
+          Stream.catchCauseIf(Cause.hasDies, (cause) =>
+            Stream.fromEffect(concealed(cause))
+          )
+        )
+      )
+    );
 
 const sendingAnswer = (
   success: Codec,
@@ -347,7 +390,8 @@ export type InputCheck = (
   input: ErasedValue
 ) => Effect.Effect<void, Action.Forbidden>;
 
-export interface ServerOptions {
+export interface ServerOptions<S> {
+  readonly batch?: ((open: OpenStream) => S) | undefined;
   readonly entries: readonly Entry[];
   readonly authentication: Authentication | undefined;
   readonly middleware?: readonly RpcMiddleware.AnyService[];
@@ -359,15 +403,18 @@ export interface ServerOptions {
 
 const unchecked: InputCheck = () => Effect.void;
 
-export const handlersOf = Effect.fnUntraced(function* (
+export const handlersOf = Effect.fnUntraced(function* <
+  S extends ReturnType<typeof batched> = never,
+>(
   binding: Declaring,
   {
     entries,
     authentication,
     middleware = [],
+    batch,
     check = unchecked,
     webhookAnswers,
-  }: ServerOptions
+  }: ServerOptions<S>
 ) {
   const listedMiddleware: readonly Step[] = yield* Effect.forEach(
     middleware,
@@ -397,28 +444,27 @@ export const handlersOf = Effect.fnUntraced(function* (
   ) => {
     const checkAction: Checking = (input) => check(action, input);
 
+    const stream = (sending: Sending) => {
+      const open = streamingHandlerOf(
+        action,
+        sending,
+        batch === undefined ? 1 : 8,
+        steps,
+        error,
+        checkAction
+      );
+
+      return batch === undefined ? open : batch(open);
+    };
+
     return Dispatched.$match(dispatched, {
       Value: ({ run }) => handlerOf(action, run, steps, error, checkAction),
-      Progressed: ({ success, run }) =>
-        streamingHandlerOf(
-          action,
-          sendingAnswer(success, run),
-          steps,
-          error,
-          checkAction
-        ),
-      Elements: ({ element, run }) =>
-        streamingHandlerOf(
-          action,
-          sendingElements(element, run),
-          steps,
-          error,
-          checkAction
-        ),
+      Progressed: ({ success, run }) => stream(sendingAnswer(success, run)),
+      Elements: ({ element, run }) => stream(sendingElements(element, run)),
     });
   };
 
-  const handlers = Object.fromEntries([
+  const byName = [
     ...bound.map(
       ([action, run]) =>
         [
@@ -453,7 +499,9 @@ export const handlersOf = Effect.fnUntraced(function* (
           : []),
       ];
     }),
-  ]);
+  ];
+
+  const handlers = Object.fromEntries<(typeof byName)[number][1]>(byName);
 
   return { handlers, authenticating };
 });
