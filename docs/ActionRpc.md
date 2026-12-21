@@ -97,6 +97,8 @@ const server = Layer.unwrap(
 Layer.launch(server).pipe(NodeRuntime.runMain());
 ```
 
+When sizing transport frames, allow for several ready action values in one message. See `ActionRpc.layer` for the batching limits and what an acknowledgement means.
+
 Where the protocol goes, why one protocol takes one layer, and what a protocol with no router lacks are on `ActionRpc.layer`; the order of `middleware`, and which actions a middleware reading the identity may serve, on `ActionRpc.LayerOptions.middleware`. [kitchen-sink/src/identity/quota.ts](../examples/kitchen-sink/src/identity/quota.ts) is a limit in `middleware`, keyed on the caller, and [kitchen-sink/src/Rpc.ts](../examples/kitchen-sink/src/Rpc.ts) binds the protected actions alone for it.
 
 - **Actions a cluster entity holds.** `ActionRpc.layer` serves `ActionEntity.reaching(entity)`'s implementation as it serves its own, each call sent to the entity its input names ([ActionEntity.md](ActionEntity.md)).

@@ -7,13 +7,18 @@ const valuesCodecFor: RpcSerialization.CodecFor = Schema.toCodecIso;
 const unconnected = () => Effect.void;
 
 export interface ValuesProtocolOptions {
+  readonly codecFor?: RpcSerialization.CodecFor;
   readonly acknowledges?: boolean;
   readonly sent?: RpcMessage.FromServerEncoded[];
 }
 
 export const inMemoryValuesProtocolTo = <E, R>(
   server: Layer.Layer<never, E, R>,
-  { acknowledges = false, sent }: ValuesProtocolOptions = {}
+  {
+    acknowledges = false,
+    sent,
+    codecFor = valuesCodecFor,
+  }: ValuesProtocolOptions = {}
 ): Layer.Layer<RpcClient.Protocol, E, Exclude<R, RpcServer.Protocol>> =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -48,7 +53,7 @@ export const inMemoryValuesProtocolTo = <E, R>(
           supportsTransferables: false,
           supportsSpanPropagation: false,
           supportsNotifications: false,
-          codecFor: valuesCodecFor,
+          codecFor,
         });
       });
 
@@ -64,7 +69,7 @@ export const inMemoryValuesProtocolTo = <E, R>(
             }),
           supportsAck: acknowledges,
           supportsTransferables: false,
-          codecFor: valuesCodecFor,
+          codecFor,
         });
       });
 

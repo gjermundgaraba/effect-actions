@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+`ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.
+
 ## 0.47.0
 
 `client.watch(event, input, { synchronize: true })` brackets replay with `CatchingUp` and `CaughtUp`, including when nothing changed. A `Gap` ends this watch so a client can replace its snapshot. Ordinary watches keep delivering occurrences and gaps as before. See [the room view](examples/live-rpc/src/live.ts).

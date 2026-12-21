@@ -53,7 +53,7 @@ import type {
 import type { Answer } from "../contract/stream.js";
 import type { WatchArgs, WatchResult } from "../contract/watch.js";
 import { methodsOf, polledTransport, streamedTransport } from "./client.js";
-import { handlersOf, verifyingNative } from "./server.js";
+import { batched, handlersOf, verifyingNative } from "./server.js";
 import { isApplicationCode, isRpcTransient } from "./watch.js";
 import { erasedCallOf, erasedOf, eventStreamRpcsOf, nativeOf } from "./wire.js";
 
@@ -406,8 +406,9 @@ export interface LayerOptions<
  * - With `synchronize: true`, the first frame acknowledges support with `Checked` and `drained: false`; only `drained: true` confirms a complete read, once after opening and again after a `Failed`. Heartbeats never confirm it.
  * - Beside it, an event's `<event>/poll` answers a `Page`, its subscription hook held for the caller's principal, as an `ActionEntity`'s is, so a `client`'s watch in either `mode` watches the layer.
  * - A subscription refused when it starts or later ends its stream rpc with the refusal as the typed failure; a source's failure no refusal explains is logged and reported once, sent as a bare `Failed`, and read again from where it reached after 5 seconds; a defect while a poll rpc reads the event, its source, authorizer or subscription hook, is logged and reported once and answered `Action.Unavailable`, which `client`'s `watch` reads on after.
- * - A stream is read only as fast as its client reads it: a slow reader of a log source falls behind its log, and receives a `Gap`.
- * - An action declaring `progress` streams it to every call, a client's call without `onProgress` too, its values handed on one at a time, so a slow reader drops the oldest; under `RpcSerialization.layerJson` over HTTP they arrive with the answer, at the end.
+ * - With chunk acknowledgements and Effect's JSON codec, action streams can read ahead and send up to eight ready messages together, without waiting to fill a batch. Above 256 KiB of UTF-8 JSON for the values array they go separately. This does not limit a single message or count the transport envelope; allow for both in peer frame limits.
+ * - Acknowledgement means buffered by the client, not processed by the caller. A slow reader of a log source can still fall behind its log and receive a `Gap`.
+ * - An action declaring `progress` streams it to every call, a client's call without `onProgress` too, the oldest pending progress dropped when its buffer fills; under `RpcSerialization.layerJson` over HTTP they arrive with the answer, at the end.
  * - A failure after an action's progress or its first element ends its stream rpc as it ends any call: a declared failure as the typed failure, a defect as `Internal server error`.
  * - The binding's native `rpcs` are served on the same protocol with their own schemas, every one, whatever `contracts` lists, and their handlers are owed until provided: `Rpc.rpcs.toLayer(handlers)`; a native rpc's defect or undeclared failure is answered as Effect's server answers it, never `Internal server error`, and only its verifier's defect is.
  */
@@ -466,10 +467,16 @@ export function layer(
         );
       }
 
+      const { supportsAck, codecFor } = yield* RpcServer.Protocol;
+
       const { handlers: byName, authenticating } = yield* handlersOf(binding, {
         entries,
         authentication,
         middleware,
+        batch:
+          supportsAck && codecFor === RpcSerialization.json.codecFor
+            ? batched
+            : undefined,
       });
 
       const servedActions = jsonGroup.toLayer(byName);
