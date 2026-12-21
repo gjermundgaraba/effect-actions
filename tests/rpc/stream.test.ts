@@ -94,9 +94,23 @@ const served = (reported: string[] = []) => overHttp(server(reported));
 const Counting = ActionRpc.make([Count]);
 
 describe("RPC element streams", () => {
-  it.effect(
-    "shares an acknowledgement for ready JSON values but sends large values separately",
-    () =>
+  const singles = Array.from({ length: 10 }, () => 1);
+
+  it.effect.each([
+    [
+      "acknowledged JSON",
+      { acknowledges: true, codecFor: RpcSerialization.json.codecFor },
+      [8, 1, 1],
+    ],
+    [
+      "unacknowledged JSON",
+      { codecFor: RpcSerialization.json.codecFor },
+      singles,
+    ],
+    ["acknowledged values", { acknowledges: true }, singles],
+  ] as const)(
+    "sends ready values in the expected chunks for %s, keeping large values separate",
+    ([, protocol, chunks]) =>
       Effect.gen(function* () {
         const sent: RpcMessage.FromServerEncoded[] = [];
 
@@ -128,8 +142,7 @@ describe("RPC element streams", () => {
           Effect.provide(
             inMemoryValuesProtocolTo(ActionRpc.layer(binding, text), {
               sent,
-              acknowledges: true,
-              codecFor: RpcSerialization.json.codecFor,
+              ...protocol,
             })
           )
         );
@@ -139,7 +152,7 @@ describe("RPC element streams", () => {
           sent.flatMap((frame) =>
             frame._tag === "Chunk" ? [frame.values.length] : []
           )
-        ).toStrictEqual([8, 1, 1]);
+        ).toStrictEqual(chunks);
       })
   );
 
