@@ -198,7 +198,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | Export or option | File |
 | --- | --- |
 | `layer`, for MCP and HTTP alike | `src/routes.ts` (`publicRoutes`) |
-| The `HttpClient` and `Dns` delivery needs | `src/server.ts`, `test/support/services.ts` |
+| The `Dns` delivery needs, and a test's `Fetch` | `src/server.ts`, `test/support/services.ts` |
 | A delivery, as the subscriber sees it | `test/issues/events.test.ts` |
 
 ### ActionHttp

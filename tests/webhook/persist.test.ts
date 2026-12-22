@@ -783,11 +783,7 @@ const OAuth = Authentication.make("webhook-persist.OAuth", CurrentActor, {
 });
 
 const persisted = Webhook.layer({ persist: true }).pipe(
-  Layer.provide([
-    KeyValueStore.layerMemory,
-    Testing.layer(async () => new Response(null)),
-    Dns.layerStatic({ hosts: {} }),
-  ])
+  Layer.provide([KeyValueStore.layerMemory, Dns.layerStatic({ hosts: {} })])
 );
 
 describe("Webhook.layer with persist", () => {

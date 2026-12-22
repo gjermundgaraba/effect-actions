@@ -12,7 +12,7 @@ import * as Testing from "../../src/testing/Testing.js";
 import * as Webhook from "../../src/webhook/Webhook.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
-import { challengeIn } from "../support/webhook.js";
+import { challengeIn, postedTo } from "../support/webhook.js";
 
 const Changed = Event.make("user.changed", {
   description: "A user changed.",
@@ -72,7 +72,7 @@ const makeServer = (
     ? routes.pipe(
         Layer.provide(Webhook.layer()),
         Layer.provide([
-          Testing.layer(receiver),
+          postedTo(receiver),
           Dns.layerStatic({
             hosts: { "hooks.example.com": ["93.184.216.34"] },
           }),

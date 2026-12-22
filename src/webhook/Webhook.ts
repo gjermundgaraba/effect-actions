@@ -1,6 +1,5 @@
 import { Duration, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
-import type { HttpClient } from "effect/http";
 import { Dns } from "effect/net";
 import { KeyValueStore } from "effect/persistence";
 
@@ -100,9 +99,9 @@ const maxTtlOf = (input: Duration.Input): Duration.Duration => {
  * it: a subscriber names a callback URL and a secret, and each occurrence of a protected event
  * it may see is POSTed there, signed as Standard Webhooks signs, until the subscription expires,
  * is unsubscribed, or is refused. One layer holds the subscriptions of every surface it is
- * provided to, so a subscription made over MCP is the one HTTP refreshes. It needs an
- * `HttpClient` for the deliveries, `Dns` for the address check unless `resolveCallbacks` is
- * `false`, and with `persist` a `KeyValueStore`. Each POST carries the
+ * provided to, so a subscription made over MCP is the one HTTP refreshes. It sends with a fetch
+ * client of its own, and needs `Dns` for the address check unless `resolveCallbacks` is `false`,
+ * and with `persist` a `KeyValueStore`. Each POST carries the
  * headers `webhook-id`, `webhook-timestamp`, `webhook-signature` and `x-mcp-subscription-id`, and
  * one JSON body: an occurrence `{ eventId, name, timestamp, data, cursor }`, whose `webhook-id`
  * is its `eventId`, or an envelope, `{ type: "verification", challenge }` to echo,
@@ -115,7 +114,9 @@ const maxTtlOf = (input: Duration.Input): Duration.Duration => {
  * - A `requestScoped` MCP endpoint offers it too, its subscriptions built once with the endpoint: on a host with no lasting process, leave this layer out, as `ActionHttp.layer` says, since each instance keeps its own subscriptions, lost as it ends.
  * - A callback resolving to an address that is not globally reachable, a loopback or a private one included, is never POSTed to unless `allowedCallbacks` trusts it: a local receiver needs a public name, a trusted URL, or a test's `Dns.layerStatic`; an IPv6-only server behind NAT64 cannot deliver to an IPv4-only callback.
  * - Each POST is checked against the address it resolves to, but fetch connects to the name again, so a name rebinding between the check and the connection is not caught: front the server with an egress proxy that refuses private addresses where that matters.
- * - Deliveries run with fetch's `redirect: "manual"`, and a 3xx answer is a failed attempt; an `HttpClient` that is not fetch's follows redirects as it does.
+ * - Deliveries run with fetch's `redirect: "manual"`, and a 3xx answer is a failed attempt.
+ * - An `HttpClient` provided to this layer is ignored, its proxy, middleware or test fake with it: provide `FetchHttpClient.RequestInit` or `FetchHttpClient.Fetch` to it instead, a `Fetch` that honours `redirect: "manual"`, since one that follows redirects reaches addresses no check has seen.
+ * - Both reach this layer from anywhere it is provided under, the server's root included, and a `RequestInit`'s headers are sent to every subscriber's callback: put no credential in one.
  * - A failed attempt's category is `connection_refused` for any transport failure, never `tls_error`, which no platform client reports apart.
  * - A delivery's 2xx answer is a success, its body never read; a verification's answer is read as far as 4 KiB, and one longer fails its challenge.
  * - A callback verified for a subscriber is not challenged again for that subscriber's other subscriptions to it while one is granted, as SEP-3415's soft state allows.
@@ -133,31 +134,19 @@ export function layer(
     readonly persist?: false | undefined;
     readonly resolveCallbacks: false;
   }
-): Layer.Layer<Webhooks, never, HttpClient.HttpClient>;
+): Layer.Layer<Webhooks>;
 export function layer(
   options: Options & { readonly resolveCallbacks: false }
-): Layer.Layer<
-  Webhooks,
-  never,
-  HttpClient.HttpClient | KeyValueStore.KeyValueStore
->;
+): Layer.Layer<Webhooks, never, KeyValueStore.KeyValueStore>;
 export function layer(
   options?: Options & { readonly persist?: false | undefined }
-): Layer.Layer<Webhooks, never, HttpClient.HttpClient | Dns.Dns>;
+): Layer.Layer<Webhooks, never, Dns.Dns>;
 export function layer(
   options: Options
-): Layer.Layer<
-  Webhooks,
-  never,
-  HttpClient.HttpClient | Dns.Dns | KeyValueStore.KeyValueStore
->;
+): Layer.Layer<Webhooks, never, Dns.Dns | KeyValueStore.KeyValueStore>;
 export function layer(
   options: Options = {}
-): Layer.Layer<
-  Webhooks,
-  never,
-  HttpClient.HttpClient | Dns.Dns | KeyValueStore.KeyValueStore
-> {
+): Layer.Layer<Webhooks, never, Dns.Dns | KeyValueStore.KeyValueStore> {
   const allowedCallbacks = (options.allowedCallbacks ?? []).map(trustedOf);
   const maxTtl = maxTtlOf(options.maxTtl ?? "1 hour");
 

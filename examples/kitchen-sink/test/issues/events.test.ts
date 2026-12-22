@@ -257,7 +257,7 @@ describe("issue.changed by webhook", () => {
         }).pipe(
           Effect.provide(
             Testing.layer(publicRoutes).pipe(
-              Layer.provide(services(Testing.layer(subscriber(received))))
+              Layer.provide(services(subscriber(received)))
             )
           )
         )

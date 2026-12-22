@@ -2,14 +2,14 @@ import { describe, expect, it } from "@effect/vitest";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Deferred, Effect, Layer } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 
 import { Http } from "../src/Api.js";
 import { Notices } from "../src/notifier/Notices.js";
 import { notifier } from "../src/notifier/routes.js";
 import { routes } from "../src/routes.js";
-import { inMemory, settled } from "./support/memory.js";
+import { inMemory, postedTo, settled } from "./support/memory.js";
 
 describe("the notifier, by webhook", () => {
   it.effect("is told of each failed build its member may see", () =>
@@ -31,8 +31,26 @@ describe("the notifier, by webhook", () => {
         publicUrl: "https://hooks.example.com",
       }).pipe(Layer.provide(handedOver));
 
+      const run = Effect.runPromiseWith(yield* Effect.context());
+
+      const toNotifier = Layer.unwrap(
+        Effect.map(HttpClient.HttpClient, (client) =>
+          postedTo(
+            async (request) =>
+              await run(
+                client
+                  .execute(HttpClientRequest.fromWeb(request))
+                  .pipe(
+                    Effect.map(HttpClientResponse.toWeb),
+                    Effect.flatMap(Effect.fromOption)
+                  )
+              )
+          )
+        )
+      ).pipe(Layer.provide(Testing.layer(notifierRoutes)));
+
       const services = Testing.layer(routes).pipe(
-        Layer.provide(inMemory(Testing.layer(notifierRoutes))),
+        Layer.provide(inMemory(toNotifier)),
         Layer.provideMerge(
           Layer.mergeAll(Notices.layerMemory, KeyValueStore.layerMemory)
         )

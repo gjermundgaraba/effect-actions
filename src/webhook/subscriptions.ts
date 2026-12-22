@@ -17,8 +17,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { HttpClient, HttpRouter, HttpServerRequest } from "effect/http";
-import type { Dns } from "effect/net";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 
 import type { SigningSecret } from "../contract/callback.js";
 import type { Keyed } from "../contract/caller.js";
@@ -36,19 +35,18 @@ import type {
   WebhookFeed,
   Webhooks,
 } from "../contract/webhooks.js";
-import { checkedHost } from "./address.js";
 import { attempt, challenged } from "./attempt.js";
+import { makeClient, trusted } from "./client.js";
+import type { CallbackPolicy } from "./client.js";
 import { delivering, healthTransition, iso, statusOf } from "./health.js";
 import type { Health, HealthEvent } from "./health.js";
 import { randomToken, subscriptionId } from "./signing.js";
 import type { Storage, Stored } from "./stored.js";
 
-export interface Policy {
+export interface Policy extends CallbackPolicy {
   readonly maxTtl: Duration.Duration;
-  readonly allowedCallbacks: readonly URL[];
   readonly retryFor: Duration.Duration;
   readonly storage: Storage | undefined;
-  readonly dns: Dns.Dns["Service"] | undefined;
   readonly waitUntil: (at: number) => Effect.Effect<void>;
   readonly expiry: (at: number) => Effect.Effect<void>;
 }
@@ -100,16 +98,6 @@ const grantOf = (ttlMs: number | null | undefined, policy: Policy) =>
       minimum: minTtl,
       maximum: policy.maxTtl,
     }
-  );
-
-const trusted = (url: URL, prefixes: readonly URL[]) =>
-  prefixes.some(
-    ({ origin, pathname }) =>
-      url.origin === origin &&
-      (url.pathname === pathname ||
-        url.pathname.startsWith(
-          pathname.endsWith("/") ? pathname : `${pathname}/`
-        ))
   );
 
 const snapshotOf = Context.omit(
@@ -359,18 +347,9 @@ type Delivery = ReturnType<typeof makeDelivery>;
 
 const makeDelivery = (
   policy: Policy,
-  built: Context.Context<HttpClient.HttpClient>,
-  rawClient: HttpClient.HttpClient,
+  client: Effect.Success<ReturnType<typeof makeClient>>,
   registry: Registry
 ) => {
-  const client = HttpClient.mapRequestEffect(rawClient, (request) => {
-    const url = new URL(request.url);
-
-    return trusted(url, policy.allowedCallbacks)
-      ? Effect.succeed(request)
-      : Effect.as(checkedHost(url, policy.dns), request);
-  });
-
   const transition = healthTransition(Duration.toMillis(policy.retryFor));
 
   const transitioned = (subscription: Held, event: HealthEvent) =>
@@ -388,22 +367,19 @@ const makeDelivery = (
 
   const post = (subscription: Held, webhookId: string, body: string) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Effect.provideContext(
-        attempt(
-          {
-            url: subscription.url,
-            subscriptionId: subscription.id,
-            webhookId,
-            body,
-            keys:
-              subscription.previous !== undefined &&
-              now < subscription.previous.until
-                ? [subscription.secret.key, subscription.previous.key]
-                : [subscription.secret.key],
-          },
-          client
-        ),
-        built
+      attempt(
+        {
+          url: subscription.url,
+          subscriptionId: subscription.id,
+          webhookId,
+          body,
+          keys:
+            subscription.previous !== undefined &&
+            now < subscription.previous.until
+              ? [subscription.secret.key, subscription.previous.key]
+              : [subscription.secret.key],
+        },
+        client
       )
     );
 
@@ -622,18 +598,15 @@ const makeDelivery = (
     return Effect.gen(function* () {
       const challenge = yield* randomToken;
 
-      const echoed = yield* Effect.provideContext(
-        challenged(
-          {
-            url,
-            subscriptionId: id,
-            webhookId: `msg_verification_${yield* randomToken}`,
-            body: JSON.stringify({ type: "verification", challenge }),
-            keys: [secret.key],
-          },
-          client
-        ),
-        built
+      const echoed = yield* challenged(
+        {
+          url,
+          subscriptionId: id,
+          webhookId: `msg_verification_${yield* randomToken}`,
+          body: JSON.stringify({ type: "verification", challenge }),
+          keys: [secret.key],
+        },
+        client
       ).pipe(Effect.mapError(({ category }) => failedCallback(feed, category)));
 
       if (echoed !== challenge) {
@@ -647,7 +620,7 @@ const makeDelivery = (
 
 const restoredFrom = (
   policy: Policy,
-  built: Context.Context<HttpClient.HttpClient>,
+  built: Context.Context<never>,
   registry: Registry,
   delivery: Delivery,
   store: Storage,
@@ -714,17 +687,12 @@ const restoredFrom = (
 
 export const makeWebhooks = (
   policy: Policy
-): Effect.Effect<
-  Webhooks["Service"],
-  never,
-  Scope.Scope | HttpClient.HttpClient
-> =>
+): Effect.Effect<Webhooks["Service"], never, Scope.Scope> =>
   Effect.gen(function* () {
-    const built = yield* Effect.context<HttpClient.HttpClient>();
-    const rawClient = yield* HttpClient.HttpClient;
+    const built = yield* Effect.context();
     const { storage } = policy;
     const registry = yield* makeRegistry(storage);
-    const delivery = makeDelivery(policy, built, rawClient, registry);
+    const delivery = makeDelivery(policy, yield* makeClient(policy), registry);
 
     const refreshed = (
       subscription: Held,

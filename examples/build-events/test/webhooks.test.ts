@@ -6,7 +6,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../src/Api.js";
 import { routes } from "../src/routes.js";
-import { inMemory } from "./support/memory.js";
+import { inMemory, postedTo } from "./support/memory.js";
 
 const secret = `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`;
 
@@ -61,7 +61,7 @@ const subscriber =
 
 const served = (received: Queue.Enqueue<Received>) =>
   Testing.layer(routes).pipe(
-    Layer.provide(inMemory(Testing.layer(subscriber(received))))
+    Layer.provide(inMemory(postedTo(subscriber(received))))
   );
 
 const Subscribed = Schema.Struct({

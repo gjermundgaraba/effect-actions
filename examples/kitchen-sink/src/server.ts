@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 
 import { NodeDns, NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { ByteSize, Config, Effect, Layer } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { memory } from "./memory.js";
@@ -47,7 +47,7 @@ const server = Layer.unwrap(
       Layer.provide(Layer.succeed(HttpServerRequest.MaxBodySize, limit)),
       Layer.provide(builders),
       Layer.provide(memory),
-      Layer.provide([FetchHttpClient.layer, NodeDns.layer])
+      Layer.provide(NodeDns.layer)
     );
   })
 );

@@ -33,7 +33,7 @@ import { eventually } from "../support/live.js";
 import { recorder } from "../support/reporter.js";
 import { unaryOf } from "../support/rpc.js";
 import { Ticked } from "../support/ticked.js";
-import { challengeIn, Login, secretOf } from "../support/webhook.js";
+import { challengeIn, Login, postedTo, secretOf } from "../support/webhook.js";
 
 const Ticker = ActionEntity.make("Ticker", [Ticked], {
   authentication: Login,
@@ -121,7 +121,7 @@ const makeWorld = ({
 
   const services = Layer.merge(
     Webhook.layer({ persist: true, resolveCallbacks: false }).pipe(
-      Layer.provide(Testing.layer(receiver))
+      Layer.provide(postedTo(receiver))
     ),
     Layer.succeed(Ticks)(ticks)
   );
@@ -428,11 +428,7 @@ describe("Webhook.layer with persist in an entity's services", () => {
         services: Webhook.layer({
           persist: true,
           resolveCallbacks: false,
-        }).pipe(
-          Layer.provide(
-            Testing.layer(async () => await Promise.resolve(new Response(null)))
-          )
-        ),
+        }),
       }).pipe(
         Layer.provideMerge(runner),
         Layer.provide([

@@ -1,5 +1,5 @@
-import { Clock, Data, Duration, Effect, Option, Schema, Stream } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Clock, Data, Duration, Effect, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
 import type { CallbackCategory } from "../contract/Event.js";
@@ -22,17 +22,6 @@ const timeout = Duration.seconds(5);
 
 const statusCategory = (status: number): CallbackCategory =>
   status >= 500 ? "http_5xx" : "http_4xx";
-
-const outbound = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) =>
-    effect.pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, {
-        ...Option.getOrUndefined(init),
-        redirect: "manual",
-      }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false)
-    )
-  );
 
 const sent = <A, E>(
   { url, subscriptionId, webhookId, body, keys }: Posting,
@@ -79,7 +68,7 @@ const sent = <A, E>(
             )
     );
 
-    return yield* outbound(answered).pipe(
+    return yield* answered.pipe(
       Effect.timeoutOrElse({
         duration: timeout,
         orElse: () =>
