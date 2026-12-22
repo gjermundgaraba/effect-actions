@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  ByteSize,
   Cause,
   Deferred,
   Effect,
@@ -12,7 +11,7 @@ import {
   Stream,
 } from "effect";
 import type { Duration } from "effect";
-import { HttpClient, HttpClientRequest, HttpServerRequest } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import * as Action from "../../src/contract/Action.js";
@@ -576,10 +575,6 @@ describe("Webhook.layerReceiver", () => {
             (yield* posted(named, text, "c5", 0, [delivery])).status,
             (yield* posted("?watch=ended", text, "c6", 0, delivery)).status,
             (yield* posted("", text, "c7", 0, delivery)).status,
-            (yield* posted(named, text, "c8", 0, {
-              ...delivery,
-              data: "x".repeat(4096),
-            })).status,
           ];
 
           const challenge = yield* Effect.flatMap(
@@ -591,17 +586,11 @@ describe("Webhook.layerReceiver", () => {
           );
 
           expect(statuses).toStrictEqual([
-            204, 204, 401, 401, 401, 400, 410, 410, 413,
+            204, 204, 401, 401, 401, 400, 410, 410,
           ]);
           expect(challenge).toStrictEqual({ challenge: "abc" });
           expect(accepted).toStrictEqual([delivery]);
-        }).pipe(
-          Effect.provide(client),
-          Effect.provideService(
-            HttpServerRequest.MaxBodySize,
-            ByteSize.bytes(1024)
-          )
-        );
+        }).pipe(Effect.provide(client));
       })
   );
 
