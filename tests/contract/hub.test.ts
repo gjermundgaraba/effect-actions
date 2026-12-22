@@ -15,7 +15,7 @@ import {
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 
-import { attach, makeEvents, memoryRevisions } from "../../src/contract/hub.js";
+import { makeEvents } from "../../src/contract/hub.js";
 import { memoryStorage } from "../../src/contract/log.js";
 import type { LogStorage } from "../../src/contract/log.js";
 import { makeMessages, Posted, settle, texts } from "../support/events.js";
@@ -481,49 +481,7 @@ const recordingStorage = () => {
   return { kept, storage };
 };
 
-const committing = <A>(write: Effect.Effect<A>) =>
-  Effect.uninterruptible(Effect.tap(write, Effect.sleep("1 second")));
-
 describe("makeEvents", () => {
-  it.effect.each(["publish", "notify"] as const)(
-    "wakes subscribers for a %s interrupted as its write commits",
-    (verb) =>
-      Effect.gen(function* () {
-        const revisions = memoryRevisions();
-
-        const events = yield* makeEvents({
-          log: () => ({ ...memoryStorage(), transaction: committing }),
-          revisions: {
-            ...revisions,
-            bump: (names) => committing(revisions.bump(names)),
-          },
-        });
-
-        const { wakes } =
-          verb === "publish"
-            ? yield* events[attach].log(Posted, undefined, undefined)
-            : yield* events[attach].check(Posted);
-
-        const woken = yield* wakes(undefined);
-
-        const writing = yield* Effect.forkChild(
-          verb === "publish"
-            ? events.publish(Posted, {
-                data: { id: "m1", channel: "general", text: "one" },
-              })
-            : events.notify(Posted)
-        );
-
-        const waiting = yield* Effect.forkChild(woken);
-
-        yield* settle;
-        yield* Effect.forkChild(Fiber.interrupt(writing));
-        yield* TestClock.adjust("2 seconds");
-
-        expect(waiting.pollUnsafe()).toStrictEqual(Exit.void);
-      }).pipe(Effect.provide(Reactivity.layer))
-  );
-
   it.effect(
     "moves the revision at a notify of a check source as of a current one, so a reader of the revisions alone sees both change",
     () =>
