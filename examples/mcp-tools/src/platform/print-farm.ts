@@ -52,16 +52,17 @@ const asPrintFarmError = <A>(
     })
   );
 
-const asImage = (response: HttpClientResponse.HttpClientResponse) =>
-  Effect.gen(function* () {
-    const mimeType = response.headers["content-type"];
+const asImage = Effect.fn("asImage")(function* (
+  response: HttpClientResponse.HttpClientResponse
+) {
+  const mimeType = response.headers["content-type"];
 
-    if (mimeType === undefined || !mimeType.startsWith("image/")) {
-      return yield* fail(unreadable);
-    }
+  if (mimeType === undefined || !mimeType.startsWith("image/")) {
+    return yield* fail(unreadable);
+  }
 
-    return { data: new Uint8Array(yield* response.arrayBuffer), mimeType };
-  });
+  return { data: new Uint8Array(yield* response.arrayBuffer), mimeType };
+});
 
 export const printFarm = Layer.effect(
   PrintFarm,
