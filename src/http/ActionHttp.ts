@@ -5,9 +5,11 @@ import {
   ErrorReporter,
   Layer,
   Predicate,
+  Schema,
   Scope,
 } from "effect";
-import type { FileSystem, Path, Schema, Types } from "effect";
+import type { FileSystem, Path, Types } from "effect";
+import { Sse } from "effect/encoding";
 import type {
   Etag,
   HttpClient,
@@ -97,9 +99,9 @@ import {
   answeredWithProgress,
   answeringElements,
   answeringWithProgress,
-  elementStreamOf,
-  progressStreamOf,
-  servedStreamOf,
+  elementEventsOf,
+  eventStreamOf,
+  progressEventsOf,
 } from "./streamed.js";
 import type { SuccessOf } from "./streamed.js";
 
@@ -402,14 +404,16 @@ const successOf = (
     Value: ({ success }) => success,
     Progressed: ({ success, progress }) => [
       answeredWithProgress(success),
-      served
-        ? servedStreamOf(errors)
-        : progressStreamOf(progress, success, errors),
+      eventStreamOf(
+        served ? Sse.EventEncoded : progressEventsOf(progress, success),
+        errors
+      ),
     ],
     Elements: ({ element, progress }) =>
-      served
-        ? servedStreamOf(errors)
-        : elementStreamOf(element, progress, errors),
+      eventStreamOf(
+        served ? Sse.EventEncoded : elementEventsOf(element, progress),
+        errors
+      ),
   });
 
 const endpointOf = (
@@ -424,13 +428,16 @@ const endpointOf = (
     error: errors.map(declared),
   });
 
-const answerOf = Dispatched.$match({
-  Value: ({ run }) => run,
-  Progressed: ({ success, progress, run }) =>
-    answeringWithProgress(success, progress, run),
-  Elements: ({ element, progress, run }) =>
-    answeringElements(element, progress, run),
-});
+const answerOf = (action: Action.Any, dispatched: Dispatched) => {
+  const progress = action.progress ?? Schema.Never;
+
+  return Dispatched.$match(dispatched, {
+    Value: ({ run }) => run,
+    Progressed: ({ success, run }) =>
+      answeringWithProgress(success, progress, run),
+    Elements: ({ element, run }) => answeringElements(element, progress, run),
+  });
+};
 
 type Route = HttpApiEndpoint.HttpApiEndpoint<
   string,
@@ -758,7 +765,7 @@ export function layer(
 
       const byName = Object.fromEntries([
         ...bound.map(([action, dispatched]) => {
-          const answer = answerOf(dispatched);
+          const answer = answerOf(action, dispatched);
 
           return [
             action.name,

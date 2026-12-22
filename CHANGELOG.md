@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-`ActionHttp.layer` encodes each value of an action's event stream once instead of twice, so large elements and answers cost the server less. The events sent are the same.
+`ActionHttp.layer` encodes each element and final answer of an action's event stream once instead of twice, so large ones cost the server less. The events sent are the same.
 
 A `progress` value that matches its schema's type but does not encode, such as a function in a `Schema.Unknown` field, now ends an HTTP stream with `Internal server error`, or answers an empty 500 before the first event, and is logged and reported. It used to send the encoding error to the caller and report nothing.
 
