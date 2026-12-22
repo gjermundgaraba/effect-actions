@@ -18,11 +18,13 @@ import { Idempotency, Kept, keptFor } from "./idempotency.js";
  * published or emitted, and each `notify`, once the change commits: a host serving the
  * database's events from outside `Events`, such as a socket host that holds polls, learns of a
  * change as it is made, by work that outlived the call that started it too, not only when a
- * handler ends. A change a transaction rolls back calls it not at all. `layerEvents` reads it as it
- * builds; by default it does nothing, and such a host provides one to each entity's build.
+ * handler ends. A change the caller's transaction rolls back calls it not at all. `layerEvents`
+ * reads it as it builds; by default it does nothing, and such a host provides one to each
+ * entity's build.
  *
  * **Gotchas**
  *
+ * - A `notify` or an append that fails or is interrupted may call it with nothing changed: read `changeSignal` to learn whether anything did.
  * - It runs synchronously: hand any work to another fiber, and throw nothing, as outside a transaction a throw is the write's defect.
  */
 export const ChangeListener = Context.Reference<() => void>(
