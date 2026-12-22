@@ -187,6 +187,7 @@ export interface Check<E extends Any, R = never> {
    *
    * - A webhook delivery releases it when a read fails or the subscription is refreshed, and sets it up again as delivery resumes, so a hook that joins a channel leaves it meanwhile.
    * - A subscriber that stops polling keeps its hook up until `lease` lapses after its principal's last poll.
+   * - A hook that dies fails the polls waiting on it, and a later poll runs it again, so one that keeps dying runs at every poll.
    */
   readonly subscription?:
     | ((

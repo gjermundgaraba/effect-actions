@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+A `subscription` hook that dies, such as on a failed upstream join, runs again at a later poll. Its failure was kept for as long as the subscriber polled more often than `lease`, 5 minutes by default, failing every poll until then. A hook that keeps dying now runs at every poll.
+
 An `Event.Events` `publish` or `notify` interrupted while its write commits, such as by a caller disconnecting, now wakes subscribers. Before, the write was kept but streams and webhooks waited for the next announcement or, for a `check` source without `notified`, its next timed read. One that fails or is interrupted without keeping its write may now wake them too, which costs an extra read. It may also call `Stored.ChangeListener` with nothing changed: read `Stored.changeSignal` to learn whether anything did.
 
 ## 0.48.0
