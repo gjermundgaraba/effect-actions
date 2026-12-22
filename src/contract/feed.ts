@@ -1,5 +1,4 @@
 import {
-  Cause,
   Context,
   DateTime,
   Duration,
@@ -76,7 +75,7 @@ const makeLeaseHold = (
         const lease = new Lease(key, input, context);
 
         return RcMap.get(map, lease).pipe(
-          Effect.onErrorIf(Cause.hasDies, () => RcMap.invalidate(map, lease)),
+          Effect.tapDefect(() => RcMap.invalidate(map, lease)),
           Effect.scoped
         );
       })
