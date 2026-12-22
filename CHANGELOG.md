@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+`Webhook.layerReceiver` answers 413 to a delivery over the host's `MaxBodySize`, where it answered 401. The server now skips that occurrence and sends a gap, instead of retrying it while later occurrences wait. Any other body it cannot read is a 400.
+
 ## 0.48.0
 
 `ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.

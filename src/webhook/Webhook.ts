@@ -238,7 +238,7 @@ export interface ReceiverOptions {
  * - A POST its watch's secret did not sign, or out of the timestamp window, is a 401; a signed body that is not a JSON object, a 400.
  * - A watch reads at its consumer's pace: 16 deliveries wait for it, and the next is answered 503, which the server retries.
  * - Two `layerReceiver` layers are two registries: a watch given one, its route served by the other, has its subscribe fail with `CallbackFailed`, every POST a 410.
- * - A body is read whole: limit it with `HttpServerRequest.MaxBodySize` where the route is served, as `ActionHttp.layer`'s gotcha says.
+ * - A body is read whole: limit it with `HttpServerRequest.MaxBodySize` where the route is served, as `ActionHttp.layer`'s gotcha says. A body over it is a 413, which the server does not retry: the watch gets a `Gap` in its place.
  */
 export const layerReceiver = ({
   path,
