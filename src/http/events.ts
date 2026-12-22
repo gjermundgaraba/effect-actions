@@ -37,7 +37,7 @@ export const eventEndpointOf = (
   event: Event.Any,
   path: `/${string}`,
   errors: Action.Errors,
-  sent: ReturnType<typeof sentOf<Event.Any>> | typeof servedSent = sentOf(event)
+  sent: ReturnType<typeof sentOf<Event.Any>> | typeof servedSent
 ) =>
   HttpApiEndpoint.post(event.name, path, {
     payload: StreamSubscriptionOf(event).pipe(HttpApiSchema.asJson()),

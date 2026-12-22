@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+`ActionHttp.layer` encodes each value of an action's event stream once instead of twice, so large elements and answers cost the server less. The events sent are the same.
+
+A `progress` value that matches its schema's type but does not encode, such as a function in a `Schema.Unknown` field, now ends an HTTP stream with `Internal server error`, or answers an empty 500 before the first event, and is logged and reported. It used to send the encoding error to the caller and report nothing.
+
 ## 0.48.0
 
 `ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.

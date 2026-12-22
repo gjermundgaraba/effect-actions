@@ -7,6 +7,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import { Sse } from "effect/encoding";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -17,7 +18,7 @@ import type {
   ErasedStreamHandler,
 } from "../contract/dispatch.js";
 import { answerFrom, elementsFrom, Progressed } from "../contract/progress.js";
-import type { CallOptions, Reporting } from "../contract/progress.js";
+import type { CallOptions } from "../contract/progress.js";
 import { concealed } from "../contract/reported.js";
 import type { StreamOf } from "../contract/stream.js";
 
@@ -26,6 +27,9 @@ interface Sent {
   readonly data: unknown;
 }
 
+const jsonOf = <D extends Codec>(data: D) =>
+  Schema.fromJsonString(Schema.toCodecJson(data));
+
 const eventOf = <const N extends Sent["event"], D extends Codec>(
   event: N,
   data: D
@@ -33,7 +37,7 @@ const eventOf = <const N extends Sent["event"], D extends Codec>(
   Schema.Struct({
     id: Schema.optional(Schema.String),
     event: Schema.Literal(event),
-    data: Schema.fromJsonString(Schema.toCodecJson(data)),
+    data: jsonOf(data),
   });
 
 type EventOf<N extends Sent["event"], D extends Codec> = ReturnType<
@@ -100,7 +104,21 @@ export const elementStreamOf = (
     keepAlive: keepAliveEvery,
   });
 
-const gatedOnFirst = (sent: Queue.Queue<Sent, unknown>) =>
+export const servedStreamOf = (errors: readonly Schema.Top[]) =>
+  HttpApiSchema.StreamSse({
+    events: Sse.EventEncoded,
+    error: Schema.Union(errors),
+    keepAlive: keepAliveEvery,
+  });
+
+const encodedAs = (event: Sent["event"], schema: Codec) => {
+  const encode = Schema.encodeUnknownEffect(jsonOf(schema));
+
+  return (value: ErasedValue): Effect.Effect<Sse.EventEncoded> =>
+    Effect.map(Effect.orDie(encode(value)), (data) => ({ event, data }));
+};
+
+const gatedOnFirst = (sent: Queue.Queue<Sse.EventEncoded, unknown>) =>
   Effect.map(
     Effect.catchIf(Queue.take(sent), Cause.isDone, () => Effect.undefined),
     (first) =>
@@ -111,25 +129,20 @@ const gatedOnFirst = (sent: Queue.Queue<Sent, unknown>) =>
 
 const streamed = (
   answer: (
-    reporting: Reporting,
-    send: (sent: Sent) => Effect.Effect<void>
+    send: (encoded: Effect.Effect<Sse.EventEncoded>) => Effect.Effect<void>
   ) => Effect.Effect<void, unknown, unknown>
 ) =>
   Effect.gen(function* () {
-    const sent = yield* Queue.bounded<Sent, unknown>(1);
+    const sent = yield* Queue.bounded<Sse.EventEncoded, unknown>(1);
     let streaming = false;
 
-    const send = (event: Sent) =>
+    const send = (encoded: Effect.Effect<Sse.EventEncoded>) =>
       Effect.andThen(
-        Queue.offer(sent, event),
+        Effect.flatMap(encoded, (event) => Queue.offer(sent, event)),
         Effect.sync(() => {
           streaming = true;
         })
       );
-
-    const reporting: Reporting = {
-      progress: (data) => send({ event: "progress", data }),
-    };
 
     const endedReportingMidStream = (cause: Cause.Cause<unknown>) => {
       if (Cause.hasDies(cause)) {
@@ -141,7 +154,7 @@ const streamed = (
         : Effect.failCause(cause);
     };
 
-    yield* answer(reporting, send).pipe(
+    yield* answer(send).pipe(
       Effect.catchCause(endedReportingMidStream),
       Queue.into(sent),
       Effect.forkScoped({ startImmediately: true })
@@ -149,12 +162,6 @@ const streamed = (
 
     return yield* gatedOnFirst(sent);
   });
-
-const checkedBy = (schema: Codec) => {
-  const encode = Schema.encodeUnknownEffect(Schema.toCodecJson(schema));
-
-  return (data: ErasedValue) => Effect.orDie(encode(data));
-};
 
 export const acceptsEventStream = (
   request: HttpServerRequest.HttpServerRequest
@@ -181,17 +188,19 @@ export const acceptsEventStream = (
 
 export const answeringWithProgress = (
   success: Action.Any["success"],
+  progress: Codec,
   run: ErasedHandler<unknown>
 ) => {
-  const check = checkedBy(success);
+  const final = encodedAs("final", success);
+  const progressed = encodedAs("progress", progress);
 
   return (payload: ErasedValue) =>
     Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
       acceptsEventStream(request)
-        ? streamed((reporting, send) =>
-            run(payload, reporting).pipe(
-              Effect.tap(check),
-              Effect.flatMap((data) => send({ event: "final", data }))
+        ? streamed((send) =>
+            Effect.flatMap(
+              run(payload, { progress: (value) => send(progressed(value)) }),
+              (answer) => send(final(answer))
             )
           )
         : run(payload)
@@ -200,14 +209,17 @@ export const answeringWithProgress = (
 
 export const answeringElements = (
   element: Codec,
+  progress: Codec | undefined,
   run: ErasedStreamHandler<unknown>
 ) => {
-  const check = checkedBy(element);
+  const yielded = encodedAs("element", element);
+  const progressed = encodedAs("progress", progress ?? Schema.Never);
 
   return (payload: ErasedValue) =>
-    streamed((reporting, send) =>
-      Stream.runForEach(run(payload, reporting), (data) =>
-        Effect.andThen(check(data), send({ event: "element", data }))
+    streamed((send) =>
+      Stream.runForEach(
+        run(payload, { progress: (value) => send(progressed(value)) }),
+        (value) => send(yielded(value))
       )
     );
 };

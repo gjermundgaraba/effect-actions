@@ -48,10 +48,12 @@ export type Dispatched = Data.TaggedEnum<{
   readonly Value: { readonly run: ErasedHandler<unknown> };
   readonly Progressed: {
     readonly success: Codec;
+    readonly progress: Codec;
     readonly run: ErasedHandler<unknown>;
   };
   readonly Elements: {
     readonly element: Codec;
+    readonly progress: Codec | undefined;
     readonly run: ErasedStreamHandler<unknown>;
   };
 }>;
@@ -172,6 +174,7 @@ export const dispatch = (
 
     return Dispatched.Elements({
       element,
+      progress: action.progress,
       run: (input, sink) =>
         Stream.unwrap(
           Effect.map(admitted, () =>
@@ -237,5 +240,9 @@ export const dispatch = (
 
   return action.progress === undefined
     ? Dispatched.Value({ run })
-    : Dispatched.Progressed({ success: action.success, run });
+    : Dispatched.Progressed({
+        success: action.success,
+        progress: action.progress,
+        run,
+      });
 };

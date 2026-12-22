@@ -89,16 +89,17 @@ import type { AnyHttp, Client, Options as ClientOptions } from "./client.js";
 import {
   answering,
   eventEndpointOf,
+  sentOf,
   servedSent,
   webhookEndpointsOf,
 } from "./events.js";
-import type { sentOf } from "./events.js";
 import {
   answeredWithProgress,
   answeringElements,
   answeringWithProgress,
   elementStreamOf,
   progressStreamOf,
+  servedStreamOf,
 } from "./streamed.js";
 import type { SuccessOf } from "./streamed.js";
 
@@ -392,32 +393,43 @@ const absolutePath = (segments: readonly string[]): `/${string}` =>
 
 const groupName = (mount: readonly string[]): string => mount.join("/") || "/";
 
-const successOf = (action: Action.Any, errors: Action.Errors) =>
+const successOf = (
+  action: Action.Any,
+  errors: Action.Errors,
+  served: boolean
+) =>
   Answering.$match(answeringOf(action), {
     Value: ({ success }) => success,
     Progressed: ({ success, progress }) => [
       answeredWithProgress(success),
-      progressStreamOf(progress, success, errors),
+      served
+        ? servedStreamOf(errors)
+        : progressStreamOf(progress, success, errors),
     ],
     Elements: ({ element, progress }) =>
-      elementStreamOf(element, progress, errors),
+      served
+        ? servedStreamOf(errors)
+        : elementStreamOf(element, progress, errors),
   });
 
 const endpointOf = (
   action: Action.Any,
   path: `/${string}`,
-  errors: Action.Errors
+  errors: Action.Errors,
+  served: boolean
 ) =>
   HttpApiEndpoint.post(action.name, path, {
     payload: action.input.pipe(HttpApiSchema.asJson()),
-    success: successOf(action, errors),
+    success: successOf(action, errors, served),
     error: errors.map(declared),
   });
 
 const answerOf = Dispatched.$match({
   Value: ({ run }) => run,
-  Progressed: ({ success, run }) => answeringWithProgress(success, run),
-  Elements: ({ element, run }) => answeringElements(element, run),
+  Progressed: ({ success, progress, run }) =>
+    answeringWithProgress(success, progress, run),
+  Elements: ({ element, progress, run }) =>
+    answeringElements(element, progress, run),
 });
 
 type Route = HttpApiEndpoint.HttpApiEndpoint<
@@ -453,10 +465,10 @@ const apiOf = (
     ...declaring
   }: Declaring & Pick<AnyHttp, "actions" | "events">,
   {
-    sent,
+    served,
     decorate,
   }: {
-    readonly sent?: typeof servedSent | undefined;
+    readonly served: boolean;
     readonly decorate: (
       endpoint: Route,
       contract: Called
@@ -469,7 +481,8 @@ const apiOf = (
         endpointOf(
           action,
           absolutePath([...mount, action.name]),
-          bindingErrors(action, declaring)
+          bindingErrors(action, declaring),
+          served
         ).annotate(OpenApi.Description, action.description),
         action
       )
@@ -479,7 +492,12 @@ const apiOf = (
       const errors = eventErrors(event, declaring);
 
       return [
-        eventEndpointOf(event, path, errors, sent),
+        eventEndpointOf(
+          event,
+          path,
+          errors,
+          served ? servedSent : sentOf(event)
+        ),
         ...(offersWebhook(event)
           ? webhookEndpointsOf(event, path, errors)
           : []),
@@ -576,7 +594,7 @@ export function make(
   const api = apiOf(
     mount,
     { actions, events, ...bound },
-    { decorate: secured }
+    { served: false, decorate: secured }
   ).annotate(HttpApi.RedactedNames, credentialNames(bound.authentication));
 
   return { actions, events, ...bound, prefix: absolutePath(mount), api };
@@ -644,7 +662,7 @@ const jsonContentType = Layer.succeed(JsonContentType, (route) =>
  * - A success is its JSON as the body; an action without `success` answers an empty 200, no body and no content type, so a hand-written client must not parse it, or an empty 204 where it declares `progress`. One without `input` still takes the body `{}` typed as JSON: no body is a 400.
  * - An action declaring `progress` answers a request whose `Accept` explicitly allows `text/event-stream` at nonzero quality with an SSE stream, listed in OpenAPI: a `progress` event for each value, its data the value's JSON, then one `final` event holding the answer's JSON, `null` for none; without that `Accept` it answers as any action, its progress dropped.
  * - An action answering a stream, `Action.Stream`, answers an SSE stream alone, whatever `Accept` says: an `element` event for each element, its data the element's JSON, and a `progress` event for each value where it declares `progress`; a stream of none answers a 200 with no event. A failure before the first event answers its status; one after ends the stream as Effect's stream failure event, a defect as `Internal server error`.
- * - The stream starts with the call's first event, so a failure before it, a refusal included, answers as it would without the stream; a declared failure after it ends the stream with Effect's `effect/http-api/stream/failure` event, reported as `Info` as without the stream, and a defect or an answer that does not encode with one saying `Internal server error`, its cause logged and reported.
+ * - The stream starts with the call's first event, so a failure before it, a refusal included, answers as it would without the stream; a declared failure after it ends the stream with Effect's `effect/http-api/stream/failure` event, reported as `Info` as without the stream, and a defect or a value that does not encode with one saying `Internal server error`, its cause logged and reported.
  * - An action's SSE stream writes a `: keepalive` comment every 15 seconds from its first event until it ends, events or not, which SSE clients skip, so a proxy closing a silent response keeps it open through a slow step; before the first event no response has started, so a proxy timing out a response's start still ends a call silent that long.
  * - A body that is not JSON is a 400 `InvalidInput`; a request with no `Content-Type` a 415 `Unsupported content-type: none`, one with another type Effect's own 415; each after authentication on a protected route.
  * - A defect, an undeclared failure, or a success or an error that does not encode answers an empty 500: the cause goes to the log and to the call's `ErrorReporter`s, never to the body.
@@ -711,7 +729,7 @@ export function layer(
   const api = apiOf(
     mount,
     { ...binding, actions, events },
-    { sent: servedSent, decorate: routed }
+    { served: true, decorate: routed }
   ).annotate(HttpApi.PayloadParseOptions, inputParseOptions);
 
   const handlers = Layer.unwrap(
