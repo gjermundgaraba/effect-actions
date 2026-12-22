@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-An `Event.Events` `publish` or `notify` interrupted while its write commits, such as by a caller disconnecting, now wakes subscribers. Before, the write was kept but streams and webhooks waited for the next announcement. One interrupted or failing before it writes may now wake them too: they read again and find nothing new, and a `Stored.ChangeListener` host reads `Stored.changeSignal` to tell.
+An `Event.Events` `publish` or `notify` interrupted while its write commits, such as by a caller disconnecting, now wakes subscribers. Before, the write was kept but streams and webhooks waited for the next announcement. One that fails or is interrupted without keeping its write may now wake them too, which costs an extra read. A `Stored.ChangeListener` host reads `Stored.changeSignal` to tell.
 
 ## 0.48.0
 
