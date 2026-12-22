@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`ActionHttp.layer` encodes each element and final answer of an action's event stream once instead of twice, so large ones cost the server less. The events sent are the same.
+
+A `progress` value that matches its schema's type but does not encode, such as a function in a `Schema.Unknown` field, now ends an HTTP stream with `Internal server error`, or answers an empty 500 before the first event, and is logged and reported. It used to send the encoding error to the caller and report nothing.
+
 A `subscription` hook that dies, such as on a failed upstream join, runs again at a later poll. Its failure was kept for as long as the subscriber polled more often than `lease`, 5 minutes by default, failing every poll until then. A hook that keeps dying now runs at every poll.
 
 `Webhook.layerReceiver` answers 413 to a delivery over the host's `MaxBodySize`, where it answered 401. The server now skips that occurrence and sends a gap, instead of retrying it while later occurrences wait. Any other body it cannot read is a 400.

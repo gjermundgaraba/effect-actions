@@ -32,11 +32,21 @@ const Import = Action.make("importAll", {
   input: {
     count: Schema.Finite,
     halt: Schema.optional(
-      Schema.Literals(["before", "after", "defect", "unencodable"])
+      Schema.Literals([
+        "before",
+        "after",
+        "defect",
+        "unencodable",
+        "unencodableProgress",
+      ])
     ),
   },
   success: { imported: Schema.Finite },
-  progress: { done: Schema.Finite, total: Schema.Finite },
+  progress: {
+    done: Schema.Finite,
+    total: Schema.Finite,
+    detail: Schema.optional(Schema.Unknown),
+  },
   error: Halted,
   readOnly: false,
   caller: Action.Anyone,
@@ -65,6 +75,19 @@ const imports = Action.implement(Import, ({ count, halt }, { progress }) =>
 
     if (halt === "defect") {
       return yield* Effect.die(new Error("the import's secret detail"));
+    }
+
+    if (halt === "unencodableProgress") {
+      const unencodable = {
+        done: count,
+        total: count,
+        detail: () => "secret",
+      };
+
+      yield* progress(unencodable);
+      yield* progress(unencodable);
+
+      return yield* Effect.never;
     }
 
     if (halt === "unencodable") {
@@ -196,14 +219,17 @@ describe("HTTP progress", () => {
     }
   );
 
-  it.effect(
-    "ends a stream whose answer does not encode as a defect would, reported",
-    () => {
+  it.effect.each([
+    { halt: "unencodable", cause: "Expected a finite number" },
+    { halt: "unencodableProgress", cause: "Expected JSON value" },
+  ])(
+    "ends a stream sent a value that does not encode as a defect would, reported ($halt)",
+    ({ halt, cause }) => {
       const reported: string[] = [];
 
       return Effect.gen(function* () {
         const frames = yield* Effect.flatMap(
-          call("importAll", { count: 1, halt: "unencodable" }),
+          call("importAll", { count: 1, halt }),
           framesOf
         );
 
@@ -213,9 +239,7 @@ describe("HTTP progress", () => {
         ]);
         expect(failureOf(frames)).toContain("Internal server error");
         expect(JSON.stringify(frames)).not.toContain("Expected");
-        expect(reported).toStrictEqual([
-          expect.stringContaining("Expected a finite number"),
-        ]);
+        expect(reported).toStrictEqual([expect.stringContaining(cause)]);
       }).pipe(Effect.provide(served(reported)));
     }
   );
