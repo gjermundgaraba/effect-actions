@@ -2,7 +2,6 @@ import {
   Cause,
   Context,
   Effect,
-  ErrorReporter,
   Exit,
   Fiber,
   HashMap,
@@ -46,6 +45,7 @@ import { liftedFrom } from "../contract/lift.js";
 import type { Lifted } from "../contract/lift.js";
 import { assertOnce, heldOnce } from "../contract/names.js";
 import type { Known } from "../contract/options.js";
+import { reported } from "../contract/reported.js";
 import { provideServed, selectFrom, servedOf } from "../contract/serving.js";
 import type {
   Member,
@@ -359,10 +359,7 @@ const toolOf = (
   });
 
 const internalError = (cause: Cause.Cause<ErasedValue>) =>
-  Effect.logError(cause).pipe(
-    Effect.andThen(ErrorReporter.report(cause)),
-    Effect.as(internalErrorResult)
-  );
+  Effect.as(reported(cause), internalErrorResult);
 
 const internalErrorOnDefect = (cause: Cause.Cause<McpSchema.InvalidParams>) =>
   Cause.hasDies(cause) ? internalError(cause) : Effect.failCause(cause);
@@ -407,7 +404,7 @@ const registerTools = Effect.fnUntraced(function* (
     const encodeSuccess = encoder(toolSuccess);
     const encodeFailure = encoder(Schema.Union(projectedErrors(action)));
 
-    const reported = (input: ErasedValue) =>
+    const runWithProgress = (input: ErasedValue) =>
       action.progress === undefined
         ? run(input)
         : Effect.flatMap(
@@ -416,7 +413,7 @@ const registerTools = Effect.fnUntraced(function* (
           );
 
     const call = (input: ErasedValue) =>
-      asCaller(authentication, action, reported(input));
+      asCaller(authentication, action, runWithProgress(input));
 
     const liftedFieldNames =
       layout.fields.length === 0

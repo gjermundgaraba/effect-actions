@@ -35,12 +35,12 @@ export const assistant = Action.implement(
     const model = yield* LanguageModel.LanguageModel;
     const conversations = yield* Conversations;
 
-    const converse = (
-      conversation: string,
-      chat: Chat.Chat,
-      prompt: Prompt.RawInput
-    ) =>
-      Effect.gen(function* () {
+    const converse = Effect.fn("converse")(
+      function* (
+        conversation: string,
+        chat: Chat.Chat,
+        prompt: Prompt.RawInput
+      ) {
         let response = yield* chat.generateText({ prompt, toolkit: tools });
         const results = [...response.toolResults];
 
@@ -69,7 +69,9 @@ export const assistant = Action.implement(
             })
           ),
         };
-      }).pipe(Effect.provideService(LanguageModel.LanguageModel, model));
+      },
+      Effect.provideService(LanguageModel.LanguageModel, model)
+    );
 
     const turn = (conversation: string, prompt: Prompt.RawInput) =>
       Effect.flatMap(CurrentMember, (member) =>
