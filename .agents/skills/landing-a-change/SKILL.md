@@ -9,7 +9,7 @@ Follow [AGENTS.md](../../../AGENTS.md#working-safely-and-validating) for the sco
 
 ## Opening or updating a PR
 
-1. For code changes, commit the scoped work and run `no-comments` on the branch. This pass pre-approves the cheapest in-scope type, runtime check, test or lint rule that enforces a constraint comment. Skip the pass for prose alone.
+1. For code changes, commit the scoped work and run `no-comments` on the branch. This pass pre-approves the cheapest in-scope type, runtime check or lint rule that enforces a constraint comment. Skip the pass for prose alone.
 2. Run the checks for this kind of change in AGENTS.md. Use `verify-effect-actions` for affected library surfaces. Record the results and any checks you couldn't run.
 3. Commit the remaining changes in scope and push the branch.
 4. Start a review subagent with `deslop` and `architecture`. Ask it to check correctness and find worthwhile simplifications against the requested outcome. Unless the change is small as defined in `ticket-spec`, also start a reviewer with `long-term-review` and `architecture` to assess the approach. Follow [Independent reviews](../../handoff.md#independent-reviews). Give each reviewer the repository, branch, base, requester's words, any spec link and the issue's “Done when” or requested outcome. Both reviews are read-only.
@@ -27,6 +27,7 @@ The title says in plain words what changes for the people who use the project. T
 - **Database:** each change to a database's schema or stored data, with the reason for it. Leave it out when no database changes.
 - **Watch for:** each thing a reviewer must know before merging, such as a breaking change, a behaviour that changes, a migration, a choice you made by yourself, or a check you could not run. Leave it out when there is none.
 - **Proof:** each check from step 2 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. For a visual change, show each state it changes as one row of a table with the columns State, Before and After, so the two screenshots sit side by side, and a recording from the run in step 2 of each interaction it changes, such as a dialog opening, a form refusing input or a page scrolling.
+- **Tests added:** for each new test, which later change would break it and what that would cost. Leave it out when there are none.
 
 The before screenshots are the ones `ticket-spec` has you take before your first edit. If you have none, run the base commit in a git worktree beside your branch and take them there. Leave a before out only for a state that is new, or when the base won't run, and say why in its Before cell.
 
