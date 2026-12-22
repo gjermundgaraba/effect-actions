@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+A watch by webhook waits at least a second between refreshes of its subscription. One whose clock ran ahead of the server's by more than its grant refreshed without pause, which could keep its events from being delivered.
+
 ## 0.48.0
 
 `ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.

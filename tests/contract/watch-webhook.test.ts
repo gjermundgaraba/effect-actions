@@ -181,6 +181,30 @@ describe("a watch by webhook", () => {
   );
 
   it.effect(
+    "waits a second between refreshes when its clock is past each grant's refreshBefore",
+    () =>
+      Effect.gen(function* () {
+        const server = makeServer(grant("0", 0), grant("0", 0));
+
+        yield* Effect.forkScoped(
+          watching(transportOf(server), { mode: delivery }).pipe(
+            Stream.runDrain,
+            Effect.provide(receivingOf(server))
+          )
+        );
+
+        yield* settled(() => server.requests.length > 0);
+
+        expect(server.requests).toHaveLength(1);
+
+        yield* TestClock.adjust("1 second");
+        yield* settled(() => server.requests.length > 1);
+
+        expect(server.requests).toHaveLength(2);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
     "reads a truncated grant and a gap envelope as gaps, and skips an envelope of a type it does not know",
     () =>
       Effect.gen(function* () {

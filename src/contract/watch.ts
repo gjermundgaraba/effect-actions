@@ -241,8 +241,9 @@ const delivered = <E, R>(
       : Effect.flatMap(Clock.currentTimeMillis, (now) =>
           Effect.andThen(
             Effect.sleep(
-              Duration.millis(
-                Math.max(0, (Date.parse(refreshBefore) - now) / 2)
+              Duration.max(
+                reconnectDelay,
+                Duration.millis((Date.parse(refreshBefore) - now) / 2)
               )
             ),
             Effect.flatMap(subscribed, (grant) =>
