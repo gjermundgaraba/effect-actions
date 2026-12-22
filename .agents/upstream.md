@@ -89,12 +89,12 @@ Recheck these on an upgrade of the dependency named.
 - MCP and SEP-3415:
   - SEP-3415's error codes are provisional, pinned to its PR head `2ec39b9c49c583411b73cb460dea5f52b5c541a6`; it names the category `reason`, which `Event.CallbackFailed` calls `category`.
   - SEP-3415 keys a webhook subscription by its subscriber's principal, has a 410 abandon one delivery alone, an absent cursor be `null`, and a stream silent for twice its 30-second heartbeat be dead.
-  - SEP-3415 asks a server to refuse callbacks to the IANA special-purpose IPv4 and IPv6 ranges that are not globally reachable; `address.ts` refuses NAT64's `64:ff9b::/96` too.
+  - SEP-3415 asks a server to refuse callbacks to the IANA special-purpose IPv4 and IPv6 ranges that are not globally reachable; `address.ts` refuses NAT64's `64:ff9b::/96` too, with all of IPv6 outside `2000::/3`, the only block IANA assigns global unicast addresses from.
   - MCP keeps event names starting with `mcp.` for itself, and requires a tool schema with an object root.
   - Every 2026-07-28 result names the server in its `_meta`.
   - Python SDK releases before python-sdk#3345 read a `null` `structuredContent` as missing.
 - Web platform:
-  - fetch follows redirects unless told not to, so a webhook POST runs with `redirect: "manual"`.
+  - fetch follows redirects unless told `redirect: "manual"`, and `HttpClient.followRedirects` follows them even then, so a webhook POST runs with `"manual"` in a client `src/webhook/client.ts` builds. That client reads `Fetch` and `RequestInit` from the running fiber, so `client.ts` provides the layer's own over the subscribe request's.
   - `EventSource` sends no body or headers, so a browser watches with `fetchClient`.
   - The URL parser copies `.well-known` as it is and strips tabs and newlines, which `Authentication`'s discovery prefilter admits.
   - Two installed copies of a module each have their own state, so implementation keys are random, not counted.

@@ -214,7 +214,7 @@ const lint: OxlintConfig = {
     },
     {
       files: [
-        "src/webhook/{address,subscriptions,Webhook}.ts",
+        "src/webhook/{address,client,Webhook}.ts",
         "examples/{build-events,kitchen-sink}/src/server.ts",
         "examples/build-events/test/support/memory.ts",
         "examples/kitchen-sink/test/support/services.ts",

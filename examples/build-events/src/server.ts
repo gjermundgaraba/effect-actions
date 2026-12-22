@@ -9,7 +9,7 @@ import {
 } from "@effect/platform-node";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import { ByteSize, Config, Effect, Layer } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 
 import { BuildStore } from "./builds/store.js";
@@ -40,7 +40,7 @@ const server = Layer.unwrap(
           Layer.provide([NodeFileSystem.layer, NodePath.layer])
         )
       ),
-      Layer.provide([FetchHttpClient.layer, NodeDns.layer])
+      Layer.provide(NodeDns.layer)
     );
   })
 );

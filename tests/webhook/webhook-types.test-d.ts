@@ -1,7 +1,6 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import type { Layer, Stream } from "effect";
-import type { HttpClient } from "effect/http";
 import type { Dns } from "effect/net";
 import type { KeyValueStore } from "effect/persistence";
 
@@ -14,21 +13,17 @@ import { Login, Watched } from "../support/event-types.js";
 
 describe("Webhook.layer", () => {
   it("needs a KeyValueStore with persist, and none without", () => {
-    expectTypeOf<Layer.Services<typeof plain>>().toEqualTypeOf<
-      HttpClient.HttpClient | Dns.Dns
-    >();
+    expectTypeOf<Layer.Services<typeof plain>>().toEqualTypeOf<Dns.Dns>();
     expectTypeOf<Layer.Services<typeof persisted>>().toEqualTypeOf<
-      HttpClient.HttpClient | Dns.Dns | KeyValueStore.KeyValueStore
+      Dns.Dns | KeyValueStore.KeyValueStore
     >();
   });
 
   it("needs no Dns with resolveCallbacks false", () => {
+    expectTypeOf<Layer.Services<typeof trusting>>().toBeNever();
     expectTypeOf<
-      Layer.Services<typeof trusting>
-    >().toEqualTypeOf<HttpClient.HttpClient>();
-    expectTypeOf<Layer.Services<typeof trustingPersisted>>().toEqualTypeOf<
-      HttpClient.HttpClient | KeyValueStore.KeyValueStore
-    >();
+      Layer.Services<typeof trustingPersisted>
+    >().toEqualTypeOf<KeyValueStore.KeyValueStore>();
   });
 });
 

@@ -7,6 +7,7 @@ import {
   FetchHttpClient,
   HttpClient,
   HttpClientRequest,
+  HttpClientResponse,
   HttpServerRequest,
 } from "effect/http";
 import type { HttpRouter } from "effect/http";
@@ -55,6 +56,7 @@ export interface Delivery {
   readonly redirect: Request["redirect"];
   readonly keepalive: boolean;
   readonly traceparent: string | null;
+  readonly authorization: string | null;
   readonly body: string;
 }
 
@@ -121,10 +123,19 @@ export interface WorldOptions extends Webhook.Options {
     | Layer.Layer<never, never, HttpRouter.HttpRouter>
     | undefined;
   readonly delivering?: boolean | undefined;
+  readonly toRoutes?: Layer.Layer<never> | undefined;
   readonly host?: (typeof Host)["Service"] | undefined;
 }
 
 let inFlight = 0;
+
+const counted = async <A>(work: Promise<A>): Promise<A> => {
+  inFlight += 1;
+
+  return await work.finally(() => {
+    inFlight -= 1;
+  });
+};
 
 export const counting = <E, R>(
   client: Layer.Layer<HttpClient.HttpClient, E, R>
@@ -147,12 +158,38 @@ export const counting = <E, R>(
     )
   ).pipe(Layer.provide(client));
 
+export const postedTo = (handler: (request: Request) => Promise<Response>) =>
+  Layer.succeed(
+    FetchHttpClient.Fetch,
+    async (input, init) => await counted(handler(new Request(input, init)))
+  );
+
+const postedToRoutes = (
+  routes: Layer.Layer<never, never, HttpRouter.HttpRouter>
+) =>
+  Layer.unwrap(
+    Effect.map(HttpClient.HttpClient, (client) =>
+      postedTo(
+        async (request) =>
+          await Effect.runPromise(
+            client
+              .execute(HttpClientRequest.fromWeb(request))
+              .pipe(
+                Effect.map(HttpClientResponse.toWeb),
+                Effect.flatMap(Effect.fromOption)
+              )
+          )
+      )
+    )
+  ).pipe(Layer.provide(Testing.layer(routes)));
+
 export const makeWorld = ({
   emitted,
   kept,
   over = "HTTP",
   callbacks,
   delivering = true,
+  toRoutes = Layer.empty,
   host,
   ...options
 }: WorldOptions = {}) => {
@@ -261,6 +298,7 @@ export const makeWorld = ({
       redirect: request.redirect,
       keepalive: request.keepalive,
       traceparent: request.headers.get("traceparent"),
+      authorization: request.headers.get("authorization"),
       body,
     });
 
@@ -290,6 +328,7 @@ export const makeWorld = ({
   }[over];
 
   const authenticated = surface.pipe(
+    Layer.provide(toRoutes),
     Layer.provide(Authentication.layer(Login, verify))
   );
 
@@ -298,14 +337,10 @@ export const makeWorld = ({
   ).pipe(
     Layer.provide([
       Event.layerMemory,
-      counting(
-        callbacks === undefined
-          ? Testing.layer(receiver)
-          : Testing.layer(callbacks)
-      ),
+      callbacks === undefined ? postedTo(receiver) : postedToRoutes(callbacks),
       Dns.layerStatic({
         hosts: {
-          "hooks.example.com": ["93.184.216.34"],
+          "hooks.example.com": ["93.184.216.34", "2606:4700::1111"],
           "hooks.example.com.evil.net": ["93.184.216.35"],
         },
       }),
@@ -362,14 +397,6 @@ export const subscribed = (
     (response) =>
       Effect.flatMap(response.json, Schema.decodeUnknownEffect(Granted))
   );
-
-const counted = async <A>(work: Promise<A>): Promise<A> => {
-  inFlight += 1;
-
-  return await work.finally(() => {
-    inFlight -= 1;
-  });
-};
 
 const importKey = crypto.subtle.importKey.bind(crypto.subtle);
 

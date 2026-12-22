@@ -32,7 +32,7 @@ import { as } from "../support/requests.js";
 import { unaryOf } from "../support/rpc.js";
 import { framesOf } from "../support/sse.js";
 import { Ticked } from "../support/ticked.js";
-import { challengeIn, secretOf } from "../support/webhook.js";
+import { challengeIn, postedTo, secretOf } from "../support/webhook.js";
 
 class Offline extends Schema.TaggedError<
   Offline,
@@ -193,7 +193,7 @@ const makeTicker = ({
   ).pipe(
     Layer.provide(signIn),
     Layer.provide(Webhook.layer({ resolveCallbacks: false })),
-    Layer.provide(Testing.layer(receiver))
+    Layer.provide(postedTo(receiver))
   );
 
   const entitySignIn = Authentication.layer(
@@ -210,7 +210,7 @@ const makeTicker = ({
   const entities = ActionEntity.layer(Ticker, ticking, {
     services: entityWebhooks
       ? Webhook.layer({ resolveCallbacks: false }).pipe(
-          Layer.provide(Testing.layer(entityReceiver))
+          Layer.provide(postedTo(entityReceiver))
         )
       : Layer.empty,
   }).pipe(

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import {
   Cause,
   Clock,
@@ -13,8 +13,14 @@ import {
   Queue,
   Schema,
   Scope,
+  Tracer,
 } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  UrlParams,
+} from "effect/http";
 import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
@@ -28,6 +34,7 @@ import * as Webhook from "../../src/webhook/Webhook.js";
 import { verify } from "../support/app/authentication.js";
 import { actors, CurrentActor } from "../support/app/authorization.js";
 import { recorder } from "../support/reporter.js";
+import { recordSpans } from "../support/tracing.js";
 import {
   acknowledging,
   bodyOf,
@@ -37,6 +44,7 @@ import {
   sent,
   signedBy,
   passed,
+  postedTo,
   settled,
   subscribed,
   until,
@@ -129,6 +137,8 @@ describe("webhook delivery over HTTP", () => {
           [
             "https://127.0.0.1/a",
             "https://[::ffff:10.0.0.1]/a",
+            "https://[fec0::1]/a",
+            "https://[4000::1]/a",
             "https://100.64.0.1/a",
           ],
           (callback) =>
@@ -154,6 +164,69 @@ describe("webhook delivery over HTTP", () => {
         }
 
         expect(world.received).toStrictEqual([]);
+      }).pipe(Effect.provide(server));
+    }
+  );
+
+  it.effect(
+    "never follows a callback's redirect, though the application's HttpClient follows them",
+    () => {
+      const { world, server } = makeWorld();
+
+      world.answer = () =>
+        new Response(null, {
+          status: 307,
+          headers: { location: "https://10.0.0.5/private" },
+        });
+
+      const following = Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects())
+      ).pipe(Layer.provide(FetchHttpClient.layer));
+
+      return Effect.gen(function* () {
+        const refused = yield* sent("alice", "subscribe", {
+          input: {},
+          delivery: { url, secret: secretOf(1) },
+        });
+
+        expect(yield* refused.json).toMatchObject({
+          reason: { _tag: "CallbackFailed", category: "http_4xx" },
+        });
+        expect(world.received).toHaveLength(1);
+      }).pipe(Effect.provide(server.pipe(Layer.provide(following))));
+    }
+  );
+
+  it.effect(
+    "sends nothing through a Fetch or RequestInit provided to the routes alone",
+    () => {
+      const routed: unknown[] = [];
+
+      const { world, server } = makeWorld({
+        toRoutes: Layer.merge(
+          Layer.succeed(FetchHttpClient.Fetch, async (input) => {
+            routed.push(input);
+
+            return new Response(null);
+          }),
+          Layer.succeed(FetchHttpClient.RequestInit, {
+            headers: { authorization: "Bearer upstream" },
+          })
+        ),
+      });
+
+      return Effect.gen(function* () {
+        yield* subscribed();
+
+        world.changes.push({ id: "c1", by: "bob" });
+
+        yield* until(() => events(world.received).length >= 1);
+
+        expect(routed).toStrictEqual([]);
+        expect(
+          world.received.map(({ authorization }) => authorization)
+        ).toStrictEqual([null, null]);
       }).pipe(Effect.provide(server));
     }
   );
@@ -1031,7 +1104,7 @@ describe("Webhook.layer", () => {
         Webhook.layer({ allowedCallbacks: ["https://hooks.example.com/"] })
       ),
       Layer.provide([
-        Testing.layer(async () => new Response(null)),
+        postedTo(async () => new Response(null)),
         Dns.layerStatic({ hosts: { "hooks.example.com": ["93.184.216.34"] } }),
       ])
     );
@@ -1102,6 +1175,78 @@ describe("Webhook.layer", () => {
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
+  const besideAnAppClient = Testing.layer(
+    ActionHttp.layer(
+      ActionHttp.make([UserChanged], { authentication: Login }),
+      quiet(UserChanged)
+    ).pipe(
+      Layer.provide(Authentication.layer(Login, verify)),
+      Layer.provide(
+        Webhook.layer().pipe(
+          Layer.provide(
+            Layer.succeed(UrlParams.CurrentRedactedNames, ["token"])
+          )
+        )
+      ),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide([
+        Event.layerMemory,
+        Dns.layerStatic({
+          hosts: { "hooks.example.com": ["93.184.216.34"] },
+        }),
+      ])
+    )
+  );
+
+  it.effect(
+    "sends with the global fetch of the moment, its spans redacted as provided to the layer, the application's own fetch client beside it",
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordSpans();
+        const posted: string[] = [];
+
+        const answering = (name: string) =>
+          Effect.acquireRelease(
+            Effect.sync(() =>
+              vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+                posted.push(name);
+
+                return new Response(null, { status: 503 });
+              })
+            ),
+            (spy) =>
+              Effect.sync(() => {
+                spy.mockRestore();
+              })
+          );
+
+        const callback = `${url}?token=secret`;
+
+        yield* Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.andThen(answering("first"), statusOf(callback))
+          );
+          yield* Effect.scoped(
+            Effect.andThen(answering("second"), statusOf(callback))
+          );
+        }).pipe(
+          Effect.provide(
+            besideAnAppClient.pipe(
+              Layer.provide(Layer.succeed(Tracer.Tracer, tracer))
+            )
+          )
+        );
+
+        const urls = spans
+          .map((span) => String(span.attributes.get("url.full")))
+          .filter((full) => full.includes("hooks.example.com"));
+
+        expect(posted).toStrictEqual(["first", "second"]);
+        expect(urls).toHaveLength(2);
+        expect(urls.join(" ")).not.toContain("secret");
+      })
+  );
+
   it.effect("refuses to serve two event types of one name", () =>
     Effect.gen(function* () {
       const surfaces = Layer.mergeAll(
@@ -1117,10 +1262,7 @@ describe("Webhook.layer", () => {
       ).pipe(
         Layer.provide(Authentication.layer(Login, verify)),
         Layer.provide(Webhook.layer()),
-        Layer.provide([
-          Testing.layer(async () => new Response(null)),
-          Dns.layerStatic({ hosts: {} }),
-        ])
+        Layer.provide(Dns.layerStatic({ hosts: {} }))
       );
 
       const exit = yield* Effect.exit(

@@ -58,7 +58,7 @@ export const routes = Layer.mergeAll(mcp, api, rpc).pipe(
 );
 ```
 
-The layer needs an `HttpClient` to POST, `Dns` to check where each callback resolves, unless `resolveCallbacks` is `false`, and, with `persist`, a `KeyValueStore`: the entrypoint, [build-events/src/server.ts](../examples/build-events/src/server.ts), provides all three.
+The layer needs `Dns` to check where each callback resolves, unless `resolveCallbacks` is `false`, and, with `persist`, a `KeyValueStore`: the entrypoint, [build-events/src/server.ts](../examples/build-events/src/server.ts), provides both. It POSTs with a fetch client of its own, so an application's `HttpClient` never sends a delivery; `layer` says how to route or fake one.
 
 Its options, how long a subscription is granted, which callbacks skip the handshake and the address check, and how long a failing delivery is retried, are `Webhook.Options`; what each POST holds is on `layer`.
 
@@ -77,7 +77,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../src/Api.js";
 import { routes } from "../src/routes.js";
-import { inMemory } from "./support/memory.js";
+import { inMemory, postedTo } from "./support/memory.js";
 
 const secret = `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`;
 
@@ -132,7 +132,7 @@ const subscriber =
 
 const served = (received: Queue.Enqueue<Received>) =>
   Testing.layer(routes).pipe(
-    Layer.provide(inMemory(Testing.layer(subscriber(received))))
+    Layer.provide(inMemory(postedTo(subscriber(received))))
   );
 
 const Subscribed = Schema.Struct({

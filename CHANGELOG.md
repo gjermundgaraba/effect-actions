@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Breaking changes
+
+**`Webhook.layer` sends with its own fetch client and ignores your `HttpClient`.** Before, a client that follows redirects, such as one with `HttpClient.followRedirects`, could take a delivery to an address the layer had not checked. Old code still compiles, so check these by hand:
+
+- Delete the `HttpClient` you provided only for webhooks: its proxy and middleware no longer apply.
+- Provide fetch options, such as a proxy's `dispatcher`, to `Webhook.layer` as `FetchHttpClient.RequestInit`, or a whole `fetch` as `FetchHttpClient.Fetch`. A `fetch` you provide must honour `redirect: "manual"`: one that follows redirects brings the problem back.
+- One provided at the server's root reaches `Webhook.layer` too, so keep credentials out of its headers: every subscriber's callback receives them. One provided only to the routes no longer reaches a delivery.
+- A test that answered deliveries with an `HttpClient` now POSTs to the real network. Provide a `Fetch`, as [build-events' tests](examples/build-events/test/support/memory.ts) do for a handler and [its notifier's test](examples/build-events/test/notifier.test.ts) for routes.
+
+**IPv6 callbacks must be global unicast.** `Webhook.layer` refuses every IPv6 address outside `2000::/3`, such as the deprecated site-local `fec0::/10`, which it used to accept. List a receiver at such an address in `allowedCallbacks`.
+
+### Other changes
+
 `ActionHttp.layer` encodes each element and final answer of an action's event stream once instead of twice, so large ones cost the server less. The events sent are the same.
 
 A `progress` value that matches its schema's type but does not encode, such as a function in a `Schema.Unknown` field, now ends an HTTP stream with `Internal server error`, or answers an empty 500 before the first event, and is logged and reported. It used to send the encoding error to the caller and report nothing.

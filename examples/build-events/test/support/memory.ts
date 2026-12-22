@@ -1,9 +1,8 @@
 import { setImmediate } from "node:timers/promises";
 
 import * as Event from "@gjermundgaraba/effect-actions/Event";
-import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Layer } from "effect";
-import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Dns } from "effect/net";
 import { KeyValueStore } from "effect/persistence";
 
@@ -12,10 +11,14 @@ import { Approvers } from "../../src/deploys/approvers.js";
 
 const unreached = async () => new Response(null, { status: 503 });
 
+export const postedTo = (subscriber: (request: Request) => Promise<Response>) =>
+  Layer.succeed(
+    FetchHttpClient.Fetch,
+    async (input, init) => await subscriber(new Request(input, init))
+  );
+
 export const inMemory = <R = never>(
-  subscribers: Layer.Layer<HttpClient.HttpClient, never, R> = Testing.layer(
-    unreached
-  )
+  subscribers: Layer.Layer<never, never, R> = postedTo(unreached)
 ) =>
   Layer.mergeAll(
     BuildStore.layerMemory,

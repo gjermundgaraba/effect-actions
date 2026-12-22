@@ -45,7 +45,7 @@ src/
 ├── Api.ts             the HTTP binding: the actions' routes and the events' routes
 ├── Rpc.ts             the RPC binding: the actions' rpcs and the events' stream rpcs
 ├── routes.ts          the MCP endpoint, the HTTP routes and the rpcs, from one list of implementations, and webhook delivery
-├── server.ts          entrypoint: the stores, the events announced, a body limit, webhook delivery's client, resolver and store, and Node's HTTP server
+├── server.ts          entrypoint: the stores, the events announced, a body limit, webhook delivery's resolver and store, and Node's HTTP server
 ├── commands.ts        ActionCli.remote: a command per action, and `watch` per event type
 ├── cli.ts             entrypoint: the commands, calling the server over HTTP
 ├── notifier/
