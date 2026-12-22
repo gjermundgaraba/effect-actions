@@ -1,7 +1,11 @@
 import { Clock, Effect, Option, Predicate, Schema } from "effect";
 import type { Scope } from "effect";
 import { Base64Url } from "effect/encoding";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  HttpServerRequest,
+  HttpServerRespondable,
+  HttpServerResponse,
+} from "effect/http";
 
 import { signingSecretOf } from "../contract/callback.js";
 import { watchParameter } from "../contract/receiving.js";
@@ -82,7 +86,7 @@ export const makeReceiver = (path: `/${string}`) =>
         return unauthorized;
       }
 
-      const text = yield* Effect.orElseSucceed(request.text, () => "");
+      const text = yield* request.text;
 
       const expected = yield* standardWebhooksSignature(
         [place.key],
@@ -118,7 +122,7 @@ export const makeReceiver = (path: `/${string}`) =>
       place.seen.add(id);
 
       return HttpServerResponse.empty();
-    });
+    }).pipe(Effect.catch(HttpServerRespondable.toResponse));
 
     return {
       receiving: { path, register } satisfies Receiving["Service"],
