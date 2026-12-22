@@ -1,6 +1,6 @@
 # mcp-tools
 
-An MCP server whose tools wrap one upstream HTTP API: here, a 3D print farm's. It has no authentication of its own. It signs in to the farm once, with its own account, and whoever can reach it may call every tool, so it runs as a local subprocess of an agent or on a network only trusted clients are on.
+An MCP server whose tools wrap one upstream HTTP API: here, a 3D print farm's. It signs in to the farm once, with its own account, so it needs a farm whose sessions do not expire. It has no authentication of its own: whoever can reach it may call every tool, so it runs as a local subprocess of an agent or on a network only trusted clients are on.
 
 ## Run it
 

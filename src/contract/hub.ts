@@ -184,7 +184,7 @@ export const makeEvents = (
       value: ErasedEmitted,
       key: string | undefined
     ) =>
-      Effect.andThen(
+      Effect.ensuring(
         kept.store.append({ value, key }),
         wake(namesOf(event, key))
       );
@@ -278,7 +278,7 @@ export const makeEvents = (
 
           const names = namesOf(event, notifyOptions?.key);
 
-          return Effect.andThen(revisions.bump(names), wake(names));
+          return Effect.ensuring(revisions.bump(names), wake(names));
         }),
       publish: (event, emitted, publishOptions) =>
         Effect.suspend(() => {

@@ -52,16 +52,17 @@ const asPrintFarmError = <A>(
     })
   );
 
-const asImage = (response: HttpClientResponse.HttpClientResponse) =>
-  Effect.gen(function* () {
-    const mimeType = response.headers["content-type"];
+const asImage = Effect.fn("asImage")(function* (
+  response: HttpClientResponse.HttpClientResponse
+) {
+  const mimeType = response.headers["content-type"];
 
-    if (mimeType === undefined || !mimeType.startsWith("image/")) {
-      return yield* fail(unreadable);
-    }
+  if (mimeType === undefined || !mimeType.startsWith("image/")) {
+    return yield* fail(unreadable);
+  }
 
-    return { data: new Uint8Array(yield* response.arrayBuffer), mimeType };
-  });
+  return { data: new Uint8Array(yield* response.arrayBuffer), mimeType };
+});
 
 export const printFarm = Layer.effect(
   PrintFarm,
@@ -77,7 +78,7 @@ export const printFarm = Layer.effect(
       HttpClient.transformResponse(Effect.flatMap(refuseUnlessOk))
     );
 
-    const session = yield* http
+    const unexpiringSession = yield* http
       .post("/api/login", {
         body: HttpBody.jsonUnsafe({ user, password: Redacted.value(password) }),
       })
@@ -96,7 +97,7 @@ export const printFarm = Layer.effect(
 
     const api = HttpClient.mapRequest(
       http,
-      HttpClientRequest.bearerToken(session.token)
+      HttpClientRequest.bearerToken(unexpiringSession.token)
     );
 
     const printer = (answer: ReturnType<typeof api.get>) =>
