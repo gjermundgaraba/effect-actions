@@ -4,6 +4,8 @@
 
 A `subscription` hook that dies, such as on a failed upstream join, runs again at a later poll. Its failure was kept for as long as the subscriber polled more often than `lease`, 5 minutes by default, failing every poll until then. A hook that keeps dying now runs at every poll.
 
+`Webhook.layerReceiver` answers 413 to a delivery over the host's `MaxBodySize`, where it answered 401. The server now skips that occurrence and sends a gap, instead of retrying it while later occurrences wait. Any other body it cannot read is a 400.
+
 An `Event.Events` `publish` or `notify` interrupted while its write commits, such as by a caller disconnecting, now wakes subscribers. Before, the write was kept but streams and webhooks waited for the next announcement or, for a `check` source without `notified`, its next timed read. One that fails or is interrupted without keeping its write may now wake them too, which costs an extra read. It may also call `Stored.ChangeListener` with nothing changed: read `Stored.changeSignal` to learn whether anything did.
 
 ## 0.48.0

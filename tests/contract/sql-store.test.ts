@@ -1,7 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
+import { NodeFileSystem } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
@@ -15,6 +12,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Layer,
   Match,
   Schema,
@@ -134,16 +132,11 @@ type Opened = Effect.Success<ReturnType<typeof opened>>;
 
 type Command = typeof Command.Type;
 
-const databaseFile = Effect.map(
-  Effect.acquireRelease(
-    Effect.sync(() => mkdtempSync(path.join(tmpdir(), "effect-actions-sql-"))),
-    (directory) =>
-      Effect.sync(() => {
-        rmSync(directory, { recursive: true, force: true });
-      })
-  ),
-  (directory) => path.join(directory, "store.db")
-);
+const databaseFile = Effect.gen(function* () {
+  const files = yield* FileSystem.FileSystem;
+
+  return `${yield* files.makeTempDirectoryScoped()}/store.db`;
+}).pipe(Effect.provide(NodeFileSystem.layer));
 
 const sqliteAt = (filename: string) =>
   Layer.orDie(SqliteClient.layer({ filename }));
@@ -548,11 +541,12 @@ describe("Stored.layerEvents on a database file", () => {
         const events = yield* Event.Events;
         const client = yield* Action.client(logged);
 
-        const watching = yield* client
-          .watch(Posted, {})
-          .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
+        const log = yield* events[attach].log(Posted, undefined, undefined);
+        const { cursor } = yield* log.read(null, 1);
 
-        yield* Effect.sleep("20 millis");
+        const watching = yield* client
+          .watch(Posted, {}, { cursor })
+          .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
 
         yield* sql
           .withTransaction(
