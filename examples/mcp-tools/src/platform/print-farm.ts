@@ -78,7 +78,7 @@ export const printFarm = Layer.effect(
       HttpClient.transformResponse(Effect.flatMap(refuseUnlessOk))
     );
 
-    const session = yield* http
+    const unexpiringSession = yield* http
       .post("/api/login", {
         body: HttpBody.jsonUnsafe({ user, password: Redacted.value(password) }),
       })
@@ -97,7 +97,7 @@ export const printFarm = Layer.effect(
 
     const api = HttpClient.mapRequest(
       http,
-      HttpClientRequest.bearerToken(session.token)
+      HttpClientRequest.bearerToken(unexpiringSession.token)
     );
 
     const printer = (answer: ReturnType<typeof api.get>) =>
