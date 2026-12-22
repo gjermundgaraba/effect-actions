@@ -1,4 +1,5 @@
 import {
+  Cause,
   Context,
   DateTime,
   Duration,
@@ -71,9 +72,13 @@ const makeLeaseHold = (
       idleTimeToLive: ttl,
     }),
     (map) => (key: string, input: ErasedValue) =>
-      Effect.flatMap(Effect.context(), (context) =>
-        Effect.scoped(RcMap.get(map, new Lease(key, input, context)))
-      )
+      Effect.flatMap(Effect.context(), (context) => {
+        const lease = new Lease(key, input, context);
+
+        return Effect.scoped(RcMap.get(map, lease)).pipe(
+          Effect.onErrorIf(Cause.hasDies, () => RcMap.invalidate(map, lease))
+        );
+      })
   );
 
 type ErasedOccurrence = Event.Occurrence<Event.Any>;

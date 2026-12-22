@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+A `subscription` hook that dies, such as on a failed upstream join, runs again at the subscriber's next poll. Its failure was kept for as long as the subscriber polled more often than `lease`, 5 minutes by default, failing every poll until then. A hook that keeps dying now runs at every poll instead of once per lease.
+
 ## 0.48.0
 
 `ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.

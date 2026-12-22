@@ -621,6 +621,36 @@ describe("HTTP events", () => {
   );
 
   it.effect(
+    "sets a subscription hook up again at the next poll after one it failed",
+    () =>
+      Effect.gen(function* () {
+        let joins = 0;
+
+        const hooked = Event.implement(Posted, {
+          check: () => Effect.succeed({ cursor: "0", events: [] }),
+          subscription: () =>
+            Effect.suspend(() => {
+              joins += 1;
+
+              return joins === 1 ? Effect.die("join failed") : Effect.void;
+            }),
+        });
+
+        const poll = Effect.map(
+          subscribe("message.posted", { input: {} }),
+          ({ status }) => status
+        );
+
+        expect(
+          yield* Effect.all([poll, poll, poll]).pipe(
+            Effect.provide(Testing.layer(ActionHttp.layer(Public, hooked)))
+          )
+        ).toStrictEqual([500, 200, 200]);
+        expect(joins).toBe(2);
+      }).pipe(Effect.provide(Event.layerMemory))
+  );
+
+  it.effect(
     "tears its subscription hook down when the client stops reading",
     () =>
       Effect.gen(function* () {
