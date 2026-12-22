@@ -7,6 +7,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Scheduler,
   Schema,
   Tracer,
 } from "effect";
@@ -211,6 +212,40 @@ describe("an action's idempotencyKey", () => {
         );
         expect(runs).toBe(2);
       }).pipe(Effect.provide(Action.layerIdempotency))
+  );
+
+  it.effect("answers a repeat of a call interrupted at any step", () =>
+    Effect.gen(function* () {
+      const client = yield* Action.client(posting().implementation);
+
+      const interruptedAt = (step: number) => {
+        const call = client.post({ text: "hi", request: `r${step}` });
+        const scheduler = new Scheduler.MixedScheduler();
+        let steps = 0;
+
+        scheduler.shouldYield = (fiber) => {
+          steps += 1;
+
+          if (steps === step) {
+            fiber.interruptUnsafe();
+          }
+
+          return steps === step;
+        };
+
+        return Effect.forkChild(
+          Effect.provideService(call, Scheduler.Scheduler, scheduler)
+        ).pipe(Effect.flatMap(Fiber.await), Effect.tap(call));
+      };
+
+      let step = 1;
+
+      while (Exit.hasInterrupts(yield* interruptedAt(step))) {
+        step += 1;
+      }
+
+      expect(step).toBeGreaterThan(1);
+    }).pipe(Effect.provide(Action.layerIdempotency))
   );
 
   it.effect(

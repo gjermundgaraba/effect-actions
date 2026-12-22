@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+A call interrupted just as it starts no longer leaves its idempotency key held. Before, every repeat of that key waited until the server restarted.
+
 ## 0.48.0
 
 `ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.

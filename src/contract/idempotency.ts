@@ -131,68 +131,70 @@ export const keepingAnswers = (
     digest: string,
     answer: Effect.Effect<ErasedValue, ErasedValue, unknown>
   ): Effect.Effect<ErasedValue, ErasedValue, unknown> =>
-    Effect.gen(function* () {
-      const first = running.get(id);
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const first = running.get(id);
 
-      if (first !== undefined) {
-        yield* Deferred.await(first).pipe(
-          Effect.withSpan("Idempotency.wait", {
-            attributes: { "action.name": action.name },
-          })
+        if (first !== undefined) {
+          return yield* Deferred.await(first).pipe(
+            Effect.withSpan("Idempotency.wait", {
+              attributes: { "action.name": action.name },
+            }),
+            Effect.andThen(run(id, key, digest, answer)),
+            restore
+          );
+        }
+
+        const claim = Deferred.makeUnsafe<undefined>();
+
+        running.set(id, claim);
+
+        const release = Effect.andThen(
+          Effect.sync(() => running.delete(id)),
+          Deferred.succeed(claim, undefined)
         );
 
-        return yield* run(id, key, digest, answer);
-      }
+        return yield* Effect.gen(function* () {
+          const kept = yield* store.get(id);
 
-      const claim = Deferred.makeUnsafe<undefined>();
+          if (kept !== undefined && kept.input !== digest) {
+            return yield* new InvalidInput({
+              message: `The idempotency key ${key} of ${action.name} was given with another input (send a new key for another call)`,
+            });
+          }
 
-      running.set(id, claim);
+          const replayed =
+            kept === undefined ? Option.none() : decodeOutcome(kept.outcome);
 
-      const release = Effect.andThen(
-        Effect.sync(() => running.delete(id)),
-        Deferred.succeed(claim, undefined)
-      );
+          if (Option.isSome(replayed)) {
+            return yield* replayed.value;
+          }
 
-      return yield* Effect.gen(function* () {
-        const kept = yield* store.get(id);
+          const exit = yield* Effect.exit(answer);
 
-        if (kept !== undefined && kept.input !== digest) {
-          return yield* new InvalidInput({
-            message: `The idempotency key ${key} of ${action.name} was given with another input (send a new key for another call)`,
-          });
-        }
+          const keeps =
+            Exit.isSuccess(exit) ||
+            exit.cause.reasons.every(
+              (reason) =>
+                Cause.isFailReason(reason) && !isTransientFailure(reason.error)
+            );
 
-        const replayed =
-          kept === undefined ? Option.none() : decodeOutcome(kept.outcome);
+          const json = keeps
+            ? yield* Effect.option(encodeOutcome(exit))
+            : Option.none();
 
-        if (Option.isSome(replayed)) {
-          return yield* replayed.value;
-        }
+          if (Option.isSome(json)) {
+            yield* store.set(id, {
+              input: digest,
+              outcome: json.value,
+              at: yield* Clock.currentTimeMillis,
+            });
+          }
 
-        const exit = yield* Effect.exit(answer);
-
-        const keeps =
-          Exit.isSuccess(exit) ||
-          exit.cause.reasons.every(
-            (reason) =>
-              Cause.isFailReason(reason) && !isTransientFailure(reason.error)
-          );
-
-        const json = keeps
-          ? yield* Effect.option(encodeOutcome(exit))
-          : Option.none();
-
-        if (Option.isSome(json)) {
-          yield* store.set(id, {
-            input: digest,
-            outcome: json.value,
-            at: yield* Clock.currentTimeMillis,
-          });
-        }
-
-        return yield* exit;
-      }).pipe(Effect.ensuring(release));
-    });
+          return yield* exit;
+        }).pipe(restore, Effect.ensuring(release));
+      })
+    );
 
   return (handle) => (input, reporting) => {
     const key = Predicate.hasProperty(input, field) ? input[field] : undefined;
