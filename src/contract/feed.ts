@@ -75,8 +75,9 @@ const makeLeaseHold = (
       Effect.flatMap(Effect.context(), (context) => {
         const lease = new Lease(key, input, context);
 
-        return Effect.scoped(RcMap.get(map, lease)).pipe(
-          Effect.onErrorIf(Cause.hasDies, () => RcMap.invalidate(map, lease))
+        return RcMap.get(map, lease).pipe(
+          Effect.onErrorIf(Cause.hasDies, () => RcMap.invalidate(map, lease)),
+          Effect.scoped
         );
       })
   );
