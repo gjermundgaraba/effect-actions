@@ -23,6 +23,7 @@ import { Idempotency, Kept, keptFor } from "./idempotency.js";
  *
  * **Gotchas**
  *
+ * - A `notify` or `publish` that fails or is interrupted may call it with nothing changed: read `changeSignal` to learn whether anything did.
  * - It runs synchronously: hand any work to another fiber, and throw nothing, as outside a transaction a throw is the write's defect.
  */
 export const ChangeListener = Context.Reference<() => void>(

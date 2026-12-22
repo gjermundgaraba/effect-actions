@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+An `Event.Events` `publish` or `notify` interrupted while its write commits, such as by a caller disconnecting, now wakes subscribers. Before, the write was kept but streams and webhooks waited for the next announcement. One interrupted or failing before it writes may now wake them too: they read again and find nothing new, and a `Stored.ChangeListener` host reads `Stored.changeSignal` to tell.
+
 ## 0.48.0
 
 `ActionRpc.layer` sends ready action values together on acknowledged JSON protocols such as WebSocket, so a burst no longer needs a round trip per value. Handlers can run further ahead of slow readers. Clients still receive individual values. Check custom frame limits against `ActionRpc.layer`.
