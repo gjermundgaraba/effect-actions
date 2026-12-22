@@ -71,9 +71,14 @@ const makeLeaseHold = (
       idleTimeToLive: ttl,
     }),
     (map) => (key: string, input: ErasedValue) =>
-      Effect.flatMap(Effect.context(), (context) =>
-        Effect.scoped(RcMap.get(map, new Lease(key, input, context)))
-      )
+      Effect.flatMap(Effect.context(), (context) => {
+        const lease = new Lease(key, input, context);
+
+        return RcMap.get(map, lease).pipe(
+          Effect.tapDefect(() => RcMap.invalidate(map, lease)),
+          Effect.scoped
+        );
+      })
   );
 
 type ErasedOccurrence = Event.Occurrence<Event.Any>;
