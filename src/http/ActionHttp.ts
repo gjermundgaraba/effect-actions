@@ -9,7 +9,6 @@ import {
   Scope,
 } from "effect";
 import type { FileSystem, Path, Types } from "effect";
-import { Sse } from "effect/encoding";
 import type {
   Etag,
   HttpClient,
@@ -100,6 +99,7 @@ import {
   answeringElements,
   answeringWithProgress,
   elementEventsOf,
+  EncodedEvent,
   eventStreamOf,
   progressEventsOf,
 } from "./streamed.js";
@@ -405,13 +405,13 @@ const successOf = (
     Progressed: ({ success, progress }) => [
       answeredWithProgress(success),
       eventStreamOf(
-        served ? Sse.EventEncoded : progressEventsOf(progress, success),
+        served ? EncodedEvent : progressEventsOf(progress, success),
         errors
       ),
     ],
     Elements: ({ element, progress }) =>
       eventStreamOf(
-        served ? Sse.EventEncoded : elementEventsOf(element, progress),
+        served ? EncodedEvent : elementEventsOf(element, progress),
         errors
       ),
   });

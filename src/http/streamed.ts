@@ -7,7 +7,6 @@ import {
   Schema,
   Stream,
 } from "effect";
-import type { Sse } from "effect/encoding";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -87,8 +86,18 @@ export const elementEventsOf = (element: Codec, progress: Codec | undefined) =>
       : [eventOf("element", element), eventOf("progress", progress)]
   );
 
+export const EncodedEvent = Schema.Struct({
+  event: Schema.String,
+  data: Schema.String,
+});
+
+type EncodedEvent = typeof EncodedEvent.Type;
+
 export const eventStreamOf = (
-  events: Sse.EventCodec,
+  events:
+    | typeof EncodedEvent
+    | ReturnType<typeof progressEventsOf>
+    | ReturnType<typeof elementEventsOf>,
   errors: readonly Schema.Top[]
 ) =>
   HttpApiSchema.StreamSse({
@@ -97,7 +106,7 @@ export const eventStreamOf = (
     keepAlive: keepAliveEvery,
   });
 
-type Encoded = (value: ErasedValue) => Effect.Effect<Sse.EventEncoded>;
+type Encoded = (value: ErasedValue) => Effect.Effect<EncodedEvent>;
 
 const encodedAs = (event: Sent["event"], schema: Codec): Encoded => {
   const encode = Schema.encodeUnknownEffect(jsonOf(schema));
@@ -106,7 +115,7 @@ const encodedAs = (event: Sent["event"], schema: Codec): Encoded => {
     Effect.map(Effect.orDie(encode(value)), (data) => ({ event, data }));
 };
 
-const gatedOnFirst = (sent: Queue.Queue<Sse.EventEncoded, unknown>) =>
+const gatedOnFirst = (sent: Queue.Queue<EncodedEvent, unknown>) =>
   Effect.map(
     Effect.catchIf(Queue.take(sent), Cause.isDone, () => Effect.undefined),
     (first) =>
@@ -119,14 +128,14 @@ const streamed = (
   progressed: Encoded,
   answer: (
     reporting: Reporting,
-    send: (encoded: Effect.Effect<Sse.EventEncoded>) => Effect.Effect<void>
+    send: (encoded: Effect.Effect<EncodedEvent>) => Effect.Effect<void>
   ) => Effect.Effect<void, unknown, unknown>
 ) =>
   Effect.gen(function* () {
-    const sent = yield* Queue.bounded<Sse.EventEncoded, unknown>(1);
+    const sent = yield* Queue.bounded<EncodedEvent, unknown>(1);
     let streaming = false;
 
-    const send = (encoded: Effect.Effect<Sse.EventEncoded>) =>
+    const send = (encoded: Effect.Effect<EncodedEvent>) =>
       Effect.andThen(
         Effect.flatMap(encoded, (event) => Queue.offer(sent, event)),
         Effect.sync(() => {
@@ -138,7 +147,9 @@ const streamed = (
       progress: (value) =>
         send(progressed(value)).pipe(
           Effect.catchCause(concealed),
-          Effect.catchCause((cause) => Queue.failCause(sent, cause))
+          Effect.catchCause((cause) =>
+            Effect.andThen(Queue.failCause(sent, cause), Effect.never)
+          )
         ),
     };
 

@@ -78,7 +78,14 @@ const imports = Action.implement(Import, ({ count, halt }, { progress }) =>
     }
 
     if (halt === "unencodableProgress") {
-      yield* progress({ done: count, total: count, detail: () => "secret" });
+      const unencodable = {
+        done: count,
+        total: count,
+        detail: () => "secret",
+      };
+
+      yield* progress(unencodable);
+      yield* progress(unencodable);
 
       return yield* Effect.never;
     }
