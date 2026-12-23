@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.49.1
+
+Built and tested on Effect 4.2.2; the `effect` peer stays `~4.2.0`, and this package's API is unchanged. Move `effect` and every `@effect/*` package together. Under Effect 4.2.2:
+
+- An MCP server answers a request whose `id` is a fraction or an unsafe integer, such as `1.5`, with `-32600` and `id: null`, where it ran the call. Over stdio it also refuses one with `id: null` or without `jsonrpc: "2.0"`, as HTTP already did. `ActionMcp.client` sends none of these.
+- An MCP `tools/call` span of a result with `isError` ends as failed, with the declared error's `_tag` in `error.type`, or `_OTHER`, where it succeeded with `tool_error`. Check alerts that count failed spans.
+- `ActionMcp.runStdio` ends, logging the error to stderr, once writing to stdout fails, where it kept running until the host closed stdin. It succeeds, so the process exits 0.
+- An `ActionCli` command reads a separately written value that starts with `-` and holds a space, such as `--note "- check"`, as that value, where it read a flag.
+- A native rpc of an `ActionEntity` annotated both `ClusterSchema.Persisted` and `ClusterSchema.WithTransaction` runs again after a retryable `SqlError` defect, such as a deadlock, where the defect was its reply. Make its effects outside the transaction safe to repeat. Actions and events are not affected.
+
 ## 0.49.0
 
 ### Breaking changes

@@ -811,6 +811,7 @@ export interface RunStdioOptions<
  * **Gotchas**
  *
  * - A line that is not JSON is answered `-32700` with `id: null`, as over HTTP, and a line of JSON that is no JSON-RPC message, such as `5` or `{}`, `-32600`; the lines after either are still answered.
+ * - A failed write to stdout ends it too, on Effect 4.2.2 and later: it logs the error to stderr and succeeds, though calls went unanswered.
  * - The layers provided around it log to stdout, among the protocol's lines: apply `ActionCli.logToStderr` to the program, last, as its JSDoc says.
  */
 export function runStdio<
