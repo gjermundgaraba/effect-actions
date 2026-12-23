@@ -126,6 +126,8 @@ describe("webhook delivery over HTTP", () => {
             "https://[fec0::1]/a",
             "https://[4000::1]/a",
             "https://100.64.0.1/a",
+            "https://169.254.169.254/a",
+            "https://internal.example.com/a",
           ],
           (callback) =>
             Effect.flatMap(
