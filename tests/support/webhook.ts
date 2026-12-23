@@ -342,6 +342,7 @@ export const makeWorld = ({
         hosts: {
           "hooks.example.com": ["93.184.216.34", "2606:4700::1111"],
           "hooks.example.com.evil.net": ["93.184.216.35"],
+          "internal.example.com": ["93.184.216.34", "10.0.0.5"],
         },
       }),
       Layer.succeed(FetchHttpClient.RequestInit, { keepalive: true }),
