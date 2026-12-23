@@ -106,7 +106,7 @@ src/
 ├── sdk.ts                 entrypoint: a promise client
 └── browser.ts             entrypoint: the web app's RPC client
 test/
-├── routes.test.ts         the host's surfaces: one port over HTTP and MCP, then both ports
+├── routes.test.ts         the two ports: their own routes, over shared builders and services
 ├── request-policy.test.ts raw requests to each port as a web handler
 ├── issues/                in process, with Action.client; the assistant's tools; the export over
 │                          HTTP and RPC; issue.changed in process and by webhook
@@ -240,7 +240,7 @@ Each export and option the example uses, and where. A symbol in parentheses is t
 | CORS for a browser MCP client | `src/cors.ts` |
 | `runStdio`, the host naming the caller | `src/stdio.ts` |
 | An image block from a media field | `src/attachments/Attachments.ts` (`GetAttachment`) |
-| `client`: `transformClient` | `test/routes.test.ts` |
+| `client`: `transformClient` | `test/attachments/attachments.test.ts` |
 | `client`, decoding an image | `test/attachments/attachments.test.ts` |
 | `client`: `authentication`, a verifier's error | `test/identity/identity.test.ts` |
 | `request`: `headers` | `test/attachments/attachments.test.ts` |

@@ -288,7 +288,7 @@ const lint: OxlintConfig = {
     {
       files: [
         "scripts/package-consumer/index.ts",
-        "tests/contract/{client,event,tracing}.test.ts",
+        "tests/contract/{client,event}.test.ts",
         "tests/guarantees/{builds.model,registration}.test.ts",
         "tests/toolkit/toolkit.test.ts",
       ],
