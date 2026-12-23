@@ -12,10 +12,13 @@ import { HttpApiSecurity } from "effect/http-api";
 import {
   apiKeyHeader,
   CurrentUser,
+  dynamicApp,
   pluggedApp,
+  secureApp,
   sqliteApp,
   WhoAmI,
 } from "../support/app.js";
+import type { Tested } from "../support/app.js";
 
 const sent = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.flatMap(HttpClient.execute(request), (response) =>
@@ -187,5 +190,44 @@ describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
 
         expect(stranger.status).toBe(401);
       }).pipe(Effect.provide(served))
+  );
+});
+
+const signsACookieIn = <Self, A extends Tested, E>(
+  option: string,
+  {
+    Auth,
+    served,
+  }: {
+    readonly Auth: BetterAuth.ServiceClass<Self, string, A, unknown, unknown>;
+    readonly served: Layer.Layer<Self | HttpClient.HttpClient, E>;
+  },
+  cookie: string
+) => {
+  it.effect(`signs a cookie in with ${option}`, () =>
+    Effect.gen(function* () {
+      const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
+
+      expect(ada.cookies[0]?.name).toBe(cookie);
+
+      const answer = yield* sent(
+        HttpClientRequest.setHeaders(whoAmI, ada.headers)
+      );
+
+      expect(answer.status).toBe(200);
+    }).pipe(Effect.provide(served))
+  );
+};
+
+describe("BetterAuth.layer over an instance's host-dependent options", () => {
+  signsACookieIn(
+    "useSecureCookies, under the instance's __Secure- name",
+    secureApp,
+    "__Secure-better-auth.session_token"
+  );
+  signsACookieIn(
+    "a dynamic baseURL, resolved from the request's host",
+    dynamicApp,
+    "better-auth.session_token"
   );
 });

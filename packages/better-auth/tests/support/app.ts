@@ -55,7 +55,7 @@ interface Signed {
   readonly user: { readonly id: string; readonly email: string };
 }
 
-type Tested = BetterAuth.Instance & {
+export type Tested = BetterAuth.Instance & {
   readonly $Infer: { readonly Session: Signed };
 };
 
@@ -105,6 +105,24 @@ const memoryServed = <A extends Tested>(name: string, instance: A) => {
     served: CoreTesting.layer(routes).pipe(Layer.provideMerge(Auth.layer)),
   };
 };
+
+export const secureApp = memoryServed(
+  "Secure",
+  betterAuth({
+    ...shared,
+    advanced: { useSecureCookies: true },
+    database: memoryAdapter({}),
+  })
+);
+
+export const dynamicApp = memoryServed(
+  "Dynamic",
+  betterAuth({
+    ...shared,
+    baseURL: { allowedHosts: ["localhost"] },
+    database: memoryAdapter({}),
+  })
+);
 
 export const pluggedApp = memoryServed("Plugged", plugged());
 

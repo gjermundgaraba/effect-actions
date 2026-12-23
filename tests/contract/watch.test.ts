@@ -4,11 +4,14 @@ import {
   DateTime,
   Duration,
   Effect,
+  Fiber,
+  Logger,
   Predicate,
   Schedule,
   Schema,
   Stream,
 } from "effect";
+import { TestClock } from "effect/testing";
 
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
@@ -42,6 +45,38 @@ const recordIn = (history: string[]) => (entry: string) =>
   Effect.sync(() => {
     history.push(entry);
   });
+
+describe("a watch's reconnects", () => {
+  it.effect(
+    "report neither a clean reopen as a retry nor cancellation during backoff as exhaustion",
+    () =>
+      Effect.gen(function* () {
+        const attempts = [Stream.empty];
+
+        const transport: Transport<Blip, never> = {
+          name: Changed.name,
+          poll: () => Effect.die("A streamed watch polled"),
+          stream: () => attempts.shift() ?? Stream.fail(new Blip()),
+          transient: Predicate.isTagged("Blip"),
+        };
+
+        const signals: string[] = [];
+
+        const watched = yield* watching(transport, {
+          reconnect: Schedule.recurs(1),
+          onWatch: recordIn(signals),
+        }).pipe(
+          Stream.runDrain,
+          Effect.provide(Logger.layer([])),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("1500 millis");
+        yield* Fiber.interrupt(watched);
+        expect(signals).toStrictEqual(["retry"]);
+      })
+  );
+});
 
 const pushing = (
   refusal: Event.SubscriptionError,

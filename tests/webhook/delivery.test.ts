@@ -1,10 +1,25 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { Schema } from "effect";
-import { Clock, Effect, ErrorReporter, Layer, Queue } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  ErrorReporter,
+  Layer,
+  Queue,
+  Schema,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
-import { actors } from "../support/app/authorization.js";
+import * as Authentication from "../../src/authentication/Authentication.js";
+import * as Action from "../../src/contract/Action.js";
+import * as Event from "../../src/contract/Event.js";
+import * as ActionHttp from "../../src/http/ActionHttp.js";
+import * as Testing from "../../src/testing/Testing.js";
+import * as Webhook from "../../src/webhook/Webhook.js";
+import { verify } from "../support/app/authentication.js";
+import { actors, CurrentActor } from "../support/app/authorization.js";
 import { recorder } from "../support/reporter.js";
 import {
   acknowledging,
@@ -15,6 +30,7 @@ import {
   sent,
   signedBy,
   passed,
+  postedTo,
   settled,
   subscribed,
   until,
@@ -777,5 +793,86 @@ describe("webhook delivery over HTTP", () => {
         expect(world.requested.length).toBeGreaterThan(1);
       }).pipe(Effect.provide(server));
     }
+  );
+});
+
+describe("Webhook.layer", () => {
+  const Login = Authentication.make("webhook-namesakes.Login", CurrentActor);
+
+  const UserChanged = Event.make("user.changed", {
+    description: "A user changed.",
+    payload: { id: Schema.String },
+    caller: CurrentActor,
+  });
+
+  const hookedRoutes = Effect.gen(function* () {
+    const gate = yield* Deferred.make<undefined>();
+    const hooks: string[] = [];
+
+    const hooked = Event.implement(
+      UserChanged,
+      {
+        check: () => Effect.succeed({ cursor: "0", events: [] }),
+        subscription: () =>
+          Effect.asVoid(
+            Effect.acquireRelease(
+              Effect.sync(() => hooks.push("acquired")),
+              (held) =>
+                held === 1
+                  ? Effect.sync(() => hooks.push("releasing")).pipe(
+                      Effect.andThen(Deferred.await(gate)),
+                      Effect.andThen(Effect.sync(() => hooks.push("released")))
+                    )
+                  : Effect.void
+            )
+          ),
+      },
+      { authorize: Action.allowAll }
+    );
+
+    const routes = ActionHttp.layer(
+      ActionHttp.make([UserChanged], { authentication: Login }),
+      hooked
+    ).pipe(
+      Layer.provide(Authentication.layer(Login, verify)),
+      Layer.provide(
+        Webhook.layer({ allowedCallbacks: ["https://hooks.example.com/"] })
+      ),
+      Layer.provide([
+        postedTo(async () => new Response(null)),
+        Dns.layerStatic({ hosts: { "hooks.example.com": ["93.184.216.34"] } }),
+      ])
+    );
+
+    return { gate, hooks, server: Testing.layer(routes) };
+  });
+
+  it.effect(
+    "answers a refresh at once, and releases the subscription's hook before holding it again",
+    () =>
+      Effect.gen(function* () {
+        const { gate, hooks, server } = yield* hookedRoutes;
+
+        const meanwhile = yield* Effect.gen(function* () {
+          yield* subscribed();
+          yield* subscribed();
+          yield* until(() => hooks.length >= 2);
+
+          const seen = [...hooks];
+
+          yield* Deferred.succeed(gate, undefined);
+          yield* until(() => hooks.length >= 4);
+
+          return seen;
+        }).pipe(Effect.provide(server));
+
+        expect(meanwhile).toStrictEqual(["acquired", "releasing"]);
+        expect(hooks).toStrictEqual([
+          "acquired",
+          "releasing",
+          "released",
+          "acquired",
+        ]);
+      }).pipe(Effect.provide(Event.layerMemory))
   );
 });
