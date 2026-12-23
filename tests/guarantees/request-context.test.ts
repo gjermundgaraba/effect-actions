@@ -352,8 +352,6 @@ describe("a value provided per request", () => {
   );
 });
 
-describe("what the routes were built with", () => {});
-
 describe("over stdio", () => {
   it.effect(
     "gives a tool call the identity the host provides around runStdio",

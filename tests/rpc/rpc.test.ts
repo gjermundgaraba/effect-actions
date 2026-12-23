@@ -703,5 +703,3 @@ describe("ActionRpc over a socket server", () => {
       })
   );
 });
-
-describe("ActionRpc over a protocol passing values", () => {});

@@ -779,5 +779,3 @@ describe("webhook delivery over HTTP", () => {
     }
   );
 });
-
-describe("Webhook.layer", () => {});
