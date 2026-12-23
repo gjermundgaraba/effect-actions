@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.49.1
+
+Built and tested on Effect 4.2.2; the `effect` peer stays `~4.2.0`, and this package's API is unchanged. Move `effect` and every `@effect/*` package together. Under Effect 4.2.2:
+
+- An MCP server answers a request whose `id` is neither a string nor a safe integer, such as `null` or `1.5`, with `-32600` and `id: null`, where it ran the call. `ActionMcp.client` sends none.
+- An MCP `tools/call` span of a result with `isError` ends as failed, with the declared error's `_tag` in `error.type`, or `_OTHER`, where it succeeded with `tool_error`. Check alerts that count failed spans.
+- `ActionMcp.runStdio` ends, logging the error to stderr, once writing to stdout fails, where it retried without end. It still succeeds, so the process exits 0.
+
 ## 0.49.0
 
 ### Breaking changes

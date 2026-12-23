@@ -656,7 +656,7 @@ describe("MCP events over stdio", () => {
         )
       );
 
-      yield* settle;
+      yield* settle.pipe(Effect.repeat({ while: () => pages < 2 }));
       yield* TestClock.adjust("5 seconds");
       yield* TestClock.adjust("5 seconds");
 
