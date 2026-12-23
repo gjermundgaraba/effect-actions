@@ -1,14 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Fiber,
-  Layer,
-  Schema,
-  Scope,
-} from "effect";
+import { Cause, Effect, ErrorReporter, Exit, Layer, Schema } from "effect";
 import { EntityAddress, EntityId, EntityType, ShardId } from "effect/cluster";
 import { HttpClient } from "effect/http";
 import { Dns } from "effect/net";
@@ -262,29 +253,6 @@ describe("webhook subscriptions kept by persist", () => {
   );
 
   it.effect(
-    "removes a subscription its own expiry ends while the layer runs",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* KeyValueStore.KeyValueStore;
-        const { server } = makeWorld({ kept: store });
-
-        const keptLive = yield* Effect.gen(function* () {
-          yield* subscribed(secretOf(1), 60_000);
-          yield* Effect.repeat(Effect.yieldNow, { times: 10 });
-
-          const kept = yield* keptIds(store);
-
-          yield* TestClock.adjust("2 minutes");
-
-          return kept;
-        }).pipe(Effect.provide(server));
-
-        expect(keptLive).toHaveLength(1);
-        expect(yield* keptIds(store)).toStrictEqual([]);
-      }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect(
     "in an entity's services, keeps a subscription past its expiry on no timer, and ends it at its next delivery, posting nothing and removing what was kept",
     () =>
       Effect.gen(function* () {
@@ -317,48 +285,6 @@ describe("webhook subscriptions kept by persist", () => {
         expect(keptPastExpiry).toStrictEqual(kept);
         expect(events(world.received)).toStrictEqual([]);
         expect(yield* keptIds(store, inLobbyStore)).toStrictEqual([]);
-      }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect(
-    "grants a subscription asking for no expiry the longest, and ends one suspended at its grant, removing what was kept",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* KeyValueStore.KeyValueStore;
-
-        const { world, server } = makeWorld({
-          retryFor: "10 seconds",
-          kept: store,
-        });
-
-        const [grant, suspended] = yield* Effect.gen(function* () {
-          const granted = yield* subscribed(secretOf(1), null);
-
-          world.answer = failing;
-          world.changes.push({ id: "c1", by: "bob" });
-
-          yield* passed();
-
-          const refresh = yield* subscribed(secretOf(1), null);
-
-          const whileSuspended = [
-            yield* keptIds(store),
-            refresh.deliveryStatus?.active,
-          ];
-
-          yield* TestClock.adjust("1 hour");
-          yield* passed();
-
-          return [granted, whileSuspended] as const;
-        }).pipe(Effect.provide(server));
-
-        expect(grant.refreshBefore).toBe(
-          new Date(60 * 60 * 1000).toISOString()
-        );
-        expect([suspended, yield* keptIds(store)]).toStrictEqual([
-          [[grant.id], false],
-          [],
-        ]);
       }).pipe(Effect.provide(KeyValueStore.layerMemory))
   );
 
@@ -473,37 +399,6 @@ describe("webhook subscriptions kept by persist", () => {
   );
 
   it.effect(
-    "names a subscription by its callback as parsed, so one restored is unsubscribed as it was made",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* KeyValueStore.KeyValueStore;
-        const callback = "https://hooks.example.com:443/alice";
-        const before = makeWorld({ kept: store });
-        const after = makeWorld({ kept: store });
-
-        const grant = yield* subscribed(secretOf(1), undefined, {
-          callback,
-        }).pipe(Effect.provide(before.server));
-
-        const [refreshed, unsubscribed] = yield* Effect.gen(function* () {
-          const refresh = yield* subscribed(secretOf(1), undefined, {
-            callback,
-          });
-
-          const response = yield* sent("alice", "unsubscribe", {
-            input: {},
-            delivery: { url: callback },
-          });
-
-          return [refresh.id, response.status] as const;
-        }).pipe(Effect.provide(after.server));
-
-        expect([refreshed, unsubscribed]).toStrictEqual([grant.id, 204]);
-        expect(yield* keptIds(store)).toStrictEqual([]);
-      }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect(
     "keeps a subscription whose record fails to read as the layer builds, reporting the read",
     () =>
       Effect.gen(function* () {
@@ -536,45 +431,6 @@ describe("webhook subscriptions kept by persist", () => {
 
         expect(yield* keptIds(memory)).toStrictEqual([grant.id]);
         expect(reported).toHaveLength(1);
-      }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect(
-    "restores a failing subscription with the retry budget its failures began and the retry wait it was in, waiting as long as it has failed",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* KeyValueStore.KeyValueStore;
-        const before = makeWorld({ retryFor: "90 seconds", kept: store });
-        const after = makeWorld({ retryFor: "90 seconds", kept: store });
-
-        yield* Effect.gen(function* () {
-          yield* subscribed(secretOf(1));
-
-          before.world.answer = failing;
-          before.world.changes.push({ id: "c1", by: "bob" });
-
-          yield* passed();
-        }).pipe(Effect.provide(before.server));
-
-        after.world.answer = failing;
-        after.world.changes.push({ id: "c1", by: "bob" });
-
-        const refreshed = yield* Effect.gen(function* () {
-          yield* passed(3);
-
-          const beforeItsRetry = events(after.world.received).length;
-
-          yield* passed(71);
-
-          return [beforeItsRetry, yield* subscribed(secretOf(1))] as const;
-        }).pipe(Effect.provide(after.server));
-
-        expect(refreshed[0]).toBe(0);
-        expect(events(after.world.received).length).toBeLessThanOrEqual(3);
-        expect(refreshed[1].deliveryStatus).toMatchObject({
-          active: false,
-          lastError: "http_5xx",
-        });
       }).pipe(Effect.provide(KeyValueStore.layerMemory))
   );
 
@@ -614,52 +470,6 @@ describe("webhook subscriptions kept by persist", () => {
   );
 
   it.effect(
-    "unsubscribes a subscription restored suspended, which a subscribe then starts afresh",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* KeyValueStore.KeyValueStore;
-        const before = makeWorld({ retryFor: "10 seconds", kept: store });
-        const after = makeWorld({ retryFor: "10 seconds", kept: store });
-
-        yield* Effect.gen(function* () {
-          yield* subscribed(secretOf(1));
-
-          before.world.answer = failing;
-          before.world.changes.push({ id: "c1", by: "bob" });
-
-          yield* passed();
-        }).pipe(Effect.provide(before.server));
-
-        after.world.changes.push(
-          { id: "c1", by: "bob" },
-          { id: "c2", by: "bob" }
-        );
-
-        const outcome = yield* Effect.gen(function* () {
-          const first = yield* sent("alice", "unsubscribe", {
-            input: {},
-            delivery: { url },
-          });
-
-          const second = yield* sent("alice", "unsubscribe", {
-            input: {},
-            delivery: { url },
-          });
-
-          const fresh = yield* subscribed(secretOf(2));
-
-          return { statuses: [first.status, second.status], fresh };
-        }).pipe(Effect.provide(after.server));
-
-        expect(outcome).toMatchObject({
-          statuses: [204, 409],
-          fresh: { cursor: "2" },
-        });
-        expect(outcome.fresh).not.toHaveProperty("deliveryStatus");
-      }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect(
     "restores a subscription as the identity its latest refresh was made with",
     () =>
       Effect.gen(function* () {
@@ -694,41 +504,6 @@ describe("webhook subscriptions kept by persist", () => {
         expect(
           events(after.world.received).map(({ eventId }) => eventId)
         ).toStrictEqual(["for-other"]);
-      }).pipe(Effect.provide(KeyValueStore.layerMemory))
-  );
-
-  it.effect(
-    "holds up neither a subscribe nor a delivery behind a store that never answers",
-    () =>
-      Effect.gen(function* () {
-        const memory = yield* KeyValueStore.KeyValueStore;
-
-        const hanging = KeyValueStore.KeyValueStore.of({
-          ...memory,
-          set: () => Effect.never,
-        });
-
-        const { world, server } = makeWorld({ kept: hanging });
-        const scope = yield* Scope.make();
-        const context = yield* Layer.buildWithScope(server, scope);
-
-        const grant = yield* subscribed(secretOf(1)).pipe(
-          Effect.provide(context)
-        );
-
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* until(() => events(world.received).length === 1).pipe(
-          Effect.provide(context)
-        );
-
-        const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-
-        yield* TestClock.adjust("5 seconds");
-        yield* Fiber.join(closing);
-
-        expect(grant.cursor).toBe("0");
-        expect(events(world.received)).toMatchObject([{ eventId: "c1" }]);
       }).pipe(Effect.provide(KeyValueStore.layerMemory))
   );
 

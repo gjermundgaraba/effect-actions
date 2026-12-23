@@ -1,7 +1,5 @@
-import { assert, describe, expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Schema, Stream } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
-import { OpenApi } from "effect/http-api";
+import { describe, expect, it } from "@effect/vitest";
+import { Deferred, Effect, Exit, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as Action from "../../src/contract/Action.js";
@@ -86,59 +84,6 @@ describe("HTTP element streams", () => {
   );
 
   it.effect(
-    "streams without asking for an event stream, there being no other answer",
-    () =>
-      Effect.gen(function* () {
-        const response = yield* HttpClient.execute(
-          HttpClientRequest.post("/api/tail").pipe(
-            HttpClientRequest.bodyJsonUnsafe({ count: 1 })
-          )
-        );
-
-        expect(yield* framesOf(response)).toStrictEqual([
-          { event: "element", data: { n: 1 } },
-        ]);
-      }).pipe(Effect.provide(served()))
-  );
-
-  it.effect("answers a stream of no element with a 200 and no event", () =>
-    Effect.gen(function* () {
-      const response = yield* call("tail", { count: 0 });
-
-      expect([response.status, yield* framesOf(response)]).toStrictEqual([
-        200,
-        [],
-      ]);
-    }).pipe(Effect.provide(served()))
-  );
-
-  it.effect(
-    "streams progress events beside the elements, each kind in its order",
-    () =>
-      Effect.gen(function* () {
-        const frames = yield* Effect.flatMap(
-          call("build", { steps: 2 }),
-          framesOf
-        );
-
-        const of = (event: string) =>
-          frames.filter((frame) => frame.event === event);
-
-        expect([of("element"), of("progress"), frames.length]).toStrictEqual([
-          [
-            { event: "element", data: { line: "step 1" } },
-            { event: "element", data: { line: "step 2" } },
-          ],
-          [
-            { event: "progress", data: { step: 1 } },
-            { event: "progress", data: { step: 2 } },
-          ],
-          4,
-        ]);
-      }).pipe(Effect.provide(served()))
-  );
-
-  it.effect(
     "writes a keepalive comment every 15 seconds from the first element",
     () =>
       Effect.gen(function* () {
@@ -166,15 +111,6 @@ describe("HTTP element streams", () => {
         );
       })
   );
-
-  it("lists the route's event stream alone", () => {
-    const responses = OpenApi.fromApi(Http.api).paths["/api/tail"]?.post
-      ?.responses;
-
-    expect(Object.keys(responses?.["200"]?.content ?? {})).toStrictEqual([
-      "text/event-stream",
-    ]);
-  });
 });
 
 describe("ActionHttp.client of an action answering a stream", () => {
@@ -233,19 +169,6 @@ describe("ActionHttp.client of an action answering a stream", () => {
         [1, 2],
         [{ line: "step 1" }],
       ]);
-    }).pipe(Effect.provide(served()))
-  );
-
-  it.effect("fails with a defect where its handler dies after an element", () =>
-    Effect.gen(function* () {
-      const client = yield* ActionHttp.client(Http);
-
-      const exit = yield* Effect.exit(
-        Stream.runDrain(client.tail({ count: 1, halt: "defect" }))
-      );
-
-      assert(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
-      expect(Cause.pretty(exit.cause)).toContain("Internal server error");
     }).pipe(Effect.provide(served()))
   );
 

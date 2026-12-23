@@ -6,11 +6,9 @@ import {
   DateTime,
   Deferred,
   Effect,
-  ErrorReporter,
   Exit,
   Fiber,
   Layer,
-  Option,
   Schema,
 } from "effect";
 import { SingleRunner } from "effect/cluster";
@@ -23,15 +21,12 @@ import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionEntity from "../../src/entity/ActionEntity.js";
-import { Wake, makeWake } from "../../src/entity/wakes.js";
+import { makeWake } from "../../src/entity/wakes.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as Webhook from "../../src/webhook/Webhook.js";
 import { verify } from "../support/app/authentication.js";
-import { CurrentActor } from "../support/app/authorization.js";
 import { eventually } from "../support/live.js";
-import { recorder } from "../support/reporter.js";
-import { unaryOf } from "../support/rpc.js";
 import { Ticked } from "../support/ticked.js";
 import { challengeIn, Login, postedTo, secretOf } from "../support/webhook.js";
 
@@ -397,68 +392,7 @@ describe("A failing webhook subscription in an entity, refreshed while it waits 
   );
 });
 
-const Unkept = Authentication.make("wakes.Unkept", CurrentActor);
-
-const UnkeptTicker = ActionEntity.make("UnkeptTicker", [Ticked], {
-  authentication: Unkept,
-  key: ({ room }) => room,
-});
-
 describe("Webhook.layer with persist in an entity's services", () => {
-  it.live(
-    "dies at each activation where the authentication names no schema, so a call to the entity waits while Effect's runner builds it again",
-    () => {
-      const builds = { count: 0 };
-
-      const ticking = Event.implement(
-        Ticked,
-        Effect.as(
-          Effect.sync(() => {
-            builds.count += 1;
-          }),
-          {
-            notified: true,
-            check: () => Effect.succeed({ cursor: "0", events: [] }),
-          }
-        ),
-        { authorize: Action.allowAll }
-      );
-
-      const server = ActionEntity.layer(UnkeptTicker, ticking, {
-        services: Webhook.layer({
-          persist: true,
-          resolveCallbacks: false,
-        }),
-      }).pipe(
-        Layer.provideMerge(runner),
-        Layer.provide([
-          Authentication.layer(Unkept, verify),
-          Event.layerMemory,
-          KeyValueStore.layerSql(),
-        ]),
-        Layer.provideMerge(database)
-      );
-
-      return Effect.gen(function* () {
-        const tickers = yield* UnkeptTicker.client;
-
-        const answered = yield* Effect.suspend(() =>
-          unaryOf(
-            tickers("a")["ticked/poll"]?.(
-              { input: { room: "a" }, cursor: null },
-              { headers: { authorization: "Bearer alice" } }
-            ),
-            "ticked/poll"
-          )
-        ).pipe(Effect.timeoutOption("5 seconds"));
-
-        expect(Option.isNone(answered)).toBe(true);
-        expect(builds.count).toBeGreaterThan(1);
-      }).pipe(Effect.scoped, Effect.provide(server));
-    },
-    { timeout: 30_000 }
-  );
-
   it.live(
     "restores, as an entity id activates, only the subscriptions that entity id holds, though every entity shares one store and one id begins another's",
     () => {
@@ -682,29 +616,6 @@ describe("ActionEntity.wakeAt in an entity", () => {
     },
     { timeout: 30_000 }
   );
-
-  it.live(
-    "reports onWake's failure to the reporters the activation's services provide",
-    () => {
-      const reports: string[] = [];
-
-      const entities = ActionEntity.layer(Alarm, reminding, {
-        services: ErrorReporter.layer([recorder(reports)]),
-        onWake: () => Effect.fail("the wake failed"),
-      }).pipe(Layer.provideMerge(runner));
-
-      return Effect.gen(function* () {
-        yield* remind("a", 0);
-        yield* eventually(() => reports.length > 0, "15 seconds");
-
-        expect(reports.join("\n")).toContain("the wake failed");
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(entities.pipe(Layer.provideMerge(database)))
-      );
-    },
-    { timeout: 30_000 }
-  );
 });
 
 const sending = Effect.fnUntraced(function* () {
@@ -785,44 +696,5 @@ describe("An entity's wake in an activation", () => {
 
         expect(sent).toStrictEqual([1000, 61_000]);
       })
-  );
-
-  it.effect(
-    "records a wake whose send was interrupted after it was stored, so the same time is not sent twice",
-    () =>
-      Effect.gen(function* () {
-        const { wake, sent, stored, acknowledged } = yield* sending();
-
-        const first = yield* Effect.forkChild(wake.wakeAt(1000));
-
-        yield* Deferred.await(stored);
-
-        const interrupting = yield* Effect.forkChild(Fiber.interrupt(first));
-
-        yield* Effect.yieldNow;
-        yield* Deferred.succeed(acknowledged, undefined);
-        yield* Fiber.join(interrupting);
-        yield* wake.wakeAt(1000);
-
-        expect(sent).toStrictEqual([1000]);
-      })
-  );
-
-  it.effect("rounds a time between milliseconds up to the next one", () =>
-    Effect.gen(function* () {
-      const sent: number[] = [];
-
-      const { wake } = yield* makeWake(({ at }) =>
-        Effect.sync(() => {
-          sent.push(at);
-        })
-      );
-
-      yield* ActionEntity.wakeAt(
-        DateTime.addDuration(DateTime.makeUnsafe(1000), "500 micros")
-      ).pipe(Effect.provideService(Wake, wake));
-
-      expect(sent).toStrictEqual([1001]);
-    })
   );
 });

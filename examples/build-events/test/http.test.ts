@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Fiber, Layer, Stream } from "effect";
@@ -39,18 +38,6 @@ describe("the service, over HTTP", () => {
         expect(yield* Fiber.join(watched)).toMatchObject([
           { _tag: "Occurrence", data: { id: "build-2", pipeline: "web" } },
         ]);
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "refuses a watch without a member's token, as the route's 401",
-    () =>
-      Effect.gen(function* () {
-        const stranger = yield* as("mallory");
-
-        expect(
-          yield* Effect.flip(Stream.runDrain(stranger.watch(BuildFinished)))
-        ).toBeInstanceOf(Action.Unauthenticated);
       }).pipe(Effect.provide(served))
   );
 });

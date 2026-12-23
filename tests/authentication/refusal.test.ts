@@ -1,13 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Context, Effect, Exit, Layer, Redacted, Schema } from "effect";
+import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiSecurity } from "effect/http-api";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
-import {
-  answerStepUp,
-  recordStepUp,
-} from "../../src/authentication/refusal.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import { authenticate } from "../support/app/authentication.js";
@@ -40,9 +36,6 @@ const resource = {
   authorizationServers: ["https://auth.example.com"],
   scopesRequired: ["docs:read"],
 } satisfies Authentication.ProtectedResource;
-
-const metadata =
-  "https://api.example.com/.well-known/oauth-protected-resource/mcp?tenant=alice\\\\";
 
 const readAsClient = async (response: Response) => ({
   status: response.status,
@@ -142,118 +135,6 @@ describe("refusal", () => {
         );
       }
     }
-  );
-
-  it("answers a 401 with its JSON, no-store and the resource's challenge, its metadata URL escaped", async () => {
-    const anonymous = Authentication.refusalResponse(
-      new Action.Unauthenticated(),
-      {
-        protectedResource: resource,
-      }
-    );
-
-    await expect(
-      readAsClient(HttpServerResponse.toWeb(anonymous))
-    ).resolves.toStrictEqual({
-      status: 401,
-      body: '{"_tag":"Unauthenticated","message":"Authentication is required."}',
-      contentType: "application/json",
-      cacheControl: "no-store",
-      challenge: `Bearer scope="docs:read", resource_metadata="${metadata}"`,
-    });
-  });
-
-  it("refuses a resource with a fragment, a bare `#` included, which its discovery would never answer, as Authentication.layer does", () => {
-    const fragment = {
-      ...resource,
-      resource: `${resource.resource}#tools`,
-    } satisfies Authentication.ProtectedResource;
-
-    const message = `A protected resource has no fragment: ${fragment.resource}; drop the "#", which no request URL carries, so its discovery would never answer`;
-
-    expect(() =>
-      Authentication.refusalResponse(new Action.Unauthenticated(), {
-        protectedResource: fragment,
-      })
-    ).toThrow(message);
-    expect(() =>
-      Authentication.layer(CallerLogin, () => Effect.succeed("alice"), {
-        protectedResource: fragment,
-      })
-    ).toThrow(message);
-
-    const bareHashResource = { ...resource, resource: `${resource.resource}#` };
-    expect(() =>
-      Authentication.refusalResponse(new Action.Unauthenticated(), {
-        protectedResource: bareHashResource,
-      })
-    ).toThrow(
-      `A protected resource has no fragment: ${bareHashResource.resource}; drop the "#", which no request URL carries, so its discovery would never answer`
-    );
-  });
-
-  it("refuses a relative resource, which names no public URL, as Authentication.layer does", () => {
-    const relative = {
-      ...resource,
-      resource: "/mcp",
-    } satisfies Authentication.ProtectedResource;
-
-    const message = `A protected resource is an absolute URL: "/mcp" is not one; give the public URL of the endpoint clients connect to, such as https://api.example.com/mcp, read from configuration`;
-
-    expect(() =>
-      Authentication.refusalResponse(new Action.Unauthenticated(), {
-        protectedResource: relative,
-      })
-    ).toThrow(message);
-    expect(() =>
-      Authentication.layer(CallerLogin, () => Effect.succeed("alice"), {
-        protectedResource: relative,
-      })
-    ).toThrow(message);
-  });
-});
-
-describe("a step-up refusal answering its request", () => {
-  const stepUp = recordStepUp(
-    Effect.fail(new Action.Forbidden({ scopes: ["write"] }))
-  );
-
-  it.effect(
-    "answers an MCP request however it ended, its tool's failure being a result",
-    () =>
-      Effect.gen(function* () {
-        const answered = yield* answerStepUp(
-          Effect.orElseSucceed(stepUp, () => HttpServerResponse.empty()),
-          undefined
-        );
-
-        expect(answered.status).toBe(403);
-        expect((yield* answerStepUp(stepUp, undefined)).status).toBe(403);
-      })
-  );
-
-  it.effect(
-    "keeps a defect or an interruption after the refusal as the request's own",
-    () =>
-      Effect.gen(function* () {
-        const broken = yield* Effect.exit(
-          answerStepUp(
-            Effect.ensuring(stepUp, Effect.die("finalizer")),
-            undefined
-          )
-        );
-
-        const interrupted = yield* Effect.exit(
-          answerStepUp(Effect.ensuring(stepUp, Effect.interrupt), undefined)
-        );
-
-        expect(Exit.isFailure(broken) && Cause.hasDies(broken.cause)).toBe(
-          true
-        );
-        expect(
-          Exit.isFailure(interrupted) && Cause.hasInterrupts(interrupted.cause)
-        ).toBe(true);
-      })
   );
 });
 

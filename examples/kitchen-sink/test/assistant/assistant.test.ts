@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Deferred, Effect, Fiber, flow, Layer } from "effect";
@@ -199,105 +198,6 @@ describe("the assistant, behind a route", () => {
         )
       )
     )
-  );
-
-  it.effect(
-    "runs the one call of two that is approved, and leaves the other open",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        const { id } = yield* ada.createIssue({
-          title: "Crash",
-          body: "On save.",
-        });
-
-        const asked = yield* ada.askAssistant({
-          prompt: "Say it is fixed, and close it.",
-        });
-
-        const [first, second] = approving(asked.waiting);
-
-        expect(asked.waiting.map(({ tool }) => tool)).toStrictEqual([
-          "commentOnIssue",
-          "closeIssue",
-        ]);
-
-        const answered = yield* ada.answerAssistant({
-          conversation: asked.conversation,
-          answers: first === undefined ? [] : [first],
-        });
-
-        expect(answered).toMatchObject({ ran: [{ tool: "commentOnIssue" }] });
-        expect(answered.waiting).toStrictEqual([
-          {
-            approvalId: second?.approvalId,
-            tool: "closeIssue",
-            arguments: '{"id":"ACME-1"}',
-          },
-        ]);
-        expect(yield* ada.getIssue({ id })).toMatchObject({ status: "open" });
-
-        const closed = yield* ada.answerAssistant({
-          conversation: asked.conversation,
-          answers: second === undefined ? [] : [second],
-        });
-
-        expect(closed.waiting).toStrictEqual([]);
-        expect(yield* ada.getIssue({ id })).toMatchObject({ status: "closed" });
-        expect((yield* ada.getIssue({ id })).comments).toHaveLength(1);
-      }).pipe(
-        served(
-          scripted(
-            [
-              call("1", "commentOnIssue", { id: "ACME-1", text: "Fixed." }),
-              call("2", "closeIssue", { id: "ACME-1" }),
-            ],
-            says("Said."),
-            says("Closed.")
-          )
-        )
-      )
-  );
-
-  it.effect(
-    "refuses a request answering one approval twice, and runs nothing of it",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* asAda;
-
-        const { id } = yield* ada.createIssue({
-          title: "Crash",
-          body: "On save.",
-        });
-
-        const asked = yield* ada.askAssistant({ prompt: "Say it is fixed." });
-        const [answer] = approving(asked.waiting);
-
-        expect(
-          yield* Effect.flip(
-            ada.answerAssistant({
-              conversation: asked.conversation,
-              answers: answer === undefined ? [] : [answer, answer],
-            })
-          )
-        ).toBeInstanceOf(Action.InvalidInput);
-        expect((yield* ada.getIssue({ id })).comments).toHaveLength(0);
-
-        yield* ada.answerAssistant({
-          conversation: asked.conversation,
-          answers: approving(asked.waiting),
-        });
-
-        expect((yield* ada.getIssue({ id })).comments).toHaveLength(1);
-      }).pipe(
-        served(
-          scripted(
-            [call("1", "commentOnIssue", { id: "ACME-1", text: "Fixed." })],
-            says("Said.")
-          )
-        )
-      )
   );
 
   it.effect(

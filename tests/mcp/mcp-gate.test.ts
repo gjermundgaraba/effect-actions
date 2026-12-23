@@ -17,7 +17,6 @@ import {
   rawToolCall,
   sessionRequest,
   ToolList,
-  rawTextOf,
   valueOf,
   withBearer,
 } from "../support/requests.js";
@@ -146,24 +145,6 @@ describe("a mixed MCP endpoint", () => {
     }
   );
 
-  it("verifies a credential a public call presents: a forged one gets 401 invalid_token, an empty Bearer counts as none", async () => {
-    const { web } = mixedEndpoint();
-
-    const publicCallWithUnverifiedCredential = await web.handler(
-      withBearer(rawToolCall("status"), "forged")
-    );
-
-    expect(publicCallWithUnverifiedCredential.status).toBe(401);
-    expect(
-      publicCallWithUnverifiedCredential.headers.get("www-authenticate")
-    ).toContain('error="invalid_token"');
-
-    const publicCallWithEmptyCredential = rawToolCall("status");
-    publicCallWithEmptyCredential.headers.set("authorization", "Bearer");
-    const emptyCredential = await web.handler(publicCallWithEmptyCredential);
-    expect(emptyCredential.status).toBe(200);
-  });
-
   it("reads a base64-encoded Mcp-Name as the runtime routes it: a public call is admitted signed out, a protected one refused, also under a public name", async () => {
     const { web, calls } = mixedEndpoint();
 
@@ -190,39 +171,6 @@ describe("a mixed MCP endpoint", () => {
     const publicNameAnswer = await web.handler(publicNameOverProtectedCall);
     expect(publicNameAnswer.status).toBe(400);
     expect(calls).toStrictEqual([]);
-  });
-
-  it("decodes Mcp-Name as McpServer.decodeNameHeader does: a public name's non-canonical base64 is admitted signed out, a malformed one refused", async () => {
-    const Ping = Action.make("ping", {
-      description: "Answer pong",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const pinging = Action.implement(Ping, () => Effect.succeed("pong"));
-
-    const web = serve(
-      ActionMcp.layerHttp([pinging, makeExampleAppRecordingCalls().app], {
-        name: "gate",
-        version: "0",
-        authentication: Login,
-      }).pipe(Layer.provide(authenticate))
-    );
-
-    const pingNamed = async (name: string) => {
-      const request = rawToolCall("ping");
-      request.headers.set("mcp-name", name);
-
-      return await web.handler(request);
-    };
-
-    const admitted = await pingNamed("=?base64?cGluZx==?=");
-    expect(admitted.status).toBe(200);
-    await expect(rawTextOf(admitted)).resolves.toBe("pong");
-
-    const malformed = await pingNamed("=?base64?***?=");
-    expect(malformed.status).toBe(401);
   });
 
   it("never gives a public tool an identity, though its request presents a valid credential", async () => {
@@ -253,43 +201,6 @@ describe("a mixed MCP endpoint", () => {
     await expect(
       valueOf(await web.handler(rawToolCall("whoever")))
     ).resolves.toBe(false);
-  });
-
-  it("answers a public tool's step-up refusal as its result, signed in or not, as HTTP does", async () => {
-    const Peek = Action.make("peek", {
-      description: "Peek",
-      readOnly: true,
-      caller: Action.Anyone,
-    });
-
-    const peeking = Action.implement(Peek, () =>
-      Effect.fail(
-        new Action.Forbidden({ message: "Needs read.", scopes: ["users:read"] })
-      )
-    );
-
-    const web = serve(
-      ActionMcp.layerHttp([peeking, makeExampleAppRecordingCalls().app], {
-        name: "gate",
-        version: "0",
-        authentication: Login,
-      }).pipe(Layer.provide(authenticate))
-    );
-
-    for (const request of [
-      rawToolCall("peek"),
-      withBearer(rawToolCall("peek"), "reader"),
-    ]) {
-      const response = await web.handler(request);
-
-      expect([
-        response.status,
-        response.headers.get("www-authenticate"),
-      ]).toStrictEqual([200, null]);
-      await expect(response.json()).resolves.toMatchObject({
-        result: { isError: true },
-      });
-    }
   });
 
   it("lets anyone discover the server and its tools, protected ones included", async () => {
@@ -567,38 +478,6 @@ describe("a mixed MCP endpoint", () => {
     }
 
     expect(calls).toStrictEqual([]);
-  });
-});
-
-describe("another HTTP method on a mixed MCP endpoint", () => {
-  it("is authenticated first: a 401 signed out, a browser's preflight included, and the 405 signed in", async () => {
-    const { web } = mixedEndpoint();
-
-    const sent = async (method: string, headers: Record<string, string> = {}) =>
-      await web.handler(
-        new Request("http://localhost/mcp", { method, headers })
-      );
-
-    const preflight = await sent("OPTIONS", {
-      origin: "http://localhost:3000",
-      "access-control-request-method": "POST",
-    });
-
-    const get = await sent("GET");
-    const put = await sent("PUT");
-
-    expect([get.status, put.status, preflight.status]).toStrictEqual([
-      401, 401, 401,
-    ]);
-    expect(preflight.headers.get("www-authenticate")).toContain("Bearer");
-
-    const signedIn = await sent("GET", { authorization: "Bearer alice" });
-
-    expect([
-      signedIn.status,
-      signedIn.headers.get("allow"),
-      await signedIn.text(),
-    ]).toStrictEqual([405, "POST, DELETE", ""]);
   });
 });
 

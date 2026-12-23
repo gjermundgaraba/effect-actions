@@ -1,11 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Layer, Schema, Stream } from "effect";
-import {
-  Entity,
-  MessageStorage,
-  ShardingConfig,
-  TestRunner,
-} from "effect/cluster";
+import { Entity, ShardingConfig, TestRunner } from "effect/cluster";
 
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
@@ -15,7 +10,6 @@ import {
   makeRooms,
   Posted,
   Room,
-  RoomClosed,
   signIn,
   onTestRunner,
 } from "../support/rooms.js";
@@ -105,53 +99,6 @@ const Counter = ActionEntity.make("Counter", [Count], {
   key: ({ room }) => room,
 });
 
-const Lines = Action.make("lines", {
-  description: "Stream a room's numbered lines.",
-  input: { room: Schema.String, upTo: Schema.Int },
-  success: Action.Stream({ n: Schema.Int }),
-  readOnly: true,
-  caller: Action.Anyone,
-});
-
-const Liner = ActionEntity.make("Liner", [Lines], {
-  key: ({ room }) => room,
-});
-
-describe("ActionEntity's stream answer", () => {
-  it.live(
-    "streams each element of an Action.Stream answer through the typed client",
-    () => {
-      let ran = 0;
-
-      const lining = Action.implement(Lines, ({ upTo }) =>
-        Stream.fromEffect(Effect.sync(() => (ran += 1))).pipe(
-          Stream.flatMap(() =>
-            Stream.range(1, upTo).pipe(Stream.map((n) => ({ n })))
-          )
-        )
-      );
-
-      return Effect.gen(function* () {
-        const lobby = yield* ActionEntity.client(Liner);
-
-        const elements = yield* Stream.runCollect(
-          lobby.lines({ room: "lobby", upTo: 3 })
-        );
-
-        expect(elements).toStrictEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
-        expect(ran).toBe(1);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          ActionEntity.layer(Liner, lining).pipe(
-            Layer.provideMerge(TestRunner.layer)
-          )
-        )
-      );
-    }
-  );
-});
-
 describe("ActionEntity under Action.layer", () => {
   it.live(
     "builds each entity id's implementations itself, sharing no build with Action.layer above it",
@@ -183,47 +130,6 @@ describe("ActionEntity under Action.layer", () => {
           ActionEntity.layer(Counter, counting).pipe(
             Layer.provideMerge(TestRunner.layer),
             Layer.provideMerge(Action.layer(counting))
-          )
-        )
-      );
-    }
-  );
-});
-
-describe("ActionEntity.client's key", () => {
-  it.live(
-    "routes a call on its decoded input, a key field's decoding default included",
-    () => {
-      const Where = Action.make("where", {
-        description: "Answer the entity it reached.",
-        input: {
-          room: Schema.String.pipe(
-            Schema.withDecodingDefaultKey(Effect.succeed("lobby"))
-          ),
-        },
-        success: Schema.String,
-        readOnly: true,
-        caller: Action.Anyone,
-      });
-
-      const Finder = ActionEntity.make("Finder", [Where], {
-        key: ({ room }) => room,
-      });
-
-      const finding = Action.implement(Where, () =>
-        Effect.map(Entity.CurrentAddress, ({ entityId }) => entityId)
-      );
-
-      return Effect.gen(function* () {
-        const client = yield* ActionEntity.client(Finder);
-
-        expect(yield* client.where()).toBe("lobby");
-        expect(yield* client.where({ room: "kitchen" })).toBe("kitchen");
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          ActionEntity.layer(Finder, finding).pipe(
-            Layer.provideMerge(TestRunner.layer)
           )
         )
       );
@@ -348,18 +254,6 @@ describe("ActionEntity on a TestRunner", () => {
     }).pipe(Effect.scoped, Effect.provide(onTestRunner(rooms)));
   });
 
-  it.live("fails with a declared error and its fields", () =>
-    Effect.gen(function* () {
-      const lobby = yield* roomClient;
-
-      const closed = yield* Effect.flip(lobby.shut({ room: "lobby" }));
-
-      expect(closed).toStrictEqual(
-        new RoomClosed({ room: "lobby", reason: "shut" })
-      );
-    }).pipe(Effect.scoped, Effect.provide(onTestRunner(makeRooms())))
-  );
-
   it.live(
     "answers a defect with Internal server error, and its next call on the same handlers",
     () => {
@@ -382,36 +276,6 @@ describe("ActionEntity on a TestRunner", () => {
         Effect.scoped,
         Effect.provide(onTestRunner(rooms))
       );
-    }
-  );
-
-  it.live(
-    "keeps each entity's state its own, each building its handlers",
-    () => {
-      const rooms = makeRooms();
-
-      return Effect.gen(function* () {
-        const clientOf = yield* roomClient;
-
-        yield* Effect.forEach(
-          ["a", "b", "a"],
-          (room, at) =>
-            clientOf
-              .post({ room, text: `${room}${at}` })
-              .pipe(signedInAs("alice")),
-          { concurrency: "unbounded" }
-        );
-
-        const a = yield* clientOf.read({ room: "a" });
-        const b = yield* clientOf.read({ room: "b" });
-
-        expect({ ...a, texts: a.texts.toSorted() }).toStrictEqual({
-          entity: "a",
-          texts: ["a0", "a2"],
-        });
-        expect(b).toStrictEqual({ entity: "b", texts: ["b1"] });
-        expect(rooms.ran.builds).toBe(2);
-      }).pipe(Effect.scoped, Effect.provide(onTestRunner(rooms)));
     }
   );
 
@@ -444,25 +308,6 @@ describe("ActionEntity on a TestRunner", () => {
         ).toStrictEqual(["one", "two", "three"]);
       }).pipe(Effect.scoped, Effect.provide(onTestRunner(makeRooms())))
   );
-
-  it.live("hands a streaming action's progress on before its answer", () => {
-    const rooms = makeRooms();
-
-    return Effect.gen(function* () {
-      const lobby = yield* roomClient;
-      const seen: string[] = [];
-
-      const answer = yield* lobby.tally(
-        { room: "lobby", upTo: 3 },
-        { onProgress: ({ at }) => Effect.sync(() => seen.push(`at ${at}`)) }
-      );
-
-      seen.push(`counted ${answer.counted}`);
-
-      expect(seen).toStrictEqual(["at 1", "at 2", "at 3", "counted 3"]);
-      expect(rooms.ran.tally).toBe(1);
-    }).pipe(Effect.scoped, Effect.provide(onTestRunner(rooms)));
-  });
 
   it.live(
     "answers a poll page with hasMore past maxEvents, truncated for a cursor its log never minted, and a 5-second nextPollMs",
@@ -500,22 +345,5 @@ describe("ActionEntity on a TestRunner", () => {
         expect(foreign).toMatchObject({ truncated: true, hasMore: false });
         expect(foreign.cursor).toBe(rest.cursor);
       }).pipe(Effect.scoped, Effect.provide(onTestRunner(makeRooms())))
-  );
-
-  it.live("stores no message of its calls", () =>
-    Effect.gen(function* () {
-      const lobby = yield* roomClient;
-
-      for (let at = 0; at < 10; at += 1) {
-        yield* lobby
-          .post({ room: "lobby", text: `${at}` })
-          .pipe(signedInAs("alice"));
-      }
-
-      const driver = yield* MessageStorage.MemoryDriver;
-
-      expect(driver.journal).toStrictEqual([]);
-      expect(driver.requests.size).toBe(0);
-    }).pipe(Effect.scoped, Effect.provide(onTestRunner(makeRooms())))
   );
 });

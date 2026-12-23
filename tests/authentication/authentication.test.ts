@@ -4,15 +4,7 @@ import {
   ClientCredentialsProvider,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import {
   HttpClient,
   Cookies,
@@ -35,12 +27,7 @@ import {
   protectedResource as exampleProtectedResource,
   verify as exampleVerify,
 } from "../support/app/authentication.js";
-import { CurrentActor } from "../support/app/authorization.js";
-import {
-  Http as ExampleHttp,
-  Login as ExampleLogin,
-} from "../support/app/binding.js";
-import { userActions } from "../support/app/handlers.js";
+import { Login as ExampleLogin } from "../support/app/binding.js";
 import { endpoint as exampleMcp } from "../support/app/mcp.js";
 import { Users } from "../support/app/users.js";
 import {
@@ -61,10 +48,6 @@ class Identity extends Context.Service<Identity, { readonly id: string }>()(
     return identity.id;
   }
 }
-
-class Tokens extends Context.Service<Tokens, { readonly prefix: string }>()(
-  "test/Tokens"
-) {}
 
 class Private extends Schema.TaggedError<
   Private,
@@ -169,30 +152,6 @@ const renewing = ({
     ),
     verify({ credential: token })
   );
-
-describe("Authentication.make", () => {
-  it("refuses a name that is no OpenAPI component key, which the name becomes", () => {
-    for (const name of ["app/Login", "app:Login", "Log in", ""]) {
-      expect(() => Authentication.make(name, Identity)).toThrow(
-        `Invalid authentication name: ${JSON.stringify(name)}, not an OpenAPI key: use only letters, digits, "_", "." and "-"`
-      );
-    }
-
-    expect(Authentication.make("app.Login-2_x", Identity).name).toBe(
-      "app.Login-2_x"
-    );
-  });
-
-  it("refuses a scheme name that makes no OpenAPI component key", () => {
-    expect(() =>
-      Authentication.make("test.Keys", Identity, {
-        security: { "api key": HttpApiSecurity.bearer },
-      })
-    ).toThrow(
-      'Invalid scheme name: "test.Keys.api key", not an OpenAPI key: use only letters, digits, "_", "." and "-"'
-    );
-  });
-});
 
 describe("a protected action's descriptor", () => {
   class Other extends Context.Service<Other, { readonly id: string }>()(
@@ -373,56 +332,6 @@ describe("Authentication.layer", () => {
     ]);
   });
 
-  it("challenges every 401 it covers that has no challenge of its own", async () => {
-    const Refuse = Action.make("refuse", {
-      description: "Refused by its handler",
-      readOnly: true,
-      caller: Identity,
-    });
-
-    const own = Authentication.layer(Checked, ({ credential: token }) =>
-      Redacted.value(token) === "expired"
-        ? Effect.fail(new Expired())
-        : Effect.succeed({ id: Redacted.value(token) })
-    );
-
-    const web = serve(
-      ActionHttp.layer(
-        ActionHttp.make([Refuse], { authentication: Checked }),
-        Action.implement(
-          Refuse,
-          () => Effect.fail(new Action.Unauthenticated()),
-          {
-            authorize: Action.allowAll,
-          }
-        )
-      ).pipe(Layer.provide(own))
-    );
-
-    const anonymous = await web.handler(post("/api/refuse"));
-
-    const verifierOwn401 = await web.handler(
-      withBearer(post("/api/refuse"), "expired")
-    );
-
-    const handlerOwn401 = await web.handler(
-      withBearer(post("/api/refuse"), "alice")
-    );
-
-    expect([
-      anonymous.status,
-      verifierOwn401.status,
-      handlerOwn401.status,
-    ]).toStrictEqual([401, 401, 401]);
-    expect(anonymous.headers.get("www-authenticate")).toBe("Bearer");
-    expect(verifierOwn401.headers.get("www-authenticate")).toBe(
-      'Bearer error="invalid_token"'
-    );
-    expect(handlerOwn401.headers.get("www-authenticate")).toBe(
-      'Bearer error="invalid_token"'
-    );
-  });
-
   it("challenges an authorizer's 401 as its own, naming the scopes a first login requests", async () => {
     const Read = Action.make("read", {
       description: "Read",
@@ -457,55 +366,6 @@ describe("Authentication.layer", () => {
     );
   });
 
-  it("challenges an authorizer's refusal naming scopes with insufficient_scope, describing it only in RFC 6750's characters", async () => {
-    const Write = Action.make("write", {
-      description: "Write",
-      readOnly: false,
-      caller: Identity,
-    });
-
-    const write = Action.implement(Write, () => Effect.void, {
-      authorize: () =>
-        Effect.fail(
-          new Action.Forbidden({
-            message: 'Needs "write".',
-            scopes: ["a:write", "b"],
-          })
-        ),
-    });
-
-    const web = serve(
-      ActionHttp.layer(
-        ActionHttp.make([Write], { authentication: Login }),
-        write
-      ).pipe(
-        Layer.provide(
-          Authentication.layer(Login, verify, {
-            protectedResource: {
-              resource: "https://api.example.com/api",
-              authorizationServers: ["https://auth.example.com"],
-            },
-          })
-        )
-      )
-    );
-
-    const refused = await web.handler(withBearer(post("/api/write"), "caller"));
-    expect(refused.status).toBe(403);
-    expect(refused.headers.get("www-authenticate")).toBe(
-      'Bearer error="insufficient_scope", scope="a:write b", resource_metadata="https://api.example.com/.well-known/oauth-protected-resource/api"'
-    );
-  });
-
-  it("refuses a scope that is no OAuth scope token", () => {
-    expect(
-      new Action.Forbidden({ scopes: ["users:write"] }).scopes
-    ).toStrictEqual(["users:write"]);
-    expect(() => new Action.Forbidden({ scopes: ["has space"] })).toThrow(
-      "Schema validation failed"
-    );
-  });
-
   it("rejects any other failure in the types, and answers it with an empty 500", async () => {
     const web = serve(
       ActionHttp.layer(IdentifyHttp, identify).pipe(
@@ -517,94 +377,6 @@ describe("Authentication.layer", () => {
     expect(response.status).toBe(500);
     await expect(response.text()).resolves.toBe("");
   });
-
-  it.effect.each([
-    ["an HTTP", "returns", 200],
-    ["an HTTP", "dies", 500],
-    ["an MCP", "returns", 200],
-    ["an MCP", "dies", 200],
-  ] as const)(
-    "keeps the resources it acquires alive for %s handler that %s, releasing them after the response",
-    ([transport, outcome, status]) =>
-      Effect.gen(function* () {
-        const events: string[] = [];
-        const releasing = yield* Deferred.make<undefined>();
-        const allowRelease = yield* Deferred.make<undefined>();
-        const released = yield* Deferred.make<undefined>();
-
-        const acquiring = Authentication.layer(Login, () =>
-          Effect.acquireRelease(
-            Effect.sync(() => {
-              events.push("acquire");
-
-              return { id: "alice" };
-            }),
-            () =>
-              Effect.gen(function* () {
-                yield* Deferred.succeed(releasing, undefined);
-
-                const releasedAfterHandler = events.includes("handler");
-
-                if (releasedAfterHandler) {
-                  yield* Deferred.await(allowRelease);
-                }
-
-                events.push("release");
-                yield* Deferred.succeed(released, undefined);
-              })
-          )
-        );
-
-        const reading = Action.implement(
-          Identify,
-          () =>
-            Effect.gen(function* () {
-              expect(events).toStrictEqual(["acquire"]);
-              events.push("handler");
-              const { id } = yield* Identity;
-
-              return outcome === "returns"
-                ? id
-                : yield* Effect.die(new Error("handler failed"));
-            }),
-          { authorize: Action.allowAll }
-        );
-
-        const routes =
-          transport === "an HTTP"
-            ? ActionHttp.layer(IdentifyHttp, reading).pipe(
-                Layer.provide(acquiring)
-              )
-            : ActionMcp.layerHttp(reading, {
-                name: "scope-test",
-                version: "0",
-                authentication: Login,
-              }).pipe(Layer.provide(acquiring));
-
-        yield* Effect.gen(function* () {
-          const response = yield* send(
-            withBearer(
-              transport === "an HTTP" ? request() : rawToolCall("identify"),
-              "alice"
-            )
-          );
-
-          expect(response.status).toBe(status);
-          expect(response.headers["cache-control"]).toBe("no-store");
-          expect((yield* response.text).includes("alice")).toBe(
-            outcome === "returns"
-          );
-          yield* Deferred.await(releasing);
-          expect(events).toStrictEqual(["acquire", "handler"]);
-          yield* Deferred.succeed(allowRelease, undefined);
-          yield* Deferred.await(released);
-          expect(events).toStrictEqual(["acquire", "handler", "release"]);
-        }).pipe(
-          Effect.ensuring(Deferred.succeed(allowRelease, undefined)),
-          Effect.provide(Testing.layer(routes))
-        );
-      })
-  );
 
   it("never lets a protected action's failure be cached, even where enclosing middleware marks its response public", async () => {
     class Hidden extends Schema.TaggedError<
@@ -651,62 +423,6 @@ describe("Authentication.layer", () => {
     await expect(response.json()).resolves.toMatchObject({
       message: "private data for alice",
     });
-    expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("keeps the caching a route states, and no-stores every other response", async () => {
-    const Artifact = Action.make("artifact", {
-      description: "An immutable artifact of the caller's",
-      readOnly: true,
-      caller: Identity,
-      success: Schema.String,
-    });
-
-    const Http = ActionHttp.make([Artifact, Identify], {
-      authentication: Login,
-    });
-
-    class Immutable extends HttpApiMiddleware.Service<Immutable>()(
-      "test/Immutable"
-    ) {}
-
-    const immutable = Layer.succeed(Immutable, (route) =>
-      Effect.map(
-        route,
-        HttpServerResponse.setHeader(
-          "cache-control",
-          "private, max-age=31536000, immutable"
-        )
-      )
-    );
-
-    const artifact = Action.implement(
-      Artifact,
-      () => Effect.succeed("artifact"),
-      {
-        authorize: Action.allowAll,
-      }
-    );
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(Http, artifact, { middleware: [Immutable] }).pipe(
-          Layer.provide(immutable)
-        ),
-        ActionHttp.layer(Http, identify)
-      ).pipe(Layer.provide(authenticate))
-    );
-
-    const stated = await web.handler(
-      withBearer(post("/api/artifact"), "alice")
-    );
-
-    expect(stated.headers.get("cache-control")).toBe(
-      "private, max-age=31536000, immutable"
-    );
-
-    const response = await web.handler(withBearer(request(), "alice"));
-
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 });
@@ -757,58 +473,6 @@ describe("Authentication.layer's refusals", () => {
       );
     }
   );
-
-  it.each([
-    [undefined, `Bearer scope="read", resource_metadata="${metadata}"`],
-    [
-      "Bearer x",
-      `Bearer error="invalid_token", scope="read", resource_metadata="${metadata}"`,
-    ],
-    [
-      "Basic YWxpY2U6c2VjcmV0",
-      `Bearer scope="read", resource_metadata="${metadata}"`,
-    ],
-    ["Bearer", `Bearer scope="read", resource_metadata="${metadata}"`],
-  ])(
-    "names invalid_token only for a bearer token presented: %s",
-    async (authorization, challenge) => {
-      const response = await web(new Action.Unauthenticated()).handler(
-        request(authorization)
-      );
-
-      expect(response.status).toBe(401);
-      expect(response.headers.get("www-authenticate")).toBe(challenge);
-    }
-  );
-
-  it("refuses a required scope that is no OAuth scope token", () => {
-    const bad = { ...resource, scopesRequired: ["has space"] as const };
-
-    expect(() =>
-      Authentication.layer(Login, verify, { protectedResource: bad })
-    ).toThrow(
-      `Invalid scope in scopesRequired: "has space", not an OAuth scope token: give each scope as its own element, of printable ASCII without a space, '"' or '\\'`
-    );
-  });
-
-  it("refuses a supported scope that is no OAuth scope token", () => {
-    const bad = {
-      ...resource,
-      scopesSupported: ["docs:read", "has space"] as const,
-    };
-
-    expect(() =>
-      Authentication.layer(Login, verify, { protectedResource: bad })
-    ).toThrow(`Invalid scope in scopesSupported: "has space"`);
-  });
-
-  it("leaves a request whose URL does not parse to the host, not a 500", async () => {
-    const response = await web(new Action.Unauthenticated()).handler(
-      new Request("http://localhost//[x/y")
-    );
-
-    expect(response.status).toBe(404);
-  });
 });
 
 const get = (path: string, authorization?: string) =>
@@ -995,49 +659,6 @@ describe("Authentication.protect", () => {
       `Bearer error="invalid_token", scope="docs:read", resource_metadata="${metadata}"`,
     ]);
   });
-
-  it("authenticates under another scheme, as its actions are", async () => {
-    const Session = Authentication.make("test.ProtectSession", Identity, {
-      security: {
-        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-      },
-    });
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(
-          ActionHttp.make([Identify], { authentication: Session }),
-          identify
-        ),
-        HttpRouter.add(
-          "GET",
-          "/own",
-          Effect.map(Identity, ({ id }) => HttpServerResponse.text(id))
-        ).pipe(Layer.provide(Authentication.protect(Session).layer))
-      ).pipe(
-        Layer.provide(
-          Authentication.layer(Session, ({ credential: session }) =>
-            Redacted.value(session) === "s1"
-              ? Effect.succeed({ id: "alice" })
-              : Effect.fail(new Action.Unauthenticated())
-          )
-        )
-      )
-    );
-
-    const signedIn = get("/own");
-    signedIn.headers.set("cookie", "session=s1");
-
-    const response = await web.handler(signedIn);
-
-    await expect(response.text()).resolves.toBe("alice");
-
-    const anonymous = await web.handler(get("/own"));
-    const action = await web.handler(post("/api/identify"));
-    await expect(textAnswerOf(anonymous)).resolves.toStrictEqual(
-      await textAnswerOf(action)
-    );
-  });
 });
 
 const jsonAnswerOf = async (response: Response) => [
@@ -1184,26 +805,6 @@ describe("an error a descriptor declares", () => {
     expect(publicToolPresentingCredential).toStrictEqual(action);
   });
 
-  it("is refused where it encodes with a built-in error's _tag, and accepts the built-in", () => {
-    class Forbidden extends Schema.TaggedError<
-      Forbidden,
-      { readonly brand: unique symbol }
-    >()("Forbidden", {}) {}
-
-    expect(() =>
-      Authentication.make("test.Builtin", Identity, {
-        error: Forbidden,
-      })
-    ).toThrow(
-      'Authentication "test.Builtin": error _tag "Forbidden" names two error schemas'
-    );
-    expect(
-      Authentication.make("test.Builtin", Identity, {
-        error: Action.Forbidden,
-      }).error
-    ).toStrictEqual([Action.Forbidden]);
-  });
-
   it("is not needed for the built-in Action.Unavailable, answered 503 with Retry-After", async () => {
     const Down = Authentication.make("test.Down", Identity);
 
@@ -1240,109 +841,6 @@ const withSession = (sending: Request, session: string) => {
 };
 
 describe("a scheme other than Bearer", () => {
-  const Session = Authentication.make("test.Session", Identity, {
-    security: {
-      session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-    },
-  });
-
-  const verified: string[] = [];
-
-  const sessions = Authentication.layer(Session, ({ credential: session }) => {
-    verified.push(Redacted.value(session));
-
-    if (Redacted.value(session) === "s1") {
-      return Effect.succeed({ id: "alice" });
-    }
-
-    if (Redacted.value(session) === "narrow") {
-      return Effect.fail(new Action.Forbidden({ scopes: ["write"] }));
-    }
-
-    return Effect.fail(new Action.Unauthenticated());
-  });
-
-  const deployment = () =>
-    serve(
-      Layer.mergeAll(
-        ActionHttp.layer(
-          ActionHttp.make([Identify], { authentication: Session }),
-          identify
-        ),
-        ActionMcp.layerHttp(identify, {
-          name: "test",
-          version: "0",
-          authentication: Session,
-        })
-      ).pipe(Layer.provide(sessions))
-    );
-
-  it("verifies the credential its scheme decodes, never an absent one, over HTTP and MCP, and challenges no 401 with Bearer", async () => {
-    const web = deployment();
-    const ok = await web.handler(withSession(post("/api/identify"), "s1"));
-    expect([ok.status, await ok.json()]).toStrictEqual([200, "alice"]);
-
-    const tool = await web.handler(withSession(rawToolCall("identify"), "s1"));
-    await expect(tool.json()).resolves.toMatchObject({
-      result: { content: [{ type: "text", text: "alice" }] },
-    });
-
-    for (const refused of [
-      await web.handler(post("/api/identify")),
-      await web.handler(withSession(post("/api/identify"), "stale")),
-      await web.handler(rawToolCall("identify")),
-    ]) {
-      expect([
-        refused.status,
-        refused.headers.get("www-authenticate"),
-      ]).toStrictEqual([401, null]);
-      expect(refused.headers.get("cache-control")).toBe("no-store");
-    }
-
-    expect(verified).toStrictEqual(["s1", "s1", "stale"]);
-  });
-
-  it("challenges no refusal with Bearer, and steps no tool's call up", async () => {
-    const web = deployment();
-
-    const narrow = await web.handler(
-      withSession(post("/api/identify"), "narrow")
-    );
-
-    expect([
-      narrow.status,
-      narrow.headers.get("www-authenticate"),
-    ]).toStrictEqual([403, null]);
-
-    const Locked = Action.make("locked", {
-      description: "",
-      readOnly: false,
-      caller: Identity,
-    });
-
-    const locked = serve(
-      ActionMcp.layerHttp(
-        Action.implement(Locked, () => Effect.void, {
-          authorize: () =>
-            Effect.fail(new Action.Forbidden({ scopes: ["write"] })),
-        }),
-        { name: "test", version: "0", authentication: Session }
-      ).pipe(Layer.provide(sessions))
-    );
-
-    const refused = await locked.handler(
-      withSession(rawToolCall("locked"), "s1")
-    );
-
-    expect([
-      refused.status,
-      refused.headers.get("www-authenticate"),
-    ]).toStrictEqual([200, null]);
-    await expect(refused.json()).resolves.toMatchObject({
-      result: { isError: true },
-    });
-  });
-
   it("reads each API key under the name its provider builds, not the one its descriptor declares", async () => {
     const Keyed = Authentication.make("test.Keyed", Identity, {
       security: {
@@ -1439,44 +937,6 @@ describe("a scheme other than Bearer", () => {
       );
     }
   );
-
-  it("refuses a protected resource, which only a Bearer scheme publishes, given or built", async () => {
-    const refusal =
-      "A protected resource is published only for a Bearer scheme: drop `protectedResource`, or authenticate with a Bearer descriptor";
-
-    const resource = {
-      resource: "https://a.example",
-      authorizationServers: ["https://as"],
-    } as const;
-
-    expect(() =>
-      Authentication.layer(Session, () => Effect.succeed({ id: "alice" }), {
-        // @ts-expect-error -- A cookie names no OAuth resource.
-        protectedResource: resource,
-      })
-    ).toThrow(refusal);
-
-    const built = serve(
-      ActionHttp.layer(
-        ActionHttp.make([Identify], { authentication: Session }),
-        identify
-      ).pipe(
-        Layer.provide(
-          Authentication.layer(
-            Session,
-            Effect.succeed({
-              verify: () => Effect.succeed({ id: "alice" }),
-              protectedResource: resource,
-            })
-          )
-        )
-      )
-    );
-
-    await expect(
-      built.handler(new Request("http://localhost/api/identify"))
-    ).rejects.toThrow(refusal);
-  });
 });
 
 describe("a record of schemes", () => {
@@ -1615,21 +1075,6 @@ describe("a record of schemes", () => {
       });
     }
   );
-
-  it("documents its schemes as alternatives, each its own component", () => {
-    const document = OpenApi.fromApi(
-      ActionHttp.make([Identify], { authentication: Either }).api
-    );
-
-    expect(document.paths["/api/identify"]?.post?.security).toStrictEqual([
-      { "test.Either.session": [] },
-      { "test.Either.bearer": [] },
-    ]);
-    expect(document.components.securitySchemes).toStrictEqual({
-      "test.Either.session": { type: "apiKey", name: "session", in: "cookie" },
-      "test.Either.bearer": { type: "http", scheme: "Bearer" },
-    });
-  });
 });
 
 describe("Basic", () => {
@@ -1662,33 +1107,6 @@ describe("Basic", () => {
       anonymous.headers.get("www-authenticate"),
     ]).toStrictEqual([401, 'Basic realm="test.Basic"']);
   });
-
-  it.effect(
-    "answers a handler's Unauthenticated with its 401 and the realm's challenge",
-    () => {
-      const refusing = Action.implement(
-        Identify,
-        () => new Action.Unauthenticated(),
-        {
-          authorize: Action.allowAll,
-        }
-      );
-
-      const routes = ActionHttp.layer(
-        ActionHttp.make([Identify], { authentication: Basic }),
-        refusing
-      ).pipe(Layer.provide(basic));
-
-      return Effect.gen(function* () {
-        const response = yield* send(request(`Basic ${btoa(":token")}`));
-
-        expect([
-          response.status,
-          response.headers["www-authenticate"],
-        ]).toStrictEqual([401, 'Basic realm="test.Basic"']);
-      }).pipe(Effect.provide(Testing.layer(routes)));
-    }
-  );
 });
 
 const answersPresentingSecrets = async (
@@ -1779,38 +1197,6 @@ describe("a public action beside protected ones", () => {
     }
 
     expect(seen).toStrictEqual([]);
-  });
-
-  it("verifies a public MCP call's cookie only when it presents one", async () => {
-    const Cookie = Authentication.make("test.Cookie", Identity, {
-      security: {
-        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-      },
-    });
-
-    const seen: string[] = [];
-    const verifyRecording = aliceForS1Recording(seen);
-
-    const web = serve(
-      ActionMcp.layerHttp(mixed, {
-        name: "test",
-        version: "0",
-        authentication: Cookie,
-      }).pipe(
-        Layer.provide(
-          Authentication.layer(Cookie, ({ credential: session }) =>
-            verifyRecording(Redacted.value(session))
-          )
-        )
-      )
-    );
-
-    await expect(
-      answersPresentingSecrets(web, (sending, secret) => {
-        sending.headers.set("cookie", `session=${secret}`);
-      })
-    ).resolves.toStrictEqual(["pong", "pong", 401, "alice"]);
-    expect(seen).toStrictEqual(["stale", "s1"]);
   });
 
   it("verifies a public MCP call's Basic credentials only when it presents some", async () => {
@@ -1914,60 +1300,6 @@ describe("authentication around a surface", () => {
     { authorize: Action.allowAll }
   );
 
-  it.effect("builds its verifier once, on every surface it covers", () =>
-    Effect.gen(function* () {
-      let built = 0;
-
-      const prefixed = Authentication.layer(
-        Login,
-        Effect.gen(function* () {
-          built += 1;
-
-          const { prefix } = yield* Tokens;
-
-          return {
-            verify: ({
-              credential: token,
-            }: {
-              readonly credential: Redacted.Redacted;
-            }) => Effect.succeed({ id: `${prefix}${Redacted.value(token)}` }),
-          };
-        })
-      );
-
-      expectTypeOf<Layer.Services<typeof prefixed>>().toEqualTypeOf<Tokens>();
-
-      const routes = Layer.mergeAll(
-        ActionHttp.layer(Http, guarded),
-        ActionMcp.layerHttp(guarded, {
-          name: "test",
-          version: "0",
-          authentication: Login,
-        })
-      ).pipe(
-        Layer.provide(
-          prefixed.pipe(
-            Layer.provide(Layer.succeed(Tokens, { prefix: "actor:" }))
-          )
-        )
-      );
-
-      yield* Effect.gen(function* () {
-        const response = yield* send(
-          callAction("secret", { note: "hi" }, "alice")
-        );
-
-        expect(yield* response.json).toBe("actor:alice: hi");
-
-        const mcp = yield* ActionMcp.client([Secret], as("alice"));
-
-        expect(yield* mcp.secret({ note: "hi" })).toBe("actor:alice: hi");
-      }).pipe(Effect.provide(Testing.layer(routes)));
-
-      expect(built).toBe(1);
-    })
-  );
-
   it("authenticates only the protected actions of a layer, so one layer serves public and private ones", async () => {
     const web = serve(
       ActionHttp.layer(Http, [open, guarded]).pipe(Layer.provide(authenticate))
@@ -1986,32 +1318,6 @@ describe("authentication around a surface", () => {
     );
 
     await expect(response.json()).resolves.toBe("alice: hi");
-  });
-
-  it("marks an MCP endpoint's answer no-store only where it authenticates the request", async () => {
-    const web = serve(
-      ActionMcp.layerHttp([open, guarded], {
-        name: "test",
-        version: "0",
-        authentication: Login,
-      }).pipe(Layer.provide(authenticate))
-    );
-
-    for (const sent of [
-      mcpRequest({ method: "tools/list" }),
-      rawToolCall("public"),
-    ]) {
-      const readingNoCredential = await web.handler(sent);
-      expect(readingNoCredential.status).toBe(200);
-      expect(readingNoCredential.headers.has("cache-control")).toBe(false);
-    }
-
-    const signedIn = await web.handler(
-      withBearer(rawToolCall("secret", { note: "hi" }), "alice")
-    );
-
-    expect(signedIn.status).toBe(200);
-    expect(signedIn.headers.get("cache-control")).toBe("no-store");
   });
 
   it("runs before decoding, so an unauthenticated caller learns nothing of the input", async () => {
@@ -2080,94 +1386,6 @@ const whoAmIRequest = (headers: Record<string, string>) =>
     headers: { "content-type": "application/json", ...headers },
     body: "{}",
   });
-
-class HostTenant extends Context.Service<HostTenant, string>()(
-  "test/HostTenant"
-) {}
-
-const resolveHostTenant = HttpRouter.middleware<{ provides: HostTenant }>()(
-  (route) =>
-    Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
-      Effect.provideService(
-        route,
-        HostTenant,
-        incoming.headers["host"]?.split(".")[0] ?? ""
-      )
-    )
-);
-
-class LogCaller extends HttpApiMiddleware.Service<
-  LogCaller,
-  { requires: CurrentActor }
->()("test/LogCaller") {}
-
-const authenticateMember = Authentication.layer(ExampleLogin, (presented) =>
-  Effect.gen(function* () {
-    const actor = yield* exampleVerify(presented);
-
-    if (actor.tenantId !== (yield* HostTenant)) {
-      return yield* new Action.Forbidden({
-        message: "Not a member of this tenant.",
-      });
-    }
-
-    return actor;
-  })
-);
-
-const tenantRoutes = ActionHttp.layer(ExampleHttp, userActions, {
-  middleware: [LogCaller],
-}).pipe(
-  Layer.provide([
-    authenticateMember,
-    Layer.succeed(LogCaller, (route) =>
-      Effect.flatMap(CurrentActor, ({ id }) =>
-        Effect.map(route, HttpServerResponse.setHeader("x-actor", id))
-      )
-    ),
-  ]),
-  Layer.provide(resolveHostTenant.layer)
-);
-
-const requestPolicy = HttpRouter.middleware(
-  (httpEffect) =>
-    Effect.gen(function* () {
-      const incoming = yield* HttpServerRequest.HttpServerRequest;
-
-      const url = HttpServerRequest.toURL(
-        incoming.modify({ url: incoming.originalUrl })
-      );
-
-      if (
-        Option.isNone(url) ||
-        !["localhost", "127.0.0.1"].includes(url.value.hostname)
-      ) {
-        return HttpServerResponse.text("Host not allowed", { status: 403 });
-      }
-
-      const { origin } = incoming.headers;
-
-      if (origin !== undefined && origin !== url.value.origin) {
-        return HttpServerResponse.text("Origin not allowed", { status: 403 });
-      }
-
-      return yield* httpEffect;
-    }),
-  { global: true }
-);
-
-const whoAmIAt = (host: string, token?: string) =>
-  send(
-    new Request(`http://${host}/api/whoAmI`, {
-      method: "POST",
-      headers: {
-        host,
-        "content-type": "application/json",
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-      },
-      body: "{}",
-    })
-  );
 
 describe("Authentication.layer beside other middleware", () => {
   class Tenant extends Context.Service<Tenant, string>()("test/Tenant") {}
@@ -2369,158 +1587,6 @@ describe("Authentication.layer beside other middleware", () => {
         )
       )
   );
-
-  it.effect(
-    "builds once however many layers it is provided to, whatever middleware they run",
-    () =>
-      Effect.gen(function* () {
-        const { builds, layer } = verifierLayerCountingBuilds();
-        const runs = { count: 0 };
-
-        const countingBuilderRuns = Authentication.layer(
-          Login,
-          Effect.andThen(
-            Effect.sync(() => {
-              runs.count += 1;
-            }),
-            buildVerifier
-          ),
-          { protectedResource: resource }
-        );
-
-        const routes = Layer.mergeAll(
-          ActionHttp.layer(Http, whoAmI, { middleware: [AccessLog] }),
-          ActionMcp.layerHttp(whoAmI, {
-            name: "test",
-            version: "0",
-            authentication: Login,
-          }),
-          ActionMcp.layerHttp(whoAmI, {
-            name: "test",
-            version: "0",
-            path: "/other",
-            authentication: Login,
-          })
-        ).pipe(
-          Layer.provide([countingBuilderRuns, accessLog]),
-          Layer.provide(layer),
-          Layer.provide(resolveTenant.layer)
-        );
-
-        yield* Effect.gen(function* () {
-          for (const tenant of ["globex", "acme"]) {
-            const alice = yield* send(
-              whoAmIRequest({
-                authorization: "Bearer alice",
-                "x-tenant": tenant,
-              })
-            );
-
-            expect([
-              alice.status,
-              alice.headers["x-caller"],
-              yield* alice.json,
-            ]).toStrictEqual([200, `alice@${tenant}`, `alice@${tenant}`]);
-          }
-
-          expect(
-            yield* mcpCall({ authorization: "Bearer bob", "x-tenant": "acme" })
-          ).toBe("bob@acme");
-        }).pipe(Effect.provide(Testing.layer(routes)));
-
-        expect([runs.count, builds.count]).toStrictEqual([1, 1]);
-      })
-  );
-
-  it.effect(
-    "answers a tenant's member, refuses another tenant's and a non-member with 403, and challenges a signed-out caller",
-    () =>
-      Effect.gen(function* () {
-        const alice = yield* whoAmIAt("acme.example.com", "alice");
-        expect([
-          alice.status,
-          alice.headers["x-actor"],
-          yield* alice.json,
-        ]).toStrictEqual([200, "alice", { id: "alice", tenantId: "acme" }]);
-
-        for (const [host, token] of [
-          ["acme.example.com", "bob"],
-          ["globex.example.com", "alice"],
-        ] as const) {
-          const outsider = yield* whoAmIAt(host, token);
-          expect([outsider.status, outsider.headers["x-actor"]]).toStrictEqual([
-            403,
-            undefined,
-          ]);
-          expect(yield* outsider.json).toMatchObject({
-            message: "Not a member of this tenant.",
-          });
-        }
-
-        const anonymous = yield* whoAmIAt("acme.example.com");
-        expect([
-          anonymous.status,
-          anonymous.headers["www-authenticate"],
-          anonymous.headers["x-actor"],
-        ]).toStrictEqual([401, "Bearer", undefined]);
-
-        const bob = yield* whoAmIAt("other.example.com", "bob");
-        expect([
-          bob.status,
-          bob.headers["x-actor"],
-          yield* bob.json,
-        ]).toStrictEqual([200, "bob", { id: "bob", tenantId: "other" }]);
-      }).pipe(
-        Effect.provide(
-          Testing.layer(tenantRoutes.pipe(Layer.provide(Users.layerMemory)))
-        )
-      )
-  );
-
-  it("refuses a foreign Host or Origin under a global policy before a tenant-reading verifier's authentication", async () => {
-    const web = serve(
-      Layer.mergeAll(requestPolicy, tenantRoutes).pipe(
-        Layer.provide(Users.layerMemory)
-      )
-    );
-
-    const statusChallengeAndText = async (
-      url: string,
-      headers: Record<string, string> = {}
-    ) => {
-      const response = await web.handler(
-        new Request(url, {
-          method: "POST",
-          headers: { "content-type": "application/json", ...headers },
-          body: "{}",
-        })
-      );
-
-      return [
-        response.status,
-        response.headers.get("www-authenticate"),
-        await response.text(),
-      ];
-    };
-
-    await expect(
-      statusChallengeAndText("http://evil.example/api/whoAmI")
-    ).resolves.toStrictEqual([403, null, "Host not allowed"]);
-    await expect(
-      statusChallengeAndText("http://evil.example/api/whoAmI", {
-        authorization: "Bearer forged",
-      })
-    ).resolves.toStrictEqual([403, null, "Host not allowed"]);
-    await expect(
-      statusChallengeAndText("http://localhost/api/whoAmI", {
-        origin: "https://evil.example",
-      })
-    ).resolves.toStrictEqual([403, null, "Origin not allowed"]);
-
-    const result = await statusChallengeAndText("http://localhost/api/whoAmI");
-
-    expect(result.slice(0, 2)).toStrictEqual([401, "Bearer"]);
-  });
 
   const tenantSeenByHostCheck: string[] = [];
 

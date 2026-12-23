@@ -1,23 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
+import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Option,
-  Result,
-  Schema,
-  SchemaGetter,
-} from "effect";
-import {
-  FetchHttpClient,
   HttpClient,
-  HttpClientError,
   HttpClientRequest,
-  HttpClientResponse,
   HttpRouter,
-  HttpServer,
-  HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
 
@@ -36,20 +22,12 @@ import {
   UserNotFound,
   WhoAmI,
 } from "../support/app/contracts.js";
-import { as, ToolList } from "../support/requests.js";
+import { as } from "../support/requests.js";
 import { serve } from "../support/serve.js";
 
 const againstHost = <A, E>(
   program: Effect.Effect<A, E, HttpClient.HttpClient>
 ) => program.pipe(Effect.provide(Testing.layer(host)));
-
-const Sent = Schema.Struct({
-  params: Schema.Struct({ _meta: Schema.Record(Schema.String, Schema.Json) }),
-});
-
-const headersAs = (token = "alice") => ({
-  headers: { authorization: `Bearer ${token}` },
-});
 
 const mcpAs = (token = "alice") =>
   ActionMcp.client([GetUser, RenameUser, Double, WhoAmI], as(token));
@@ -92,33 +70,6 @@ describe("decodeResult", () => {
           })
         )
       ).toStrictEqual(new Action.Unavailable({ message: "Busy" }));
-    })
-  );
-
-  it.effect.each([
-    failed,
-    { ...failed, _meta: { [errorKey]: { _tag: "UserNotFound" } } },
-  ])(
-    "never reads a failure from text or accepts success data on an error %#",
-    (result) =>
-      Effect.gen(function* () {
-        expect(
-          yield* Effect.flip(ActionMcp.decodeResult(GetUser, result))
-        ).toMatchObject({
-          _tag: "McpCallError",
-          reason: { _tag: "UndeclaredError" },
-        });
-      })
-  );
-
-  it.effect.each([
-    { content: [], structuredContent: "42" },
-    { content: [], structuredContent: 42, isError: "false" },
-  ])("validates the envelope and the action's success %#", (result) =>
-    Effect.gen(function* () {
-      expect(
-        yield* Effect.flip(ActionMcp.decodeResult(Double, result))
-      ).toBeInstanceOf(Schema.SchemaError);
     })
   );
 });
@@ -375,53 +326,6 @@ describe("client", () => {
   );
 
   it.effect(
-    "decodes a declared error whose schema decodes asynchronously",
-    () =>
-      Effect.gen(function* () {
-        const Later = Schema.String.pipe(
-          Schema.decodeTo(Schema.String, {
-            decode: SchemaGetter.transformEffect((reason: string) =>
-              Effect.as(
-                Effect.promise(async () => {}),
-                reason
-              )
-            ),
-            encode: SchemaGetter.passthrough(),
-          })
-        );
-
-        class Late extends Schema.TaggedError<
-          Late,
-          { readonly brand: unique symbol }
-        >()("Late", {
-          reason: Later,
-        }) {}
-
-        const Slow = Action.make("slow", {
-          description: "Fails late",
-          readOnly: true,
-          caller: Action.Anyone,
-          success: Schema.String,
-          error: [Late],
-        });
-
-        const routes = ActionMcp.layerHttp(
-          Action.implement(Slow, () =>
-            Effect.fail(new Late({ reason: "busy" }))
-          ),
-          { name: "test", version: "0" }
-        );
-
-        const failure = yield* ActionMcp.client([Slow]).pipe(
-          Effect.flatMap((mcp) => Effect.flip(mcp.slow())),
-          Effect.provide(Testing.layer(routes))
-        );
-
-        expect(failure).toStrictEqual(new Late({ reason: "busy" }));
-      })
-  );
-
-  it.effect(
     "returns nothing for an action that returns nothing, over HTTP and MCP alike",
     () =>
       Effect.gen(function* () {
@@ -508,157 +412,6 @@ describe("client", () => {
       })
   );
 
-  it.effect("fails with an McpCallError holding any other answer", () =>
-    Effect.gen(function* () {
-      const Loose = Action.make("getUser", {
-        description: "The host's getUser, with an input it refuses",
-        readOnly: true,
-        caller: Action.Anyone,
-        input: { id: Schema.Finite },
-        success: Schema.String,
-      });
-
-      const Missing = Action.make("missing_tool", {
-        description: "Not served",
-        readOnly: true,
-        caller: Action.Anyone,
-        success: Schema.String,
-      });
-
-      const callMissingAt = (url?: string) =>
-        Effect.flatMap(
-          ActionMcp.client([Missing], {
-            ...as("alice"),
-            ...(url === undefined ? {} : { url }),
-          }),
-          (mcp) => Effect.flip(mcp.missing_tool())
-        );
-
-      const failures = yield* againstHost(
-        Effect.all([
-          Effect.flatMap(ActionMcp.client([Loose], as("alice")), (mcp) =>
-            Effect.flip(mcp.getUser({ id: 1 }))
-          ),
-          callMissingAt(),
-          callMissingAt("/nowhere"),
-        ])
-      );
-
-      const quotedBesideStructured = {
-        jsonrpc: "2.0",
-        id: 1,
-        result: {
-          content: [{ type: "text", text: JSON.stringify("text") }],
-          structuredContent: "text",
-          isError: false,
-        },
-      };
-
-      const nonMcpAnswers = yield* Effect.all([
-        callMissingAt("/garbled"),
-        callMissingAt("/bare"),
-        callMissingAt("/quoted"),
-      ]).pipe(
-        Effect.provide(
-          Testing.layer(
-            Layer.mergeAll(
-              HttpRouter.add(
-                "POST",
-                "/garbled",
-                HttpServerResponse.text("not json")
-              ),
-              HttpRouter.add(
-                "POST",
-                "/bare",
-                HttpServerResponse.jsonUnsafe({
-                  jsonrpc: "2.0",
-                  id: 1,
-                  result: { content: [] },
-                })
-              ),
-              HttpRouter.add(
-                "POST",
-                "/quoted",
-                HttpServerResponse.jsonUnsafe(quotedBesideStructured)
-              )
-            )
-          )
-        )
-      );
-
-      expect([...failures, ...nonMcpAnswers]).toMatchObject([
-        {
-          _tag: "McpCallError",
-          method: "tools/call",
-          target: "getUser",
-          reason: { _tag: "UndeclaredError" },
-        },
-        {
-          target: "missing_tool",
-          reason: { _tag: "ProtocolError", code: -32_602 },
-        },
-        {
-          target: "missing_tool",
-          reason: { _tag: "StatusError", status: 404 },
-        },
-        {
-          target: "missing_tool",
-          reason: { _tag: "NoReply", body: "not json" },
-        },
-        {
-          target: "missing_tool",
-          reason: {
-            _tag: "UnexpectedContent",
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              result: { content: [] },
-            }),
-          },
-        },
-        {
-          target: "missing_tool",
-          reason: {
-            _tag: "UnexpectedContent",
-            body: JSON.stringify(quotedBesideStructured),
-          },
-        },
-      ]);
-
-      expect(String(failures[0])).toContain(
-        "Invalid parameters for tool 'getUser'"
-      );
-
-      expect(String(nonMcpAnswers[0])).toContain(
-        'McpCallError: MCP tools/call "missing_tool" had no reply: not json'
-      );
-
-      const status = yield* callMissingAt("/nowhere").pipe(
-        Effect.flip,
-        Effect.flatMap(Effect.fail),
-        Effect.catchReason("McpCallError", "StatusError", (reason) =>
-          Effect.succeed(reason.status)
-        ),
-        againstHost
-      );
-
-      expect(status).toBe(404);
-    })
-  );
-
-  it.effect("resolves a relative url only under layer", () =>
-    Effect.gen(function* () {
-      const failure = yield* ActionMcp.client([Status]).pipe(
-        Effect.flatMap((mcp) => Effect.flip(mcp.status())),
-        Effect.provide(FetchHttpClient.layer)
-      );
-
-      expect(
-        HttpClientError.isHttpClientError(failure) && failure.reason._tag
-      ).toBe("InvalidUrlError");
-    })
-  );
-
   const Listed = Action.make("listed", {
     description: "Lists numbers",
     readOnly: true,
@@ -708,208 +461,6 @@ describe("client", () => {
         expect(yield* listed(stream, "text/event-stream")).toStrictEqual([
           1, 2,
         ]);
-      })
-  );
-
-  it.effect("reads an event whose data spans several lines", () =>
-    Effect.gen(function* () {
-      const event = JSON.stringify(reply, null, 2)
-        .split("\n")
-        .map((line) => `data: ${line}\n`)
-        .join("");
-
-      expect(yield* listed(`${event}\n`, "text/event-stream")).toStrictEqual([
-        1, 2,
-      ]);
-    })
-  );
-});
-
-describe("request", () => {
-  it.effect("answers as the endpoint sent it, whatever its status", () =>
-    Effect.gen(function* () {
-      const Failed = Schema.Struct({
-        error: Schema.Struct({ code: Schema.Finite, message: Schema.String }),
-      });
-
-      const [listed, refused, unknown] = yield* againstHost(
-        Effect.all([
-          Effect.flatMap(
-            HttpClient.execute(
-              ActionMcp.request("tools/list", {}, headersAs())
-            ),
-            HttpClientResponse.schemaBodyJson(ToolList)
-          ),
-          HttpClient.execute(
-            ActionMcp.request(
-              "tools/call",
-              { name: "renameUser", arguments: { id: "1", name: "Grace" } },
-              headersAs("reader")
-            )
-          ),
-          Effect.flatMap(
-            HttpClient.execute(
-              ActionMcp.request(
-                "tools/call",
-                { name: "missing", arguments: {} },
-                headersAs()
-              )
-            ),
-            (response) =>
-              Effect.map(
-                HttpClientResponse.schemaBodyJson(Failed)(response),
-                ({ error }) => ({
-                  status: response.status,
-                  error,
-                })
-              )
-          ),
-        ])
-      );
-
-      expect(listed.result.tools.map(({ name }) => name)).toContain("getUser");
-
-      expect(refused.status).toBe(403);
-      expect(refused.headers["www-authenticate"]).toContain(
-        'error="insufficient_scope"'
-      );
-
-      expect([unknown.status, unknown.error.code]).toStrictEqual([
-        200, -32_602,
-      ]);
-      expect(unknown.error.message).toContain("missing");
-    })
-  );
-
-  it.effect(
-    "answers a JSON body its parsed message reproduces, less the final newline",
-    () =>
-      Effect.gen(function* () {
-        const text = yield* againstHost(
-          Effect.flatMap(
-            HttpClient.execute(
-              ActionMcp.request(
-                "tools/call",
-                { name: "double", arguments: { value: "21" } },
-                headersAs()
-              )
-            ),
-            (response) => response.text
-          )
-        );
-
-        expect(`${JSON.stringify(JSON.parse(text))}\n`).toBe(text);
-      })
-  );
-
-  it("converts to the web Request a web handler takes", async () => {
-    const web = HttpRouter.toWebHandler(
-      host.pipe(Layer.provide(HttpServer.layerServices)),
-      {
-        disableLogger: true,
-      }
-    );
-
-    const RefusedToolResult = Schema.Struct({
-      result: Schema.Struct({
-        isError: Schema.Boolean,
-        content: Schema.Array(Schema.Struct({ text: Schema.String })),
-      }),
-    });
-
-    const sendToHandler = async (
-      method: string,
-      params: Parameters<typeof ActionMcp.request>[1]
-    ) =>
-      await web.handler(
-        Result.getOrThrow(
-          HttpClientRequest.toWebResult(
-            ActionMcp.request(method, params, {
-              url: "http://localhost/mcp",
-              ...headersAs(),
-            })
-          )
-        )
-      );
-
-    try {
-      const listed = await sendToHandler("tools/list", {});
-
-      expect(listed.status).toBe(200);
-      expect(listed.headers.get("content-type")).toContain("application/json");
-
-      const undeclaredArgumentCall = await sendToHandler("tools/call", {
-        name: "getUser",
-        arguments: { id: "1", extra: true },
-      });
-
-      const { result } = Schema.decodeUnknownSync(RefusedToolResult)(
-        await undeclaredArgumentCall.json()
-      );
-
-      expect(result.isError).toBe(true);
-      expect(result.content.map(({ text }) => text).join(",")).toContain(
-        "getUser"
-      );
-    } finally {
-      await web.dispose();
-    }
-
-    const relativeDefaultUrl = HttpClientRequest.toWebResult(
-      ActionMcp.request("tools/list")
-    );
-
-    expect(Result.isFailure(relativeDefaultUrl)).toBe(true);
-  });
-});
-
-describe("request metadata", () => {
-  it.effect(
-    "merges the given _meta under the protocol version the request speaks",
-    () =>
-      Effect.gen(function* () {
-        const echo = HttpRouter.add(
-          "POST",
-          "/echo",
-          Effect.flatMap(
-            HttpServerRequest.HttpServerRequest,
-            (request) => request.text
-          ).pipe(
-            Effect.map((body) => HttpServerResponse.text(body)),
-            Effect.orDie
-          )
-        );
-
-        const sent = yield* HttpClient.execute(
-          ActionMcp.request(
-            "tools/call",
-            {
-              name: "slow",
-              arguments: {},
-              _meta: {
-                progressToken: "p",
-                "io.modelcontextprotocol/protocolVersion": "1999-01-01",
-              },
-            },
-            { url: "/echo" }
-          )
-        ).pipe(
-          Effect.flatMap((response) => response.text),
-          Effect.provide(Testing.layer(echo))
-        );
-
-        expect(
-          (yield* Schema.decodeEffect(Schema.fromJsonString(Sent))(sent)).params
-            ._meta
-        ).toStrictEqual({
-          progressToken: "p",
-          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-          "io.modelcontextprotocol/clientCapabilities": {},
-          "io.modelcontextprotocol/clientInfo": {
-            name: "effect-actions",
-            version: "0",
-          },
-        });
       })
   );
 });

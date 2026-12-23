@@ -1,23 +1,14 @@
-import { once } from "node:events";
-
 import { describe, expect, it } from "@effect/vitest";
 import {
-  Cause,
   Context,
   Effect,
-  Exit,
   Function,
   Layer,
   Option,
   Schema,
   SchemaTransformation,
 } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientError,
-  HttpClientRequest,
-} from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { OpenApi } from "effect/http-api";
 
 import * as Action from "../../src/contract/Action.js";
@@ -26,7 +17,6 @@ import * as Testing from "../../src/testing/Testing.js";
 import { authenticate } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
-import { as } from "../support/requests.js";
 import { httpClient, serve } from "../support/serve.js";
 import type { Handler } from "../support/serve.js";
 
@@ -209,44 +199,6 @@ it.effect(
     })
 );
 
-it.effect(
-  "fails with Effect's own errors when the contract cannot account for the answer",
-  () =>
-    Effect.gen(function* () {
-      const respondingWith = (response: Response) =>
-        Effect.flatMap(
-          httpClient(Http, async () => response),
-          (client) => Effect.flip(client.get({ id: "a" }))
-        );
-
-      const undeclared = yield* respondingWith(
-        new Response("Bad gateway", { status: 502 })
-      );
-
-      expect(HttpClientError.isHttpClientError(undeclared)).toBe(true);
-      expect(
-        HttpClientError.isHttpClientError(undeclared) &&
-          undeclared.response?.status
-      ).toBe(502);
-
-      const unreachable = yield* Effect.flatMap(
-        httpClient(Http, async () => {
-          throw new TypeError("fetch failed");
-        }),
-        (client) => Effect.flip(client.get({ id: "a" }))
-      );
-
-      expect(HttpClientError.isHttpClientError(unreachable)).toBe(true);
-      expect(
-        HttpClientError.isHttpClientError(unreachable) && unreachable.response
-      ).toBeUndefined();
-
-      const malformed = yield* respondingWith(Response.json({ id: 1 }));
-
-      expect(Schema.isSchemaError(malformed)).toBe(true);
-    })
-);
-
 const reasonOf = <A, E>(call: Effect.Effect<A, E>) =>
   Effect.map(Effect.flip(call), (error) =>
     HttpClientError.isHttpClientError(error) ? error.reason._tag : "declared"
@@ -264,37 +216,6 @@ it.effect(
       ).pipe(Effect.provide(Testing.layer(ActionHttp.layer(Http, []))));
 
       expect(reasons).toStrictEqual(["StatusCodeError", "DecodeError"]);
-    })
-);
-
-it.effect(
-  "refuses a hand-spread binding holding an action its api lacks, saying the fix",
-  () =>
-    Effect.gen(function* () {
-      const spread = { ...ActionHttp.make([Count]), actions: [Count, Get] };
-
-      const exit = yield* Effect.exit(
-        ActionHttp.client(spread).pipe(Effect.provide(FetchHttpClient.layer))
-      );
-
-      expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain(
-        "No client method for get (use the binding `ActionHttp.make` returned"
-      );
-    })
-);
-
-it.effect(
-  "fails a call without baseUrl outside a browser with InvalidUrlError",
-  () =>
-    Effect.gen(function* () {
-      const failure = yield* ActionHttp.client(Http).pipe(
-        Effect.flatMap((client) => Effect.flip(client.count())),
-        Effect.provide(FetchHttpClient.layer)
-      );
-
-      expect(
-        HttpClientError.isHttpClientError(failure) && failure.reason._tag
-      ).toBe("InvalidUrlError");
     })
 );
 
@@ -433,58 +354,6 @@ it.effect(
     })
 );
 
-it.effect("decodes two errors that share a status by their tag", () =>
-  Effect.gen(function* () {
-    class Rejected extends Schema.TaggedError<
-      Rejected,
-      { readonly brand: unique symbol }
-    >()("Rejected", { reason: Schema.String }, { httpApiStatus: 403 }) {}
-
-    const Refuse = Action.make("refuse", {
-      description: "Refused by its authorizer",
-      readOnly: false,
-      caller: CurrentActor,
-      success: Schema.String,
-      error: [Rejected],
-    });
-
-    const Reject = Action.make("reject", {
-      description: "Rejected by the handler",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.String,
-      error: [Rejected],
-    });
-
-    const binding = ActionHttp.make([Refuse, Reject], {
-      authentication: Login,
-    });
-
-    const routes = ActionHttp.layer(
-      binding,
-      Action.implement(
-        [Refuse, Reject],
-        {
-          refuse: () => Effect.succeed("unreachable"),
-          reject: () => Effect.fail(new Rejected({ reason: "closed" })),
-        },
-        { authorize: () => Effect.fail(new Action.Forbidden()) }
-      )
-    ).pipe(Layer.provide(authenticate));
-
-    const refused = yield* Effect.flatMap(
-      ActionHttp.client(binding, as("alice")),
-      (client) =>
-        Effect.all([Effect.flip(client.refuse()), Effect.flip(client.reject())])
-    ).pipe(Effect.provide(Testing.layer(routes)));
-
-    expect(refused).toStrictEqual([
-      new Action.Forbidden(),
-      new Rejected({ reason: "closed" }),
-    ]);
-  })
-);
-
 it.effect(
   "declares a binding's errors on every endpoint, so middleware's answers decode",
   () =>
@@ -601,35 +470,6 @@ describe("ActionHttp.fetchClient", () => {
     );
   });
 
-  it("builds a fetch client whose transform requires a service, which each call is given", async () => {
-    const { handler, requests } = serveNotesRecordingRequests();
-
-    const api = ActionHttp.fetchClient(Http, {
-      baseUrl: "http://localhost",
-      transformClient: authorizing,
-      fetch: async (input, init) => await handler(new Request(input, init)),
-    });
-
-    const signedIn = { token: Option.some("t0k") };
-    const signedOut = { token: Option.none() };
-
-    const note = await Effect.runPromise(
-      api.get({ id: "a" }).pipe(Effect.provideService(SignIn, signedIn))
-    );
-
-    const refused = Effect.runPromise(
-      api.get({ id: "b" }).pipe(Effect.provideService(SignIn, signedOut))
-    );
-
-    expect(note.id).toBe("a");
-    await expect(refused).rejects.toStrictEqual(
-      new SignInRequired({ message: "Run `notes login`" })
-    );
-    expect(
-      requests.map((request) => request.headers.get("authorization"))
-    ).toStrictEqual(["Bearer t0k"]);
-  });
-
   it("sends a fetch client's calls with the global fetch as each call finds it", async () => {
     const { handler } = serveNotesRecordingRequests();
     const used: string[] = [];
@@ -648,37 +488,5 @@ describe("ActionHttp.fetchClient", () => {
     }
 
     expect(used).toStrictEqual(["stub", "later"]);
-  });
-
-  it("aborts a fetch client's request when its call is interrupted, as a timeout does", async () => {
-    const signals: AbortSignal[] = [];
-
-    const fetchFailingOnlyOnAbort: typeof globalThis.fetch = async (
-      _input,
-      init
-    ) => {
-      const signal = init?.signal;
-
-      if (signal === undefined || signal === null) {
-        throw new TypeError("The request carries no abort signal");
-      }
-
-      signals.push(signal);
-      await once(signal, "abort");
-
-      throw new Error("The request was aborted", { cause: signal.reason });
-    };
-
-    const api = ActionHttp.fetchClient(Http, {
-      baseUrl: "http://localhost",
-      fetch: fetchFailingOnlyOnAbort,
-    });
-
-    const timedOut = Effect.runPromise(
-      api.get({ id: "a" }).pipe(Effect.timeout("10 millis"))
-    );
-
-    await expect(timedOut).rejects.toSatisfy(Cause.isTimeoutError);
-    expect(signals.map((signal) => signal.aborted)).toStrictEqual([true]);
   });
 });

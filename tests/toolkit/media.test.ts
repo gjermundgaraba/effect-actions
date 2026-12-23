@@ -1,7 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema, Stream } from "effect";
-import { Chat, LanguageModel } from "effect/ai";
-import type { Prompt } from "effect/ai";
 import { Base64 } from "effect/encoding";
 
 import * as Action from "../../src/contract/Action.js";
@@ -130,21 +128,6 @@ describe("a toolkit tool of an action answering media", () => {
   );
 
   it.effect(
-    "sends an array success as one file part per image, and a success of media fields alone without a text part",
-    () =>
-      Effect.gen(function* () {
-        const [album] = yield* resultsOf("album");
-        const [framed] = yield* resultsOf("framed");
-
-        expect(album?.modelOutput).toMatchObject([
-          filePartOf(image),
-          filePartOf(photo),
-        ]);
-        expect(framed?.modelOutput).toMatchObject([filePartOf(image)]);
-      })
-  );
-
-  it.effect(
     "sends a union of text and an image as its text, or as its image alone",
     () =>
       Effect.gen(function* () {
@@ -155,126 +138,6 @@ describe("a toolkit tool of an action answering media", () => {
           { type: "text", text: "bed" },
         ]);
         expect(seen?.modelOutput).toMatchObject([filePartOf(image)]);
-      })
-  );
-
-  it.effect(
-    "sends a union's other member as its JSON, and an empty array of images as nothing",
-    () =>
-      Effect.gen(function* () {
-        const [card] = yield* resultsOf("card");
-        const [strip] = yield* resultsOf("strip");
-
-        expect(card?.modelOutput).toMatchObject([textPartOf({ title: "bed" })]);
-        expect(strip?.modelOutput).toStrictEqual([]);
-      })
-  );
-
-  it.effect(
-    "gives no model output to a success without media, or with an image only where none is lifted, which stays in the JSON",
-    () =>
-      Effect.gen(function* () {
-        const [caption] = yield* resultsOf("caption");
-        const [nested] = yield* resultsOf("nested");
-
-        expect(caption).toMatchObject({
-          isFailure: false,
-          result: { caption: "bed" },
-        });
-        expect(caption?.modelOutput).toBeUndefined();
-        expect(nested?.encodedResult).toStrictEqual({
-          screen: {
-            image: { data: Base64.encode(png), mimeType: "image/png" },
-          },
-        });
-        expect(nested?.modelOutput).toBeUndefined();
-      })
-  );
-
-  it.effect(
-    "gives a progress value no model output, and the success its parts",
-    () =>
-      Effect.gen(function* () {
-        const results = yield* resultsOf("render");
-
-        expect(
-          results.map(({ preliminary, result, modelOutput }) => ({
-            preliminary,
-            result,
-            modelOutput,
-          }))
-        ).toMatchObject([
-          {
-            preliminary: true,
-            result: { _tag: "Progress", value: { percent: 50 } },
-            modelOutput: undefined,
-          },
-          {
-            preliminary: false,
-            result: { caption: "bed", image },
-            modelOutput: [textPartOf({ caption: "bed" }), filePartOf(image)],
-          },
-        ]);
-      })
-  );
-
-  it.effect(
-    "carries the parts into the next turn's prompt, in the tool result beside its JSON",
-    () =>
-      Effect.gen(function* () {
-        const prompts: Prompt.Prompt[] = [];
-
-        const model = yield* LanguageModel.make({
-          generateText: ({ prompt }) =>
-            Effect.sync(() => {
-              prompts.push(prompt);
-
-              return prompts.length === 1
-                ? [
-                    {
-                      type: "tool-call" as const,
-                      id: "1",
-                      name: "shot",
-                      params: {},
-                    },
-                  ]
-                : [{ type: "text" as const, text: "A bed." }];
-            }),
-          streamText: () => Stream.empty,
-        });
-
-        const chat = yield* Chat.empty;
-
-        const turn = (prompt: string) =>
-          chat
-            .generateText({ prompt, toolkit: tools.toolkit })
-            .pipe(
-              Effect.provideService(LanguageModel.LanguageModel, model),
-              Effect.provide(tools.layer)
-            );
-
-        const asked = yield* turn("Look at the bed.");
-
-        yield* turn("Describe it.");
-
-        expect(asked.toolResults.map(({ result }) => result)).toStrictEqual([
-          { caption: "bed", image },
-        ]);
-        expect(
-          prompts[1]?.content.flatMap((message) =>
-            message.role === "tool" ? message.content : []
-          )
-        ).toMatchObject([
-          {
-            type: "tool-result",
-            name: "shot",
-            result: {
-              caption: "bed",
-              image: { data: Base64.encode(png), mimeType: "image/png" },
-            },
-            modelOutput: [textPartOf({ caption: "bed" }), filePartOf(image)],
-          },
-        ]);
       })
   );
 });

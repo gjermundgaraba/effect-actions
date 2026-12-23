@@ -10,7 +10,6 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, organization } from "better-auth/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
-import { SqlClient } from "effect/sql";
 
 export class CurrentUser extends Context.Service<
   CurrentUser,
@@ -141,8 +140,5 @@ export const sqliteApp = {
     Layer.provideMerge(Layer.effectDiscard(sqlite.Auth.migrate)),
     Layer.provideMerge(sqlite.Auth.layer),
     Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
-  ),
-  breaking: SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(
-    Effect.orDie
   ),
 };

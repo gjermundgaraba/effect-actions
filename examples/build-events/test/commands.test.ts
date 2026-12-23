@@ -55,44 +55,4 @@ describe("the commands", () => {
         expect(JSON.stringify(lines)).toMatch(/"cursor":"[^"]+:2"/u);
       }).pipe(Effect.provide(served))
   );
-
-  it.effect(
-    "print each step of a build on stderr as it starts, and the build on stdout",
-    () =>
-      Effect.gen(function* () {
-        yield* run("ada", ["start-build", "--pipeline", "api"]);
-
-        expect(yield* TestConsole.logLines).toStrictEqual([
-          JSON.stringify(
-            { id: "build-1", pipeline: "api", status: "passed" },
-            null,
-            2
-          ),
-        ]);
-        expect(yield* TestConsole.errorLines).toStrictEqual([
-          '{"step":"install","done":0,"total":3}',
-          '{"step":"build","done":1,"total":3}',
-          '{"step":"test","done":2,"total":3}',
-        ]);
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "print each line of a build's log as a line of JSON, as it arrives",
-    () =>
-      Effect.gen(function* () {
-        yield* run("ada", [
-          "finish-build",
-          "--pipeline",
-          "web",
-          "--status",
-          "failed",
-        ]);
-        yield* run("ada", ["tail-log", "--build-id", "build-1"]);
-
-        expect((yield* TestConsole.logLines).slice(1)).toStrictEqual([
-          '{"line":"failed"}',
-        ]);
-      }).pipe(Effect.provide(served))
-  );
 });

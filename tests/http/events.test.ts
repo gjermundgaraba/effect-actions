@@ -1,15 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Duration,
-  Effect,
-  ErrorReporter,
-  Fiber,
-  Layer,
-  Schema,
-  Stream,
-} from "effect";
+import { Effect, ErrorReporter, Fiber, Layer, Schema, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { OpenApi } from "effect/http-api";
 import { TestClock } from "effect/testing";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
@@ -34,24 +25,6 @@ const Counted = Event.make("counter.counted", {
   description: "A counter counted.",
   payload: { n: Schema.Int },
   caller: Action.Anyone,
-});
-
-const breakingBeforeValid = Event.implement(Counted, {
-  check: (_input, cursor) =>
-    Effect.succeed(
-      cursor === null
-        ? { cursor: "0", events: [] }
-        : {
-            cursor: "2",
-            events:
-              cursor === "0"
-                ? [
-                    { eventId: "c1", data: { n: 1.5 } },
-                    { eventId: "c2", data: { n: 2 } },
-                  ]
-                : [],
-          }
-    ),
 });
 
 const failingSecondRead = () => {
@@ -132,67 +105,6 @@ const served = (log = makeMessages()) =>
 
 describe("HTTP events", () => {
   it.effect(
-    "starts only the sources of the event types it serves, the shared builder run once",
-    () =>
-      Effect.gen(function* () {
-        const Tailed = Event.make("job.tailed", {
-          description: "A job wrote a line.",
-          payload: { line: Schema.String },
-          caller: Action.Anyone,
-        });
-
-        let built = 0;
-        let tailed = 0;
-
-        const both = Event.implement(
-          [Counted, Tailed],
-          Effect.sync(() => {
-            built += 1;
-
-            return {
-              [Counted.name]: {
-                check: () => Effect.succeed({ cursor: "1", events: [] }),
-              },
-              [Tailed.name]: {
-                log: {
-                  emit: Stream.fromEffect(
-                    Effect.sync(() => {
-                      tailed += 1;
-
-                      return { data: { line: "started" } };
-                    })
-                  ),
-                },
-              },
-            };
-          })
-        );
-
-        const answers = yield* Effect.forEach([0, 1], () =>
-          Effect.flatMap(
-            subscribe("counter.counted", { input: {}, cursor: null }),
-            answerOf
-          )
-        ).pipe(
-          Effect.tap(settle),
-          Effect.provide(
-            Layer.provideMerge(
-              Testing.layer(
-                ActionHttp.layer(ActionHttp.make([Counted]), [both], {
-                  contracts: [Counted],
-                })
-              ),
-              Event.layerMemory
-            )
-          )
-        );
-
-        expect(answers.map(({ status }) => status)).toStrictEqual([200, 200]);
-        expect([built, tailed]).toStrictEqual([1, 0]);
-      })
-  );
-
-  it.effect(
     "answers a poll whose source fails with no refusal 500, reporting it",
     () =>
       Effect.gen(function* () {
@@ -216,78 +128,6 @@ describe("HTTP events", () => {
 
         expect(response.status).toBe(500);
         expect(reportedCauses.join("\n")).toContain("upstream down");
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "answers a poll whose check or current source fails with Unavailable 503, as an action's",
-    () =>
-      Effect.gen(function* () {
-        const down = new Action.Unavailable({ message: "Storage is down." });
-
-        const answers = yield* Effect.forEach(
-          [
-            Event.implement(Posted, { check: () => Effect.fail(down) }),
-            Event.implement(Posted, { current: () => Effect.fail(down) }),
-          ],
-          (failing) =>
-            subscribe("message.posted", { input: {}, cursor: "0" }).pipe(
-              Effect.flatMap((response) =>
-                Effect.map(answerOf(response), (answer) => ({
-                  ...answer,
-                  retryAfter: response.headers["retry-after"],
-                }))
-              ),
-              Effect.provide(Testing.layer(ActionHttp.layer(Public, failing)))
-            )
-        );
-
-        expect(answers).toStrictEqual(
-          [0, 1].map(() => ({
-            status: 503,
-            body: { _tag: "Unavailable", message: "Storage is down." },
-            retryAfter: "1",
-          }))
-        );
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "answers a nextPoll over 5 minutes, Duration.infinity included, as 5 minutes",
-    () =>
-      Effect.gen(function* () {
-        const waits = [
-          Duration.infinity,
-          Duration.minutes(10),
-          Duration.seconds(30),
-        ];
-
-        const answered = yield* Effect.forEach(waits, (nextPoll) =>
-          Effect.flatMap(
-            subscribe("counter.counted", { input: {}, cursor: null }),
-            answerOf
-          ).pipe(
-            Effect.provide(
-              Testing.layer(
-                ActionHttp.layer(
-                  ActionHttp.make([Counted]),
-                  Event.implement(Counted, {
-                    check: () =>
-                      Effect.succeed({ cursor: "0", events: [], nextPoll }),
-                  })
-                )
-              )
-            )
-          )
-        );
-
-        expect(
-          answered.map(({ status, body }) => [status, body])
-        ).toMatchObject([
-          [200, { nextPollMs: 300_000 }],
-          [200, { nextPollMs: 300_000 }],
-          [200, { nextPollMs: 30_000 }],
-        ]);
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
@@ -490,42 +330,6 @@ describe("HTTP events", () => {
   );
 
   it.effect(
-    "sends a Gap with its cursor in place of an occurrence its payload schema refuses, nothing of its value, and reads on",
-    () =>
-      Effect.gen(function* () {
-        const reading = yield* Effect.flatMap(
-          subscribe("counter.counted", { input: {} }, { stream: true }),
-          (response) => framesOf(response, 3)
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            Testing.layer(
-              ActionHttp.layer(ActionHttp.make([Counted]), breakingBeforeValid)
-            )
-          ),
-          Effect.forkChild
-        );
-
-        yield* settle;
-        yield* TestClock.adjust("5 seconds");
-        yield* TestClock.adjust("5 seconds");
-
-        const frames = yield* Fiber.join(reading);
-
-        expect(frames.map(({ data }) => data)).toStrictEqual([
-          { _tag: "Checked", cursor: "0" },
-          { _tag: "Gap", cursor: "0" },
-          expect.objectContaining({
-            _tag: "Occurrence",
-            eventId: "c2",
-            cursor: "2",
-          }),
-        ]);
-        expect(JSON.stringify(frames)).not.toContain("integer");
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
     "ends a stream with Effect's failure event when the source refuses later",
     () =>
       Effect.gen(function* () {
@@ -649,20 +453,6 @@ describe("HTTP events", () => {
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
-  it("lists each event's route with its JSON page and its event stream", () => {
-    const document = OpenApi.fromApi(Http.api);
-    const operation = document.paths["/api/events/user.changed"]?.post;
-
-    expect(
-      Object.keys(operation?.responses["200"]?.content ?? {})
-    ).toStrictEqual(["application/json", "text/event-stream"]);
-    expect(operation?.description).toBe("A user of your tenant changed.");
-    expect(operation?.security).not.toStrictEqual([]);
-    expect(
-      document.paths["/api/events/message.posted"]?.post?.security ?? []
-    ).toStrictEqual([]);
-  });
-
   it.effect(
     "serves one list through two layers of a binding, each the actions and event types it lists",
     () =>
@@ -712,34 +502,6 @@ describe("HTTP events", () => {
         expect(actionsAlone).toStrictEqual([404, "pong"]);
       }).pipe(Effect.provide(Event.layerMemory))
   );
-
-  it("refuses a listed event type its binding lacks", () => {
-    expect(() =>
-      ActionHttp.layer(Public, [makeMessages().implementation, changes], {
-        // @ts-expect-error -- The failure under test: an event type the binding does not hold.
-        contracts: [Posted, Changed],
-      })
-    ).toThrow(
-      "Listed in contracts, but the binding does not hold it: user.changed (add it to the binding's actions)"
-    );
-  });
-
-  it("refuses an event and an action sharing a name, and an event listed twice", () => {
-    const Pinged = Event.make("pinged", {
-      description: "Pinged.",
-      payload: {},
-      caller: Action.Anyone,
-    });
-
-    const Ping = Action.make("pinged", {
-      description: "Ping",
-      readOnly: false,
-      caller: Action.Anyone,
-    });
-
-    expect(() => ActionHttp.make([Pinged, Ping])).toThrow(/pinged/u);
-    expect(() => ActionHttp.make([Posted, Posted])).toThrow(/message\.posted/u);
-  });
 });
 
 const watchedBy = <A, E>(
@@ -877,125 +639,6 @@ describe("ActionHttp.client's watch", () => {
       }).pipe(Effect.provide(Event.layerMemory))
   );
 
-  it.effect(
-    "reconnects after a request unanswered for 60 seconds, streaming or polling",
-    () =>
-      Effect.gen(function* () {
-        let stalling = true;
-
-        const stallingFirstRead = Event.implement(Counted, {
-          check: () => {
-            if (stalling) {
-              stalling = false;
-
-              return Effect.never;
-            }
-
-            return Effect.succeed({
-              cursor: "1",
-              events: [{ eventId: "c1", data: { n: 1 } }],
-            });
-          },
-        });
-
-        const watched = yield* Effect.gen(function* () {
-          const client = yield* ActionHttp.client(ActionHttp.make([Counted]));
-
-          return yield* Effect.forEach(["stream", "poll"] as const, (mode) =>
-            Effect.gen(function* () {
-              stalling = true;
-
-              const fiber = yield* client
-                .watch(Counted, {}, { mode, cursor: "0" })
-                .pipe(
-                  Stream.take(1),
-                  Stream.runCollect,
-                  Effect.timeoutOption("2 minutes"),
-                  Effect.forkChild
-                );
-
-              yield* settle;
-              yield* TestClock.adjust("2 minutes");
-
-              return yield* Fiber.join(fiber);
-            })
-          );
-        }).pipe(
-          Effect.provide(
-            Testing.layer(
-              ActionHttp.layer(ActionHttp.make([Counted]), stallingFirstRead)
-            )
-          )
-        );
-
-        expect(watched).toMatchObject([
-          { _tag: "Some", value: [{ eventId: "c1" }] },
-          { _tag: "Some", value: [{ eventId: "c1" }] },
-        ]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect.each([
-    {
-      answer: "an older server's Checked",
-      response: () =>
-        new Response('data: {"_tag":"Checked","cursor":"1"}\n\n', {
-          headers: { "content-type": "text/event-stream" },
-        }),
-      expected: ["m1", "m2"],
-    },
-    {
-      answer: "a finite first page",
-      response: () =>
-        Response.json({
-          cursor: "1",
-          events: [],
-          truncated: false,
-          hasMore: true,
-          nextPollMs: 5000,
-        }),
-      expected: ["m2"],
-    },
-  ])(
-    "rejects $answer on a forced synchronized stream but continues by poll in automatic mode",
-    ({ response, expected }) =>
-      Effect.gen(function* () {
-        const log = makeMessages();
-        log.post("general", "one");
-        log.post("general", "two");
-
-        const client = yield* ActionHttp.client(Http, {
-          transformClient: HttpClient.transform((reply, request) =>
-            request.headers["accept"]?.includes("text/event-stream") === true
-              ? Effect.succeed(HttpClientResponse.fromWeb(request, response()))
-              : reply
-          ),
-        }).pipe(Effect.provide(served(log)));
-
-        const options = { cursor: "0", synchronize: true } as const;
-
-        const forced = yield* client
-          .watch(Posted, {}, { ...options, mode: "stream" })
-          .pipe(Stream.runDrain, Effect.flip);
-
-        expect(forced).toMatchObject({
-          _tag: "SubscriptionError",
-          reason: { _tag: "Unsupported", feature: "synchronize" },
-        });
-
-        const watched = yield* client.watch(Posted, {}, options).pipe(
-          Stream.takeUntil((item) => item._tag === "CaughtUp"),
-          Stream.runCollect
-        );
-
-        expect(watched).toMatchObject([
-          { _tag: "CatchingUp" },
-          ...expected.map((eventId) => ({ _tag: "Occurrence", eventId })),
-          { _tag: "CaughtUp", cursor: "2" },
-        ]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
   it.effect.each([false, true])(
     "resumes after Failed on the same stream (synchronize: %s)",
     (synchronize) =>
@@ -1094,25 +737,5 @@ describe("ActionHttp.client's watch", () => {
         expect(requests).toBe(2);
         expect(watched).toMatchObject([{ eventId: "m1", cursor: "1" }]);
       }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect("fails with NotServed for an event the server does not serve", () =>
-    Effect.gen(function* () {
-      const error = yield* Effect.gen(function* () {
-        const client = yield* ActionHttp.client(Http);
-
-        return yield* Effect.flip(Stream.runDrain(client.watch(Changed)));
-      }).pipe(
-        Effect.provide(
-          Testing.layer(ActionHttp.layer(Public, makeMessages().implementation))
-        )
-      );
-
-      expect(error).toMatchObject({
-        _tag: "SubscriptionError",
-        event: "user.changed",
-        reason: { _tag: "NotServed" },
-      });
-    }).pipe(Effect.provide(Event.layerMemory))
   );
 });

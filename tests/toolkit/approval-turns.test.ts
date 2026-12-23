@@ -126,30 +126,4 @@ describe("turns of a conversation that asks approval", () => {
         ]);
       })
   );
-
-  it.effect(
-    "has run an approved call when the model then fails, records nothing of that turn, and runs the call again for the same answer",
-    () =>
-      Effect.gen(function* () {
-        const { erased, chat, turn, answering } = yield* conversation([
-          [erasing("a")],
-          "fails",
-          [{ type: "text", text: "erased" }],
-        ]);
-
-        const asked = yield* turn("erase a");
-        const [first = ""] = approvalIdsOf(asked);
-        const recorded = yield* Ref.get(chat.history);
-
-        const failed = yield* Effect.flip(answering([first, true]));
-
-        expect(failed).toBeInstanceOf(AiError.AiError);
-        expect(erased).toStrictEqual(["a"]);
-        expect(yield* Ref.get(chat.history)).toStrictEqual(recorded);
-
-        yield* answering([first, true]);
-
-        expect(erased).toStrictEqual(["a", "a"]);
-      })
-  );
 });

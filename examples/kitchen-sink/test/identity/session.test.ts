@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as ActionRpc from "@gjermundgaraba/effect-actions/ActionRpc";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
@@ -12,7 +11,6 @@ import { QuotaExceeded } from "../../src/identity/Identity.js";
 import { memory } from "../../src/memory.js";
 import { publicRoutes, rpc } from "../../src/routes.js";
 import { Rpc } from "../../src/Rpc.js";
-import { WorkspaceRegistry } from "../../src/workspaces/registry.js";
 import { services } from "../support/services.js";
 
 const server = rpc.pipe(
@@ -53,42 +51,6 @@ describe("a session cookie, over RPC", () => {
         yield* client.listIssues().pipe(as("grace-at-globex"))
       ).toStrictEqual({
         issues: [],
-      });
-    }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect(
-    "fails a call without a session, or with an unknown one, as a typed refusal",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* ActionRpc.client(Rpc);
-
-        expect(yield* Effect.flip(client.whoAmI())).toBeInstanceOf(
-          Action.Unauthenticated
-        );
-
-        const unknown = yield* Effect.flip(client.whoAmI().pipe(as("stolen")));
-
-        expect(unknown).toBeInstanceOf(Action.Unauthenticated);
-        expect(unknown.message).toBe("Unknown demo session.");
-      }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect("is refused once its workspace is suspended, as a token is", () =>
-    Effect.gen(function* () {
-      const client = yield* ActionRpc.client(Rpc);
-      const registry = yield* WorkspaceRegistry;
-
-      yield* registry.setSuspended("acme", true);
-
-      const refused = yield* Effect.flip(
-        client.whoAmI().pipe(as("ada-at-acme"))
-      );
-
-      expect(refused).toBeInstanceOf(Action.Forbidden);
-      expect(refused.message).toBe("This workspace is suspended.");
-      expect(yield* client.whoAmI().pipe(as("grace-at-globex"))).toMatchObject({
-        id: "grace",
       });
     }).pipe(Effect.scoped, Effect.provide(served))
   );

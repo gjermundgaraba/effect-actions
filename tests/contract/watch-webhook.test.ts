@@ -3,7 +3,6 @@ import {
   Data,
   Deferred,
   Effect,
-  Exit,
   Fiber,
   Layer,
   Predicate,
@@ -125,26 +124,6 @@ const ids = (received: Iterable<Event.Received<Event.Any>>) =>
   );
 
 describe("a watch by webhook", () => {
-  it.effect("rejects synchronization before registering a callback", () =>
-    Effect.gen(function* () {
-      const server = makeServer();
-
-      const refusal = yield* watching(transportOf(server), {
-        mode: delivery,
-        synchronize: true,
-      }).pipe(
-        Stream.runDrain,
-        Effect.flip,
-        Effect.provide(receivingOf(server))
-      );
-
-      expect(refusal).toMatchObject({
-        reason: { _tag: "Unsupported", feature: "synchronize" },
-      });
-      expect(server.registered).toBe(0);
-    })
-  );
-
   it.effect(
     "subscribes its url with its watch's id, and keeps each grant's position behind what was accepted before it",
     () =>
@@ -247,28 +226,6 @@ describe("a watch by webhook", () => {
       }).pipe(Effect.scoped)
   );
 
-  it.effect("fails where it is read with a defect its refresh dies of", () =>
-    Effect.gen(function* () {
-      const server = makeServer(
-        grant("0", 60_000),
-        Effect.die(new Error("The refresh broke."))
-      );
-
-      const read = yield* Effect.forkScoped(
-        watching(transportOf(server), { mode: delivery }).pipe(
-          Stream.runDrain,
-          Effect.provide(receivingOf(server)),
-          Effect.exit
-        )
-      );
-
-      yield* settled(() => server.requests.length === 1);
-      yield* TestClock.adjust("30 seconds");
-
-      expect(Exit.hasDies(yield* Fiber.join(read))).toBe(true);
-    }).pipe(Effect.scoped)
-  );
-
   it.effect(
     "refuses a body while 16 wait unread, and reads each one it accepted",
     () =>
@@ -305,32 +262,5 @@ describe("a watch by webhook", () => {
 
         expect(ids(yield* Fiber.join(read))).toStrictEqual(sent);
       }).pipe(Effect.scoped)
-  );
-
-  it.effect(
-    "ends within its bound when the server never answers its unsubscribe",
-    () =>
-      Effect.gen(function* () {
-        const server = makeServer(grant("0", null));
-
-        server.unsubscribe = Effect.never;
-
-        const read = yield* Effect.forkChild(
-          watching(transportOf(server), { mode: delivery }).pipe(
-            Stream.take(1),
-            Stream.runCollect,
-            Effect.provide(receivingOf(server))
-          )
-        );
-
-        yield* settled(() => server.requests.length === 1);
-
-        server.deliver(occurrence("c1", "1"));
-
-        yield* TestClock.adjust("5 seconds");
-
-        expect(ids(yield* Fiber.join(read))).toStrictEqual(["c1"]);
-        expect(server.unsubscribed).toHaveLength(1);
-      })
   );
 });

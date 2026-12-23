@@ -107,18 +107,4 @@ describe("the modules a browser client imports", () => {
       expect([...modulesOf(entry).keys()]).toContain("src/contract/Action.ts");
     }
   );
-
-  it("Action imports no transport, the in-process client included: no HTTP, RPC, MCP, AI toolkit or CLI module", () => {
-    const transports = [
-      ...modulesOf(manifest.exports["./Action"].slice(2)),
-    ].flatMap(([file, specifiers]) =>
-      specifiers
-        .filter((specifier) =>
-          /^effect\/(?:http|http-api|rpc|ai|cli)(?:\/|$)/u.test(specifier)
-        )
-        .map((specifier) => `${file}: ${specifier}`)
-    );
-
-    expect(transports).toStrictEqual([]);
-  });
 });

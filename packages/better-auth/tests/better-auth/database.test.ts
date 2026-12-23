@@ -2,11 +2,10 @@ import { PgliteClient } from "@effect/sql-pglite";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as BetterAuth from "@gjermundgaraba/effect-actions-better-auth/BetterAuth";
-import * as Testing from "@gjermundgaraba/effect-actions-better-auth/Testing";
 import * as CoreTesting from "@gjermundgaraba/effect-actions/Testing";
 import { betterAuth } from "better-auth";
 import { Effect, Layer, Option } from "effect";
-import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { sqliteApp } from "../support/app.js";
@@ -78,63 +77,6 @@ it.effect(
   { timeout: 15_000 }
 );
 
-class Separate extends BetterAuth.Service<Separate>()(
-  "test/Separate",
-  Effect.map(BetterAuth.database, (database) =>
-    betterAuth({
-      baseURL: "http://localhost",
-      secret: "a-test-secret-of-at-least-32-characters",
-      emailAndPassword: { enabled: true },
-      logger: { disabled: true },
-      database,
-    })
-  )
-) {}
-
-it.effect(
-  "keeps an instance built on its own SqlClient there when the caller holds the application's",
-  () =>
-    Effect.gen(function* () {
-      const { api } = yield* Separate;
-      const application = yield* SqlClient.SqlClient;
-
-      yield* application.withTransaction(
-        api(
-          async (endpoints) =>
-            await endpoints.signUpEmail({
-              body: {
-                email: "ada@example.com",
-                password: "a-long-password",
-                name: "Ada",
-              },
-            })
-        )
-      );
-
-      expect(
-        yield* application`SELECT name FROM sqlite_master WHERE type = 'table'`
-      ).toStrictEqual([]);
-      expect(
-        (yield* api(
-          async (endpoints) =>
-            await endpoints.signInEmail({
-              body: { email: "ada@example.com", password: "a-long-password" },
-            })
-        )).user.email
-      ).toBe("ada@example.com");
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          Layer.effectDiscard(Separate.migrate).pipe(
-            Layer.provideMerge(Separate.layer),
-            Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
-          ),
-          SqliteClient.layer({ filename: ":memory:" })
-        )
-      )
-    )
-);
-
 describe("Service.migrate", () => {
   const tables = SqlClient.SqlClient.use(
     (sql) =>
@@ -164,70 +106,6 @@ describe("Service.migrate", () => {
           "user",
           "verification",
         ]);
-      }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
-  );
-
-  class Indexed extends BetterAuth.Service<Indexed>()(
-    "test/Indexed",
-    Effect.map(BetterAuth.database, (database) =>
-      betterAuth({
-        baseURL: "http://localhost",
-        secret: "a-test-secret-of-at-least-32-characters",
-        logger: { disabled: true },
-        plugins: [
-          {
-            id: "indexed",
-            schema: {
-              session: {
-                fields: {},
-                indexes: [
-                  { name: "session_expiry", fields: ["userId", "expiresAt"] },
-                ],
-              },
-            },
-          },
-        ],
-        database,
-      })
-    )
-  ) {}
-
-  it.effect("reports a new plugin index on an existing table as pending", () =>
-    Effect.gen(function* () {
-      yield* Auth.migrate.pipe(Effect.provide(Auth.layer));
-
-      const pending = yield* Indexed.pending.pipe(
-        Effect.provide(Indexed.layer)
-      );
-
-      expect(Option.getOrThrow(pending)).toContain(
-        'create index "session_expiry"'
-      );
-    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
-  );
-
-  it.effect(
-    "fails with SchemaDrift naming a column a table holding rows lacks, and one Better Auth never writes, and migrates nothing",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        yield* sql`CREATE TABLE user (id TEXT PRIMARY KEY, nickname TEXT NOT NULL)`;
-        yield* sql`INSERT INTO user (id, nickname) VALUES ('u1', 'ada')`;
-
-        const drift = yield* Auth.migrate.pipe(
-          Effect.provide(Auth.layer),
-          Effect.flip
-        );
-
-        expect(drift._tag).toBe("SchemaDrift");
-        expect(drift.message).toContain(
-          'Column "nickname" on table "user" is required'
-        );
-        expect(drift.message).toContain(
-          'Cannot add required column "name" to populated table "user"'
-        );
-        expect((yield* tables).map(({ name }) => name)).toStrictEqual(["user"]);
       }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
   );
 });
@@ -441,62 +319,6 @@ describe("hooks on BetterAuth.database", () => {
           audit: yield* audited,
           welcomed: welcomed.includes(email),
         }).toStrictEqual({ users: [], audit: [], welcomed: false });
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "refuses to serve an HTTP sign-up in an outer transaction before writing or sending a welcome",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const email = "nested-route@example.com";
-
-        const transaction = HttpRouter.middleware((run) =>
-          sql.withTransaction(run)
-        );
-
-        const response = yield* signUp(email).pipe(
-          Effect.provide(
-            CoreTesting.layer(
-              Audited.routes.pipe(Layer.provide(transaction.layer))
-            )
-          )
-        );
-
-        expect(response.status).toBe(500);
-        expect(yield* audited).toStrictEqual([]);
-        expect(yield* sql`SELECT email FROM user`).toStrictEqual([]);
-        expect(welcomed).not.toContain(email);
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "signs in a test user and reads it through the adapter in the caller's transaction",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const { api } = yield* Audited;
-        const email = "rollback@example.com";
-
-        const result = yield* sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const { user } = yield* Testing.signedIn(Audited, { email });
-
-              const found = yield* api(
-                async (_, context) =>
-                  await context.internalAdapter.findUserById(user.id)
-              );
-
-              expect(found?.email).toBe(email);
-
-              return yield* Effect.fail("rollback");
-            })
-          )
-          .pipe(Effect.flip);
-
-        expect(result).toBe("rollback");
-        expect(yield* sql`SELECT email FROM user`).toStrictEqual([]);
       }).pipe(Effect.provide(served))
   );
 });

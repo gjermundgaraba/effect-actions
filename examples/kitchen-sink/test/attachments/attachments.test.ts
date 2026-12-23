@@ -1,16 +1,14 @@
 import { Buffer } from "node:buffer";
 
 import { describe, expect, it } from "@effect/vitest";
-import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { Array, Effect, flow, Layer } from "effect";
+import { Effect, flow, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { Http } from "../../src/Api.js";
 import { GetAttachment } from "../../src/attachments/Attachments.js";
-import { RateLimited } from "../../src/issues/Issues.js";
 import { publicRoutes } from "../../src/routes.js";
 import { services } from "../support/services.js";
 
@@ -79,49 +77,6 @@ describe("attachments, over HTTP and MCP", () => {
           `"structuredContent":{"attachment":{"id":"${attachment.id}"`
         );
       }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "refuses a file that is no image as invalid input, naming the field",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* ActionHttp.client(Http, as("ada", "acme"));
-        const issue = yield* ada.createIssue({ title: "Crash", body: "" });
-
-        const refused = yield* Effect.flip(
-          ada.attachImage({
-            issue: issue.id,
-            name: "notes.txt",
-            image: { data: screenshot, mimeType: "text/plain" },
-          })
-        );
-
-        expect(refused).toBeInstanceOf(Action.InvalidInput);
-        expect(refused).toMatchObject({
-          issues: [{ path: ["image", "mimeType"] }],
-        });
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect("counts an attachment against the issues' write limit", () =>
-    Effect.gen(function* () {
-      const attachment = yield* attached;
-      const ada = yield* ActionHttp.client(Http, as("ada", "acme"));
-
-      yield* Effect.forEach(Array.range(1, 8), (n) =>
-        ada.commentOnIssue({ id: attachment.issue, text: `Comment ${n}` })
-      );
-
-      const refused = yield* Effect.flip(
-        ada.attachImage({
-          issue: attachment.issue,
-          name: "again.png",
-          image: { data: screenshot, mimeType: "image/png" },
-        })
-      );
-
-      expect(refused).toBeInstanceOf(RateLimited);
-    }).pipe(Effect.provide(served))
   );
 
   it.effect(

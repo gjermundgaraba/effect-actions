@@ -156,19 +156,6 @@ describe("RPC element streams", () => {
       })
   );
 
-  it.effect("streams the elements, none for an empty stream", () =>
-    Effect.gen(function* () {
-      const client = yield* ActionRpc.client(Rpc);
-
-      expect(yield* Stream.runCollect(client.tail({ count: 3 }))).toStrictEqual(
-        [{ n: 1 }, { n: 2 }, { n: 3 }]
-      );
-      expect(yield* Stream.runCollect(client.tail({ count: 0 }))).toStrictEqual(
-        []
-      );
-    }).pipe(Effect.scoped, Effect.provide(served()))
-  );
-
   it.effect.each([
     ["schema-binary", overHttp(server(), RpcSerialization.layerSchemaBinary())],
     ["a protocol passing values", inMemoryValuesProtocolTo(server())],

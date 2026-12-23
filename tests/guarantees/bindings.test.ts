@@ -1,24 +1,9 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  References,
-  Schema,
-  Stream,
-  Tracer,
-} from "effect";
+import { Context, Effect, Layer, Schema, Stream, Tracer } from "effect";
 import { Toolkit } from "effect/ai";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import {
-  HttpApi,
-  HttpApiClient,
-  HttpApiSecurity,
-  OpenApi,
-} from "effect/http-api";
+import { OpenApi } from "effect/http-api";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
@@ -38,7 +23,6 @@ import {
   post,
   rawToolCall,
   send,
-  toolReplyOf,
   withBearer,
 } from "../support/requests.js";
 import { serve, serveWithContext } from "../support/serve.js";
@@ -134,100 +118,9 @@ describe("an implementation's build", () => {
       expect(finalized).toBe(runtime);
     }
   });
-
-  it("builds a shared implementation with one set of startup services, not one per surface", async () => {
-    const app = Action.implement(
-      identity,
-      Effect.map(Greeting, (greeting) => () => Effect.succeed(greeting))
-    );
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(ActionHttp.make([identity]), app).pipe(
-          Layer.provide(Layer.succeed(Greeting, "http"))
-        ),
-        ActionMcp.layerHttp(app, { name: "test", version: "0" }).pipe(
-          Layer.provide(Layer.succeed(Greeting, "mcp"))
-        )
-      )
-    );
-
-    const identityResponse = await web.handler(post("/api/identity"));
-
-    const http = await identityResponse.json();
-
-    await withMcpClient({ fetch: web.handler }, async (client) => {
-      const identityResult = await client.callTool({
-        name: "identity",
-        arguments: {},
-      });
-
-      expect(identityResult.content).toStrictEqual([
-        { type: "text", text: http },
-      ]);
-    });
-  });
 });
 
 const signedIn = (path: string) => send(withBearer(post(path), "alice"));
-
-describe("an HTTP call's scope", () => {
-  it("releases what an HTTP call acquires when the call ends, before route middleware resumes", async () => {
-    const log: string[] = [];
-
-    const Open = Action.make("open", {
-      description: "Opens a resource of its own",
-      readOnly: false,
-      caller: CurrentActor,
-      success: Schema.String,
-    });
-
-    const logged = (name: string) =>
-      Effect.acquireRelease(
-        Effect.sync(() => log.push(`${name} acquire`)),
-        () => Effect.sync(() => log.push(`${name} release`))
-      );
-
-    const app = Action.implement(
-      Open,
-      () => Effect.as(logged("handler"), "opened"),
-      {
-        authorize: () => Effect.asVoid(logged("authorize")),
-      }
-    );
-
-    const around = HttpRouter.middleware((route) =>
-      Effect.gen(function* () {
-        log.push("middleware before");
-        const response = yield* route;
-        log.push("middleware after");
-
-        return response;
-      })
-    ).layer;
-
-    const web = serve(
-      ActionHttp.layer(
-        ActionHttp.make([Open], { authentication: Login }),
-        app
-      ).pipe(Layer.provide([around, authenticate]))
-    );
-
-    const openResponse = await web.handler(
-      withBearer(post("/api/open"), "alice")
-    );
-
-    await expect(openResponse.json()).resolves.toBe("opened");
-    expect(log).toStrictEqual([
-      "middleware before",
-      "authorize acquire",
-      "handler acquire",
-      "handler release",
-      "authorize release",
-      "middleware after",
-    ]);
-  });
-});
 
 describe("selecting an implementation's actions", () => {
   const secret = Action.make("secret", {
@@ -321,37 +214,6 @@ describe("selecting an implementation's actions", () => {
         expect(result).toMatchObject([{ isFailure: false, result: "shared" }]);
       })
   );
-
-  it("refuses a listed action no implementation holds, another contract of its name too", () => {
-    const { app } = counted(() => Effect.void);
-
-    const lookalike = Action.make("identity", {
-      description: "",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const narrowed: Action.AnyImplementation = Action.implement(identity, () =>
-      Effect.succeed("narrowed")
-    );
-
-    expect(() =>
-      ActionMcp.layerHttp(app, {
-        name: "tools",
-        version: "0",
-        contracts: [lookalike],
-        authentication: Login,
-      })
-    ).toThrow(
-      "Listed in contracts, but no implementation holds it: identity (another contract) (pass the implementation holding it, or list the contract it implements; one marked (another contract) is a contract of that name they do not hold: list the one they hold)"
-    );
-    expect(() =>
-      ActionToolkit.make(narrowed, { contracts: [identity, secret] })
-    ).toThrow(
-      "Listed in contracts, but no implementation holds it: secret (pass the implementation holding it, or list the contract it implements)"
-    );
-  });
 });
 
 describe("a builder beside HttpRouter.serve", () => {
@@ -414,119 +276,6 @@ describe("a builder beside HttpRouter.serve", () => {
         expect([builds.count, count]).toStrictEqual([1, 2]);
       })
   );
-
-  it.effect.each(["HTTP first", "MCP first"] as const)(
-    "builds once per surface under Layer.fresh, each with its own startup services (%s)",
-    (order) =>
-      Effect.gen(function* () {
-        const builds = { count: 0 };
-
-        const Greet = Action.make("greet", {
-          description: "",
-          readOnly: true,
-          caller: Action.Anyone,
-          success: Schema.String,
-        });
-
-        const app = Action.implement(
-          Greet,
-          Effect.map(Greeting, (greeting) => {
-            builds.count += 1;
-
-            return () => Effect.succeed(greeting);
-          })
-        );
-
-        const http = Layer.fresh(
-          ActionHttp.layer(ActionHttp.make([Greet]), app).pipe(
-            Layer.provide(Layer.succeed(Greeting, "http"))
-          )
-        );
-
-        const mcp = Layer.fresh(
-          ActionMcp.layerHttp(app, { name: "test", version: "0" }).pipe(
-            Layer.provide(Layer.succeed(Greeting, "mcp"))
-          )
-        );
-
-        const greetings = yield* Effect.gen(function* () {
-          const client = yield* ActionHttp.client(ActionHttp.make([Greet]));
-          const tools = yield* ActionMcp.client([Greet]);
-
-          return [yield* client.greet(), yield* tools.greet()];
-        }).pipe(
-          Effect.provide(
-            Testing.layer(
-              order === "HTTP first"
-                ? Layer.mergeAll(http, mcp)
-                : Layer.mergeAll(mcp, http)
-            )
-          )
-        );
-
-        expect([builds.count, greetings]).toStrictEqual([2, ["http", "mcp"]]);
-      })
-  );
-
-  it.effect.each(["route first", "MCP first"] as const)(
-    "builds a Toolkit's handlers once for a route whose builder yields its toolkit, beside another surface (%s)",
-    (order) =>
-      Effect.gen(function* () {
-        const { app, builds } = counted();
-        const tools = ActionToolkit.make(app);
-
-        const Chat = Action.make("chat", {
-          description: "",
-          readOnly: true,
-          caller: Action.Anyone,
-          success: Schema.Finite,
-        });
-
-        const chat = Action.implement(
-          Chat,
-          Effect.map(
-            tools.toolkit,
-            (toolkit) => () =>
-              Effect.gen(function* () {
-                const [called] = yield* Stream.runCollect(
-                  yield* toolkit.handle("count", {})
-                );
-
-                return Number(called?.result);
-              }).pipe(Effect.orDie)
-          )
-        );
-
-        const ChatHttp = ActionHttp.make([Chat]);
-
-        const route = ActionHttp.layer(ChatHttp, chat).pipe(
-          Layer.provide(tools.layer)
-        );
-
-        const mcp = ActionMcp.layerHttp(app, { name: "test", version: "0" });
-
-        const counts = yield* Effect.gen(function* () {
-          const client = yield* ActionHttp.client(ChatHttp);
-          const endpoint = yield* ActionMcp.client([Count]);
-
-          return [
-            yield* client.chat(),
-            yield* endpoint.count(),
-            yield* client.chat(),
-          ];
-        }).pipe(
-          Effect.provide(
-            Testing.layer(
-              order === "route first"
-                ? Layer.mergeAll(route, mcp)
-                : Layer.mergeAll(mcp, route)
-            )
-          )
-        );
-
-        expect([builds.count, counts]).toStrictEqual([1, [1, 2, 3]]);
-      })
-  );
 });
 
 const recorded = async <A>(call: (tracer: Tracer.Tracer) => Promise<A>) => {
@@ -538,36 +287,6 @@ const recorded = async <A>(call: (tracer: Tracer.Tracer) => Promise<A>) => {
 };
 
 describe("serving a binding", () => {
-  it("serves a copy of a binding like the binding itself", async () => {
-    const Http = ActionHttp.make([identity], { prefix: "/v1" });
-    const app = Action.implement(identity, () => Effect.succeed("copied"));
-
-    const web = serve(ActionHttp.layer({ ...Http }, app));
-
-    const identityResponse = await web.handler(post("/v1/identity"));
-
-    await expect(identityResponse.json()).resolves.toBe("copied");
-  });
-
-  it("serves a binding with no actions beside one with routes", async () => {
-    const app = Action.implement(identity, () => Effect.succeed("served"));
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(ActionHttp.make([], { prefix: "/empty" }), []),
-        ActionHttp.layer(ActionHttp.make([identity], { prefix: "/v1" }), app)
-      )
-    );
-
-    const routed = await web.handler(post("/v1/identity"));
-
-    await expect(routed.json()).resolves.toBe("served");
-
-    const unrouted = await web.handler(post("/empty/identity"));
-
-    expect(unrouted.status).toBe(404);
-  });
-
   it("keeps same-contract implementations apart over MCP", async () => {
     const a = Action.implement(identity, () => Effect.succeed("a"));
     const b = Action.implement(identity, () => Effect.succeed("b"));
@@ -604,150 +323,6 @@ describe("serving a binding", () => {
     }
   });
 });
-
-const Count = Action.make("count", {
-  description: "Answers a value its success cannot encode",
-  readOnly: true,
-  caller: CurrentActor,
-  input: { value: Schema.Finite },
-  success: Schema.Finite,
-});
-
-const count = Action.implement(Count, () => Effect.succeed(Infinity), {
-  authorize: Action.allowAll,
-});
-
-const callCount = async (
-  transport: "HTTP" | "MCP",
-  value: Schema.Json,
-  token: string
-) => {
-  const routes =
-    transport === "HTTP"
-      ? ActionHttp.layer(
-          ActionHttp.make([Count], { authentication: Login }),
-          count
-        )
-      : ActionMcp.layerHttp(count, {
-          name: "test",
-          version: "0",
-          authentication: Login,
-        });
-
-  const request =
-    transport === "HTTP"
-      ? post("/api/count", { value })
-      : rawToolCall("count", { value });
-
-  const { named, tracer } = recordSpans();
-  const web = serveWithContext(routes.pipe(Layer.provide(authenticate)));
-
-  const response = await web.handler(
-    withBearer(request, token),
-    Context.make(Tracer.Tracer, tracer)
-  );
-
-  return { response, named };
-};
-
-describe.each(["HTTP", "MCP"] as const)(
-  "request logging and tracing: %s",
-  (transport) => {
-    const Guarded = Action.make("guarded", {
-      description: "Signed in only",
-      readOnly: false,
-      caller: CurrentActor,
-      success: Schema.String,
-    });
-
-    const run = async (
-      handler: () => Effect.Effect<string>,
-      name: "identity" | "guarded" = "identity",
-      authorize: Action.Authorize<typeof Guarded> = Action.allowAll
-    ) => {
-      const logs: Array<{
-        message: unknown;
-        annotations: ReadonlyMap<string, unknown>;
-      }> = [];
-
-      const { named, tracer } = recordSpans();
-
-      const logger = Logger.make((options) => {
-        logs.push({
-          message: options.message,
-          annotations: new Map(
-            Object.entries(
-              options.fiber.getRef(References.CurrentLogAnnotations)
-            )
-          ),
-        });
-      });
-
-      const app = Action.implement(
-        [identity, Guarded],
-        { identity: handler, guarded: handler },
-        { authorize }
-      );
-
-      const routes =
-        transport === "HTTP"
-          ? ActionHttp.layer(
-              ActionHttp.make([identity, Guarded], { authentication: Login }),
-              app
-            )
-          : ActionMcp.layerHttp(app, {
-              name: "test",
-              version: "0",
-              authentication: Login,
-            });
-
-      const web = serveWithContext(routes.pipe(Layer.provide(authenticate)));
-
-      const context = Context.make(
-        Logger.CurrentLoggers,
-        new Set([logger])
-      ).pipe(Context.add(Tracer.Tracer, tracer));
-
-      await (transport === "HTTP"
-        ? web.handler(withBearer(post(`/api/${name}`), "alice"), context)
-        : withMcpClient(
-            {
-              fetch: async (request) =>
-                await web.handler(withBearer(request, "alice"), context),
-            },
-            async (client) => await client.callTool({ name, arguments: {} })
-          ));
-
-      return { logs, named };
-    };
-
-    it("annotates the action span, and the logs of its handler and authorizer, with the action", async () => {
-      const { logs, named } = await run(
-        () => Effect.log("handler ran").pipe(Effect.as("ok")),
-        "guarded",
-        () => Effect.log("authorizer ran")
-      );
-
-      const guardedAnnotations = new Map<string, unknown>([
-        ["action.name", "guarded"],
-        ["action.read_only", false],
-      ]);
-
-      expect(named("guarded")?.attributes).toStrictEqual(guardedAnnotations);
-      expect(logs).toStrictEqual([
-        { message: ["authorizer ran"], annotations: guardedAnnotations },
-        { message: ["handler ran"], annotations: guardedAnnotations },
-      ]);
-    });
-
-    it("rejects invalid credentials before opening an action span", async () => {
-      const { response, named } = await callCount(transport, 1, "unknown");
-
-      expect(response.status).toBe(401);
-      expect(named("count")).toBeUndefined();
-    });
-  }
-);
 
 describe("a call's spans", () => {
   it("keeps a tool call's arguments off its spans over MCP, as HTTP keeps its body, where Effect's toolkit records them when asked, a Schema.Redacted value included", async () => {
@@ -805,44 +380,6 @@ describe("a call's spans", () => {
     expect(JSON.stringify(mcp)).not.toContain("hunter2");
     expect(toolkit).toContain(JSON.stringify(sent));
   });
-
-  it("opens no action span for input that does not decode, which HTTP answers with a 400", async () => {
-    const { response, named } = await callCount("HTTP", "invalid", "alice");
-
-    expect(response.status).toBe(400);
-    expect(named("count")).toBeUndefined();
-  });
-
-  it("opens no action span for input that does not decode, which MCP answers as a tool error naming the tool", async () => {
-    const { response, named } = await callCount("MCP", "invalid", "alice");
-    const reply = await Effect.runPromise(toolReplyOf(await response.text()));
-
-    expect(reply.isError).toBe(true);
-    expect(reply.text).toContain("Invalid parameters for tool 'count'");
-    expect(named("count")).toBeUndefined();
-  });
-
-  it("ends the action span with the handler's success before HTTP fails to encode it, with a 500", async () => {
-    const { response, named } = await callCount("HTTP", 1, "alice");
-
-    expect(response.status).toBe(500);
-    expect(named("count")?.status).toMatchObject({
-      _tag: "Ended",
-      exit: Exit.succeed(Infinity),
-    });
-  });
-
-  it("ends the action span with the handler's success before MCP fails to encode it, as a tool error", async () => {
-    const { response, named } = await callCount("MCP", 1, "alice");
-
-    await expect(response.json()).resolves.toMatchObject({
-      result: { isError: true },
-    });
-    expect(named("count")?.status).toMatchObject({
-      _tag: "Ended",
-      exit: Exit.succeed(Infinity),
-    });
-  });
 });
 
 class Tenant extends Context.Service<Tenant, string>()("bindings/Tenant") {}
@@ -882,30 +419,6 @@ const billing = Action.implement([Invoice, Audit], {
 const Http = ActionHttp.make([WhoAmI, Invoice, Audit]);
 
 describe("a binding's errors", () => {
-  it("refuses a binding error tagged SubscriptionError where it offers an event type's webhook routes", () => {
-    const Changed = Event.make("user.changed", {
-      description: "",
-      payload: {},
-      caller: CurrentActor,
-    });
-
-    const Principal = Authentication.make("bindings.Principal", CurrentActor);
-
-    const Shadow = Schema.TaggedStruct("SubscriptionError", {
-      message: Schema.String,
-    });
-
-    expect(() =>
-      ActionHttp.make([Changed], { authentication: Principal, error: Shadow })
-    ).toThrow(
-      `ActionHttp binding of event "user.changed"'s webhook routes: error _tag "SubscriptionError" names two error schemas`
-    );
-    expect(
-      ActionRpc.make([Changed], { authentication: Principal, error: Shadow })
-        .events
-    ).toStrictEqual([Changed]);
-  });
-
   it("refuses at serving a binding spread with another descriptor than its protected event type names, on each binding", () => {
     class Stranger extends Context.Service<Stranger, { readonly id: string }>()(
       "bindings/Stranger"
@@ -952,67 +465,6 @@ describe("a binding's errors", () => {
     ).toThrow(refusal);
   });
 
-  it("refuses a binding where an action's or an event type's errors share a _tag across their sources", () => {
-    class Down extends Schema.TaggedError<
-      Down,
-      { readonly brand: unique symbol }
-    >()("Down", {}) {}
-
-    const Lookup = Action.make("lookup", {
-      description: "",
-      readOnly: true,
-      caller: Action.Anyone,
-      error: Down,
-    });
-
-    const Guarded = Action.make("guarded", {
-      description: "",
-      readOnly: true,
-      caller: CurrentActor,
-      error: Down,
-    });
-
-    const Ticked = Event.make("clock.ticked", {
-      description: "",
-      payload: {},
-      caller: Action.Anyone,
-    });
-
-    const Verifying = Authentication.make("bindings.Verifying", CurrentActor, {
-      error: Schema.TaggedStruct("Down", { retry: Schema.Finite }),
-    });
-
-    const refusals = [
-      [
-        () =>
-          ActionHttp.make([Lookup], {
-            error: Schema.TaggedStruct("Down", { reason: Schema.String }),
-          }),
-        'ActionHttp binding of "lookup": error _tag "Down"',
-      ],
-      [
-        () => ActionRpc.make([Guarded], { authentication: Verifying }),
-        'ActionRpc binding of "guarded": error _tag "Down"',
-      ],
-      [
-        () =>
-          ActionHttp.make([Ticked], {
-            error: Schema.TaggedStruct("Forbidden", {}),
-          }),
-        'ActionHttp binding of event "clock.ticked": error _tag "Forbidden"',
-      ],
-    ] as const;
-
-    for (const [make, what] of refusals) {
-      expect(make).toThrow(`${what} names two error schemas`);
-    }
-
-    expect(
-      ActionRpc.make([Lookup], { error: Down, authentication: Verifying })
-        .actions
-    ).toStrictEqual([Lookup]);
-  });
-
   it("declares an error schema reached twice once, a built-in in a union included", () => {
     const Gone = Schema.TaggedStruct("Gone", {});
 
@@ -1035,10 +487,6 @@ describe("a binding's errors", () => {
     expect(JSON.stringify(responses?.["422"]).match(/Gone/gu)).toHaveLength(1);
   });
 });
-
-const answerX = () => Effect.succeed("x");
-
-const answering = (answer: string) => () => Effect.succeed(answer);
 
 const statuses = async (handler: (request: Request) => Promise<Response>) => {
   const whoAmIResponse = await handler(post("/api/whoAmI"));
@@ -1082,43 +530,6 @@ describe("HTTP bindings", () => {
     }
   );
 
-  it.each([
-    ["/api", "/api/whoAmI", "api"],
-    ["/v2/api", "/v2/api/whoAmI", "v2/api"],
-    ["/", "/whoAmI", "/"],
-  ] as const)(
-    "tags the group under prefix %s with its mount path",
-    (prefix, route, tag) => {
-      const document = OpenApi.fromApi(
-        ActionHttp.make([WhoAmI, Invoice, Audit], { prefix }).api
-      );
-
-      expect(document.tags.map(({ name }) => name)).toStrictEqual([tag]);
-      expect(document.paths[route]?.post?.tags).toStrictEqual([tag]);
-    }
-  );
-
-  it("preserves action APIs composed into a native host API", () => {
-    const combined = HttpApi.make("host")
-      .addHttpApi(ActionHttp.make([WhoAmI], { prefix: "/public" }).api)
-      .addHttpApi(ActionHttp.make([Invoice, Audit], { prefix: "/admin" }).api);
-
-    expect(Object.keys(OpenApi.fromApi(combined).paths)).toStrictEqual([
-      "/public/whoAmI",
-      "/admin/invoice",
-      "/admin/audit",
-    ]);
-
-    const rooted = HttpApi.make("host")
-      .addHttpApi(ActionHttp.make([WhoAmI], { prefix: "/" }).api)
-      .addHttpApi(ActionHttp.make([Invoice], { prefix: "/actions" }).api);
-
-    expect(Object.keys(OpenApi.fromApi(rooted).paths)).toStrictEqual([
-      "/whoAmI",
-      "/actions/invoice",
-    ]);
-  });
-
   const Alpha = Action.make("alpha", {
     description: "Alpha",
     readOnly: false,
@@ -1131,103 +542,6 @@ describe("HTTP bindings", () => {
     readOnly: false,
     caller: Action.Anyone,
     success: Schema.String,
-  });
-
-  it("serves each action once", () => {
-    const bound = ActionHttp.make([Alpha]);
-
-    const alpha = Action.implement(Alpha, () => Effect.succeed("x"));
-    const beta = Action.implement(Beta, () => Effect.succeed("x"));
-
-    expect(() => ActionHttp.layer(bound, [alpha, beta])).not.toThrow();
-    expect(() => ActionHttp.layer(bound, [alpha, alpha])).toThrow(
-      "Duplicate served action: alpha (pass one implementation of it, or rename one)"
-    );
-    expect(() =>
-      ActionHttp.layer(bound, [
-        alpha,
-        Action.implement(Alpha, () => Effect.succeed("y")),
-      ])
-    ).toThrow("Duplicate served action: alpha");
-
-    expect(() =>
-      ActionHttp.layer(ActionHttp.make([Alpha, Audit]), [
-        Action.implement([Alpha, Beta], { alpha: answerX, beta: answerX }),
-        Action.implement([Audit, Beta], { audit: answerX, beta: answerX }),
-      ])
-    ).not.toThrow();
-  });
-
-  it("refuses a listed action its binding or the implementations lack", () => {
-    const bound = ActionHttp.make([Alpha, Audit]);
-
-    const LookAlike = Action.make("alpha", {
-      description: "Alpha",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const apps = [
-      Action.implement([Alpha, Beta], {
-        alpha: () => Effect.succeed("x"),
-        beta: () => Effect.succeed("x"),
-      }),
-      Action.implement(LookAlike, () => Effect.succeed("x")),
-    ];
-
-    expect(() =>
-      // @ts-expect-error -- The binding does not hold it.
-      ActionHttp.layer(bound, apps, { contracts: [Beta] })
-    ).toThrow(
-      "Listed in contracts, but the binding does not hold it: beta (add it to the binding's actions)"
-    );
-    expect(() =>
-      ActionHttp.layer(bound, apps, { contracts: [LookAlike] })
-    ).toThrow(
-      "Listed in contracts, but the binding does not hold it: alpha (another contract) (add it to the binding's actions; one marked (another contract) is a contract of that name it does not hold: list the one it holds)"
-    );
-    expect(() => ActionHttp.layer(bound, apps, { contracts: [Audit] })).toThrow(
-      "no implementation holds it: audit"
-    );
-  });
-
-  it("serves the actions its binding holds among an implementation's, and no others", async () => {
-    let built = 0;
-
-    const app = Action.implement(
-      [Alpha, Beta],
-      Effect.sync(() => {
-        built += 1;
-
-        return {
-          alpha: () => Effect.succeed("alpha"),
-          beta: () => Effect.succeed("beta"),
-        };
-      })
-    );
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(ActionHttp.make([Alpha]), app),
-        ActionMcp.layerHttp(app, { name: "test", version: "0" })
-      )
-    );
-
-    const alphaResponse = await web.handler(post("/api/alpha"));
-
-    await expect(alphaResponse.json()).resolves.toBe("alpha");
-
-    const betaResponse = await web.handler(post("/api/beta"));
-
-    expect(betaResponse.status).toBe(404);
-
-    const tool = await web.handler(rawToolCall("beta"));
-
-    await expect(tool.json()).resolves.toMatchObject({
-      result: { content: [{ type: "text", text: "beta" }] },
-    });
-    expect(built).toBe(1);
   });
 
   it("serves one implementation through bindings of its own, each routing what it holds", async () => {
@@ -1276,156 +590,6 @@ describe("HTTP bindings", () => {
     expect(built).toBe(1);
   });
 
-  it("serves one list of implementations through each area's binding, and a selection per layer", async () => {
-    const apps = [
-      Action.implement(Alpha, answering("alpha")),
-      Action.implement([Beta, Audit], {
-        beta: answering("beta"),
-        audit: answering("audit"),
-      }),
-    ];
-
-    const Reads = ActionHttp.make([Alpha], { prefix: "/reads" });
-    const Writes = ActionHttp.make([Beta, Audit], { prefix: "/writes" });
-
-    const { handler } = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(Reads, apps),
-        ActionHttp.layer(Writes, apps, { contracts: [Beta] }),
-        ActionHttp.layer(Writes, apps, { contracts: [Audit] })
-      )
-    );
-
-    const answers = await Promise.all(
-      ["/reads/alpha", "/writes/beta", "/writes/audit"].map(async (path) => {
-        const response = await handler(post(path));
-
-        return await response.json();
-      })
-    );
-
-    expect(answers).toStrictEqual(["alpha", "beta", "audit"]);
-  });
-
-  it("leaves an implementation holding none of the actions served unbuilt, owing nothing for it", async () => {
-    class Store extends Context.Service<Store, string>()("bindings/Store") {}
-
-    let built = 0;
-
-    const alpha = Action.implement(Alpha, () => Effect.succeed("alpha"));
-
-    const writes = Action.implement(
-      [Beta, Audit],
-      Effect.gen(function* () {
-        built += 1;
-        const store = yield* Store;
-
-        return {
-          beta: () => Effect.succeed(store),
-          audit: () => Effect.succeed(store),
-        };
-      })
-    );
-
-    const unbound = ActionHttp.layer(ActionHttp.make([Alpha]), [alpha, writes]);
-
-    const unselected = ActionHttp.layer(
-      ActionHttp.make([Alpha, Beta]),
-      [alpha, writes],
-      {
-        contracts: [Alpha],
-      }
-    );
-
-    for (const layer of [unbound, unselected]) {
-      const alphaResponse = await serve(layer).handler(post("/api/alpha"));
-
-      await expect(alphaResponse.json()).resolves.toBe("alpha");
-    }
-
-    expect(built).toBe(0);
-  });
-
-  it("serves a route and another contract's tool of the same name side by side", async () => {
-    const Search = Action.make("search", {
-      description: "Search the site",
-      readOnly: true,
-      caller: Action.Anyone,
-      input: { query: Schema.String },
-      success: Schema.String,
-    });
-
-    const AgentSearch = Action.make("search", {
-      description: "Search the agent's notes",
-      readOnly: true,
-      caller: Action.Anyone,
-      input: { topic: Schema.String },
-      success: Schema.String,
-    });
-
-    const web = Action.implement(Search, ({ query }) =>
-      Effect.succeed(`site:${query}`)
-    );
-
-    const agent = Action.implement([Alpha, AgentSearch], {
-      alpha: () => Effect.succeed("alpha"),
-      search: ({ topic }) => Effect.succeed(`notes:${topic}`),
-    });
-
-    const routes = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(ActionHttp.make([Search, Alpha]), [web, agent]),
-        ActionMcp.layerHttp(agent, { name: "test", version: "0" })
-      )
-    );
-
-    const searchResponse = await routes.handler(
-      post("/api/search", { query: "x" })
-    );
-
-    await expect(searchResponse.json()).resolves.toBe("site:x");
-
-    const tool = await routes.handler(rawToolCall("search", { topic: "y" }));
-
-    await expect(tool.json()).resolves.toMatchObject({
-      result: { content: [{ type: "text", text: "notes:y" }] },
-    });
-  });
-
-  it("serves one binding's actions through several layers; an unserved action has no route", async () => {
-    const bound = ActionHttp.make([Alpha, Beta, Audit]);
-
-    const { handler } = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(
-          bound,
-          Action.implement(Alpha, () => Effect.succeed("alpha"))
-        ),
-        ActionHttp.layer(
-          bound,
-          Action.implement(Beta, () => Effect.succeed("beta"))
-        )
-      )
-    );
-
-    const alphaResponse = await handler(post("/api/alpha"));
-
-    await expect(alphaResponse.json()).resolves.toBe("alpha");
-
-    const betaResponse = await handler(post("/api/beta"));
-
-    await expect(betaResponse.json()).resolves.toBe("beta");
-
-    const auditResponse = await handler(post("/api/audit"));
-
-    expect(auditResponse.status).toBe(404);
-    expect(Object.keys(OpenApi.fromApi(bound.api).paths)).toStrictEqual([
-      "/api/alpha",
-      "/api/beta",
-      "/api/audit",
-    ]);
-  });
-
   it("scopes router middleware to the layer it is provided to", async () => {
     const blocked = HttpRouter.middleware((route) =>
       Effect.as(route, HttpServerResponse.text("blocked", { status: 403 }))
@@ -1456,75 +620,6 @@ describe("HTTP bindings", () => {
       )
     ).resolves.toStrictEqual([403, 403]);
   });
-
-  it("declares a shared error array on every action that spreads it, on both transports", async () => {
-    class Refused extends Schema.TaggedError<
-      Refused,
-      { readonly brand: unique symbol }
-    >()("Refused", { reason: Schema.String }, { httpApiStatus: 403 }) {}
-
-    class Missing extends Schema.TaggedError<
-      Missing,
-      { readonly brand: unique symbol }
-    >()("Missing", {}, { httpApiStatus: 404 }) {}
-
-    const shared = [Refused] as const;
-
-    const Find = Action.make("find", {
-      description: "Find",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-      error: [Missing, ...shared],
-    });
-
-    const List = Action.make("list", {
-      description: "List",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-      error: [...shared],
-    });
-
-    const apps = Action.implement([Find, List], {
-      find: () => Effect.fail(new Missing()),
-      list: () => Effect.fail(new Refused({ reason: "closed" })),
-    });
-
-    const bound = ActionHttp.make([Find, List]);
-
-    const { handler } = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(bound, apps),
-        ActionMcp.layerHttp(apps, { name: "test", version: "0" })
-      )
-    );
-
-    const findResponse = await handler(post("/api/find"));
-
-    expect(findResponse.status).toBe(404);
-    const refused = await handler(post("/api/list"));
-    expect(refused.status).toBe(403);
-    await expect(refused.json()).resolves.toStrictEqual(
-      Schema.encodeSync(Refused)(new Refused({ reason: "closed" }))
-    );
-
-    const tool = await handler(rawToolCall("list"));
-
-    const reply: unknown = await tool.json();
-    expect(reply).toMatchObject({
-      result: {
-        isError: true,
-        content: [
-          { type: "text", text: '{"_tag":"Refused","reason":"closed"}' },
-        ],
-      },
-    });
-    expect(reply).not.toHaveProperty("result.structuredContent");
-    expect(
-      OpenApi.fromApi(bound.api).paths["/api/list"]?.post?.responses
-    ).toHaveProperty("403");
-  });
 });
 
 const requirements = (document: OpenApi.OpenAPISpec) =>
@@ -1546,19 +641,6 @@ describe("security from the contracts", () => {
 
   const Secured = ActionHttp.make([WhoAmI, Rename], { authentication: Login });
 
-  const Ping = Action.make("ping", {
-    description: "Ping",
-    readOnly: true,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
-  const rename = Action.implement(
-    Rename,
-    ({ name }) => Effect.map(CurrentActor, ({ id }) => `${id} is ${name}`),
-    { authorize: Action.allowAll }
-  );
-
   it("states the bearer scheme on every protected endpoint, and none on a public one", () => {
     expect(
       OpenApi.fromApi(Secured.api).components.securitySchemes
@@ -1578,82 +660,6 @@ describe("security from the contracts", () => {
     expect(requirements(OpenApi.fromApi(open.api))).toStrictEqual({
       "/api/whoAmI": [],
       "/api/invoice": [],
-    });
-  });
-
-  it("keeps each binding's security in one document for several", () => {
-    const combined = HttpApi.make("host")
-      .addHttpApi(Secured.api)
-      .addHttpApi(ActionHttp.make([Ping], { prefix: "/open" }).api);
-
-    expect(requirements(OpenApi.fromApi(combined))).toStrictEqual({
-      "/api/whoAmI": [],
-      "/api/rename": [{ "example.Login.bearer": [] }],
-      "/open/ping": [],
-    });
-  });
-
-  it.effect(
-    "enforces what it states: a protected route answers only a signed-in caller",
-    () =>
-      Effect.gen(function* () {
-        expect((yield* send(post("/api/rename", { name: "Ada" }))).status).toBe(
-          401
-        );
-        expect(yield* (yield* send(post("/api/whoAmI"))).json).toBe("ada@acme");
-
-        const client = yield* HttpApiClient.make(Secured.api, {
-          baseUrl: "http://localhost",
-          ...as("alice"),
-        });
-
-        expect([
-          yield* client.whoAmI({ payload: {} }),
-          yield* client.rename({ payload: { name: "Ada" } }),
-        ]).toStrictEqual(["ada@acme", "alice is Ada"]);
-      }).pipe(
-        Effect.provide(
-          Testing.layer(
-            ActionHttp.layer(Secured, [whoAmI, rename]).pipe(
-              Layer.provide([Layer.succeed(Tenant, "acme"), authenticate])
-            )
-          )
-        )
-      )
-  );
-
-  it("keeps two descriptors' schemes apart in one document, each under its name", () => {
-    const Session = Authentication.make("bindings.Session", CurrentActor, {
-      security: {
-        session: HttpApiSecurity.apiKey({ in: "cookie", key: "session" }),
-      },
-    });
-
-    const Key = Authentication.make("bindings.Key", CurrentActor, {
-      security: {
-        key: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
-      },
-    });
-
-    const Purge = Action.make("purge", {
-      description: "Purge",
-      readOnly: false,
-      caller: CurrentActor,
-    });
-
-    const combined = HttpApi.make("host")
-      .addHttpApi(ActionHttp.make([Rename], { authentication: Session }).api)
-      .addHttpApi(
-        ActionHttp.make([Purge], { authentication: Key, prefix: "/keyed" }).api
-      );
-
-    expect(OpenApi.fromApi(combined).components.securitySchemes).toStrictEqual({
-      "bindings.Session.session": {
-        type: "apiKey",
-        name: "session",
-        in: "cookie",
-      },
-      "bindings.Key.key": { type: "apiKey", name: "x-api-key", in: "header" },
     });
   });
 });

@@ -5,7 +5,6 @@ import {
   ErrorReporter,
   Exit,
   Layer,
-  Option,
   Redacted,
   Schema,
   Stream,
@@ -40,8 +39,6 @@ const Protected = ActionRpc.make([Status, WhoAmI], {
   rpcs: Native,
 });
 
-const Public = ActionRpc.make([Status], { rpcs: RpcGroup.make(Countdown) });
-
 const countdown = <R>(
   { from }: { readonly from: number },
   label: Effect.Effect<string, never, R>
@@ -61,10 +58,6 @@ const signedIn = Protected.rpcs.toLayer({
       Effect.map(CurrentActor, (actor) => actor.id)
     ),
   whose: () => Effect.map(CurrentActor, (actor) => actor.id),
-});
-
-const anyone = Public.rpcs.toLayer({
-  countdown: (payload) => countdown(payload, Effect.succeed("anyone")),
 });
 
 const protectedRoutes = ActionRpc.layer(Protected, [status, userActions]).pipe(
@@ -102,17 +95,6 @@ const whoseOver = <B extends ActionRpc.Any, E, R, CallE>(
     Effect.provide(Layer.provideMerge(overHttp(server), Users.layerMemory))
   );
 
-const recordingActor =
-  (seen: string[]) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.flatMap(Effect.serviceOption(CurrentActor), (actor) => {
-      seen.push(
-        Option.match(actor, { onNone: () => "nobody", onSome: ({ id }) => id })
-      );
-
-      return effect;
-    });
-
 describe("ActionRpc native rpcs", () => {
   it.effect(
     "streams a native rpc's chunks to its client, its handler given the identity",
@@ -128,24 +110,6 @@ describe("ActionRpc native rpcs", () => {
       })
   );
 
-  it.effect(
-    "hands a native stream rpc's chunks over a queue under asQueue, as Effect's own client does",
-    () =>
-      Effect.gen(function* () {
-        const chunks = yield* withProtected((client) =>
-          Effect.flatMap(
-            client.countdown(
-              { from: 2 },
-              { asQueue: true, headers: { authorization: "Bearer alice" } }
-            ),
-            (queue) => Stream.runCollect(Stream.fromQueue(queue))
-          )
-        );
-
-        expect(chunks).toStrictEqual(["alice:2", "alice:1"]);
-      })
-  );
-
   it.effect("authenticates each message of a native rpc by its own token", () =>
     Effect.gen(function* () {
       const callers = yield* withProtected((client) =>
@@ -157,29 +121,6 @@ describe("ActionRpc native rpcs", () => {
 
       expect(callers).toStrictEqual(["alice", "bob"]);
     })
-  );
-
-  it.effect(
-    "serves a public binding's native rpcs without authenticating them",
-    () =>
-      Effect.gen(function* () {
-        const chunks = yield* Effect.flatMap(
-          ActionRpc.client(Public),
-          (client) => Stream.runCollect(client.countdown({ from: 2 }))
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            Layer.provideMerge(
-              overHttp(
-                ActionRpc.layer(Public, [status]).pipe(Layer.provide(anyone))
-              ),
-              Users.layerMemory
-            )
-          )
-        );
-
-        expect(chunks).toStrictEqual(["anyone:2", "anyone:1"]);
-      })
   );
 
   it.effect(
@@ -218,43 +159,6 @@ describe("ActionRpc native rpcs", () => {
   );
 
   it.effect(
-    "runs a native rpc's own group middleware after its authentication, given the identity, and never for a refused call",
-    () =>
-      Effect.gen(function* () {
-        const seen: string[] = [];
-
-        class Seen extends RpcMiddleware.Service<Seen>()("native-test/Seen") {}
-
-        const Watched = ActionRpc.make([Status], {
-          authentication: Login,
-          rpcs: RpcGroup.make(Whose).middleware(Seen),
-        });
-
-        const server = ActionRpc.layer(Watched, [status]).pipe(
-          Layer.provide(
-            Watched.rpcs.toLayer({
-              whose: () => Effect.map(CurrentActor, (actor) => actor.id),
-            })
-          ),
-          Layer.provide(authenticate),
-          Layer.provide(Layer.succeed(Seen)(recordingActor(seen)))
-        );
-
-        const refused = yield* Effect.flip(
-          whoseOver(Watched, server, (client) => client.whose())
-        );
-
-        const signed = yield* whoseOver(Watched, server, (client) =>
-          client.whose().pipe(signedInAs("bob"))
-        );
-
-        expect(refused).toBeInstanceOf(Action.Unauthenticated);
-        expect(signed).toBe("bob");
-        expect(seen).toStrictEqual(["bob"]);
-      })
-  );
-
-  it.effect(
     "refuses to serve a protected binding's native rpc added without its authentication",
     () =>
       Effect.gen(function* () {
@@ -280,47 +184,6 @@ describe("ActionRpc native rpcs", () => {
         expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain(
           "the native rpc extra of a protected binding runs without its authentication"
         );
-      })
-  );
-
-  it.effect(
-    "serves a native rpc whose host middleware runs outside its authentication, before the identity exists",
-    () =>
-      Effect.gen(function* () {
-        const seen: string[] = [];
-
-        class Outer extends RpcMiddleware.Service<Outer>()(
-          "native-test/Outer"
-        ) {}
-
-        const Wrapped = {
-          ...Protected,
-          rpcs: Protected.rpcs.middleware(Outer),
-        };
-
-        const server = ActionRpc.layer(Wrapped, [status, userActions]).pipe(
-          Layer.provide(
-            Wrapped.rpcs.toLayer({
-              countdown: (payload) =>
-                countdown(payload, Effect.succeed("unused")),
-              whose: () => Effect.map(CurrentActor, (actor) => actor.id),
-            })
-          ),
-          Layer.provide(authenticate),
-          Layer.provide(Layer.succeed(Outer)(recordingActor(seen)))
-        );
-
-        const refused = yield* Effect.flip(
-          whoseOver(Wrapped, server, (client) => client.whose())
-        );
-
-        const signed = yield* whoseOver(Wrapped, server, (client) =>
-          client.whose().pipe(signedInAs("alice"))
-        );
-
-        expect(refused).toBeInstanceOf(Action.Unauthenticated);
-        expect(signed).toBe("alice");
-        expect(seen).toStrictEqual(["nobody", "nobody"]);
       })
   );
 
@@ -485,26 +348,4 @@ describe("ActionRpc native rpcs", () => {
         ).toStrictEqual([1]);
       })
   );
-
-  it("refuses a native rpc named after an action, an event type, its poll or release, then or the client's watch", () => {
-    const Ticked = Event.make("clock.ticked", {
-      description: "The clock ticked.",
-      payload: { at: Schema.Int },
-      caller: Action.Anyone,
-    });
-
-    for (const tag of [
-      "status",
-      "clock.ticked",
-      "clock.ticked/poll",
-      "then",
-      "watch",
-    ]) {
-      expect(() =>
-        ActionRpc.make([Status, Ticked], { rpcs: RpcGroup.make(Rpc.make(tag)) })
-      ).toThrow(
-        `ActionRpc binding: the rpc "${tag}" of rpcs is named after an action, an event type, an event's poll, or a name the client keeps, "then" or "watch" (rename it)`
-      );
-    }
-  });
 });

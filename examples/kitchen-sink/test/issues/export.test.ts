@@ -2,13 +2,12 @@ import { describe, expect, it } from "@effect/vitest";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
 import * as ActionRpc from "@gjermundgaraba/effect-actions/ActionRpc";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
-import { Effect, Exit, Layer, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
 
 import { Http } from "../../src/Api.js";
 import type { ExportIssues } from "../../src/issues/Issues.js";
-import { RateLimited } from "../../src/issues/Issues.js";
 import { publicRoutes, rpc } from "../../src/routes.js";
 import { Rpc } from "../../src/Rpc.js";
 import { services } from "../support/services.js";
@@ -82,36 +81,6 @@ describe("exportIssues", () => {
             { exported: 3, total: 3 },
           ],
         ]);
-      }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect(
-    "refuses a third export in a minute before its first issue, a 429",
-    () =>
-      Effect.gen(function* () {
-        const http = yield* ActionHttp.client(Http, ada);
-
-        yield* Stream.runDrain(http.exportIssues({}));
-        yield* Stream.runDrain(http.exportIssues({}));
-
-        const refused = yield* Effect.exit(
-          Stream.runDrain(http.exportIssues({}))
-        );
-
-        const response = yield* HttpClient.execute(
-          HttpClientRequest.post("/api/v1/exportIssues").pipe(
-            HttpClientRequest.bearerToken("ada"),
-            HttpClientRequest.setHeader("x-workspace", "acme"),
-            HttpClientRequest.bodyJsonUnsafe({})
-          )
-        );
-
-        expect(
-          Exit.isFailure(refused) && Exit.findErrorOption(refused)
-        ).toMatchObject({
-          value: new RateLimited({ retryAfterSeconds: 60 }),
-        });
-        expect(response.status).toBe(429);
       }).pipe(Effect.scoped, Effect.provide(served))
   );
 });

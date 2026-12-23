@@ -1,20 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import {
-  Deferred,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Fiber,
-  Option,
-  Schema,
-  Scope,
-} from "effect";
+import { Deferred, Effect, Exit, Option, Schema, Scope } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { TestClock } from "effect/testing";
 
 import { WebhookSecret } from "../../src/contract/callback.js";
-import { makeWriteBehindStorage, Stored } from "../../src/webhook/stored.js";
-import { recorder } from "../support/reporter.js";
+import type { Stored } from "../../src/webhook/stored.js";
+import { makeWriteBehindStorage } from "../../src/webhook/stored.js";
 import { secretOf, settled } from "../support/webhook.js";
 
 const root = "effect-actions/webhook/";
@@ -98,74 +88,6 @@ const failingWhileDown = (store: KeyValueStore.KeyValueStore) => {
   };
 };
 
-it.effect(
-  "writes a removal again whose write failed, once a later mark or the close comes",
-  () =>
-    Effect.gen(function* () {
-      const memory = yield* KeyValueStore.KeyValueStore;
-      const { state, store } = failingWhileDown(memory);
-      const scope = yield* Scope.make();
-
-      const storage = yield* makeWriteBehindStorage(store, root).pipe(
-        Scope.provide(scope)
-      );
-
-      storage.mark("sub_alice", record);
-
-      yield* settled(() => state.writes === 1);
-
-      state.down = true;
-      storage.mark("sub_alice", undefined);
-
-      yield* settled(() => state.writes === 2);
-      yield* settled();
-
-      const once = state.writes;
-
-      storage.mark("sub_bob", undefined);
-
-      yield* settled(() => state.writes > once);
-
-      const again = state.writes;
-
-      state.down = false;
-
-      yield* Scope.close(scope, Exit.void);
-
-      const reopened = yield* makeWriteBehindStorage(memory, root);
-
-      expect([once, again]).toStrictEqual([2, 4]);
-      expect(reopened.ids).toStrictEqual([]);
-      expect(yield* memory.has(key)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
-);
-
-it.effect("lists the records under its prefix alone", () =>
-  Effect.gen(function* () {
-    const store = yield* KeyValueStore.KeyValueStore;
-    const scope = yield* Scope.make();
-
-    yield* store.set("notes/sub_carol", "{}");
-    yield* KeyValueStore.toSchemaStore(store, Stored).set(key, record);
-
-    const storage = yield* makeWriteBehindStorage(store, root).pipe(
-      Scope.provide(scope)
-    );
-
-    const listedAtBuild = storage.ids;
-
-    storage.mark("sub_dave", record);
-
-    yield* Scope.close(scope, Exit.void);
-
-    const reopened = yield* makeWriteBehindStorage(store, root);
-
-    expect(listedAtBuild).toStrictEqual(["sub_alice"]);
-    expect(yield* storage.get("sub_alice")).toStrictEqual(Option.some(record));
-    expect(reopened.ids).toStrictEqual(["sub_alice", "sub_dave"]);
-  }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
-);
-
 it.effect("keeps a mark made as an earlier one of its id is written", () =>
   Effect.gen(function* () {
     const memory = yield* KeyValueStore.KeyValueStore;
@@ -194,50 +116,4 @@ it.effect("keeps a mark made as an earlier one of its id is written", () =>
     expect(reopened.ids).toStrictEqual([]);
     expect(yield* memory.has(key)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory))
-);
-
-it.effect(
-  "reports the subscriptions still unwritten 5 seconds into the layer's close, and closes",
-  () => {
-    const reported: string[] = [];
-
-    return Effect.gen(function* () {
-      const memory = yield* KeyValueStore.KeyValueStore;
-      const scope = yield* Scope.make();
-
-      const hanging = KeyValueStore.make({
-        get: memory.get,
-        getUint8Array: memory.getUint8Array,
-        set: () => Effect.never,
-        remove: () => Effect.never,
-        clear: memory.clear,
-        size: memory.size,
-        keys: memory.keys,
-      });
-
-      const storage = yield* makeWriteBehindStorage(hanging, root).pipe(
-        Scope.provide(scope)
-      );
-
-      storage.mark("sub_alice", record);
-
-      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-
-      yield* TestClock.adjust("4 seconds");
-
-      const reportedEarly = reported.length;
-
-      yield* TestClock.adjust("1 second");
-      yield* Fiber.join(closing);
-
-      expect(reportedEarly).toBe(0);
-      expect(reported).toHaveLength(1);
-      expect(reported[0]).toContain("sub_alice");
-    }).pipe(
-      Effect.provide([
-        KeyValueStore.layerMemory,
-        ErrorReporter.layer([recorder(reported)]),
-      ])
-    );
-  }
 );

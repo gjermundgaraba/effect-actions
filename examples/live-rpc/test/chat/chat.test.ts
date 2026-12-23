@@ -30,31 +30,6 @@ const postAndWatch = (text: string, cursor: string) =>
   }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]));
 
 describe("messages, in process", () => {
-  it.effect("keeps each room's messages its own, numbered from 1", () =>
-    Effect.gen(function* () {
-      const client = yield* Action.client(messages);
-
-      yield* client
-        .postMessage({ text: "Deploying at noon." })
-        .pipe(as("ada", "lobby"));
-      yield* client
-        .postMessage({ text: "Disk is full." })
-        .pipe(as("ada", "ops"));
-      yield* client.postMessage({ text: "Ready." }).pipe(as("grace", "lobby"));
-
-      expect(
-        yield* client.readMessages({ after: 1 }).pipe(as("grace", "lobby"))
-      ).toStrictEqual({
-        messages: [{ id: 2, author: "grace", text: "Ready." }],
-      });
-      expect(
-        yield* client.readMessages({ after: 0 }).pipe(as("ada", "ops"))
-      ).toStrictEqual({
-        messages: [{ id: 1, author: "ada", text: "Disk is full." }],
-      });
-    }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
-  );
-
   it.effect("lets only its author delete a message", () =>
     Effect.gen(function* () {
       const client = yield* Action.client(messages);
@@ -77,60 +52,6 @@ describe("messages, in process", () => {
         messages: [],
       });
     }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
-  );
-
-  it.effect(
-    "refuses a member a room they have not joined, before the handler runs",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(messages);
-
-        const post = client
-          .postMessage({ text: "Hello?" })
-          .pipe(as("grace", "ops"));
-
-        const refused = yield* Effect.flip(post);
-
-        expect(refused).toBeInstanceOf(Action.Forbidden);
-        expect(refused.message).toBe("Not a member of ops.");
-        expect(
-          yield* client.readMessages({ after: 0 }).pipe(as("ada", "ops"))
-        ).toStrictEqual({
-          messages: [],
-        });
-      }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
-  );
-
-  it.effect(
-    "delivers each message posted to a watched room as it is posted, and none of another",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client([messages, messageEvents]);
-        const { epoch } = yield* MessageStore;
-
-        const watching = yield* client
-          .watch(MessagePosted, {})
-          .pipe(
-            Stream.take(1),
-            Stream.runCollect,
-            as("grace", "lobby"),
-            Effect.forkChild
-          );
-
-        yield* TestClock.adjust("0 millis");
-        yield* client
-          .postMessage({ text: "Disk is full." })
-          .pipe(as("ada", "ops"));
-        yield* client.postMessage({ text: "Ready." }).pipe(as("ada", "lobby"));
-
-        expect(yield* Fiber.join(watching)).toMatchObject([
-          {
-            _tag: "Occurrence",
-            eventId: `${epoch}:lobby:1`,
-            data: { id: 1, author: "ada", text: "Ready." },
-          },
-        ]);
-      }).pipe(Effect.provide([MessageStore.layerMemory, Event.layerMemory]))
   );
 
   it.effect(

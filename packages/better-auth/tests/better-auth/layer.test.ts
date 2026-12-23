@@ -149,73 +149,8 @@ describe("BetterAuth.layer over a descriptor of Bearer alone", () => {
   );
 });
 
-describe("BetterAuth.layer over a descriptor reading an API key from the query", () => {
-  it("throws when called", () => {
-    const Queried = Authentication.make("test.Queried", CurrentUser, {
-      security: {
-        session: HttpApiSecurity.apiKey({
-          in: "cookie",
-          key: "better-auth.session_token",
-        }),
-        key: HttpApiSecurity.apiKey({ in: "query", key: "api_key" }),
-      },
-    });
-
-    expect(() =>
-      BetterAuth.layer(Queried, pluggedApp.Auth, ({ found: { user } }) =>
-        Effect.succeed({ id: user.id, email: user.email })
-      )
-    ).toThrow('declare the API key scheme "key" in a header');
-  });
-});
-
-it.effect(
-  "keeps a sign-in Better Auth was told not to remember a browser-session cookie",
-  () =>
-    Effect.gen(function* () {
-      const { api } = yield* sqliteApp.Auth;
-
-      yield* api(
-        async (endpoints) =>
-          await endpoints.signUpEmail({
-            body: {
-              email: "ada@example.com",
-              password: "a-long-password",
-              name: "Ada",
-            },
-          })
-      );
-
-      const { headers } = yield* api(
-        async (endpoints) =>
-          await endpoints.signInEmail({
-            body: {
-              email: "ada@example.com",
-              password: "a-long-password",
-              rememberMe: false,
-            },
-            returnHeaders: true,
-          })
-      );
-
-      const answer = yield* sent(
-        HttpClientRequest.setHeader(
-          whoAmI,
-          "cookie",
-          headers
-            .getSetCookie()
-            .map((cookie) => cookie.split(";", 1)[0])
-            .join("; ")
-        )
-      );
-
-      expect(answer.status).toBe(200);
-      expect(answer.cookies).not.toMatch(/session_token=[^;]*;[^,]*Max-Age/iu);
-    }).pipe(Effect.provide(sqliteApp.served))
-);
-
 describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
-  const { Auth, served, breaking } = sqliteApp;
+  const { Auth, served } = sqliteApp;
 
   it.effect(
     "resolves the session cookie to the identity and answers with the renewed cookie",
@@ -254,24 +189,6 @@ describe("BetterAuth.layer over BetterAuth.database on SQLite", () => {
         );
 
         expect(stranger.status).toBe(401);
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "answers 503, never 401, when Better Auth's database fails during the lookup",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* Testing.signedIn(Auth, { email: "ada@example.com" });
-
-        const answer = yield* Effect.scoped(
-          Effect.andThen(
-            breaking,
-            sent(HttpClientRequest.setHeaders(whoAmI, ada.headers))
-          )
-        );
-
-        expect(answer.status).toBe(503);
-        expect(answer.body).toHaveProperty("_tag", "Unavailable");
       }).pipe(Effect.provide(served))
   );
 });

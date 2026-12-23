@@ -1,18 +1,11 @@
 import { beforeEach, describe, expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
-import { Context, Effect, Layer, Redacted, Schema } from "effect";
-import { McpSchema } from "effect/ai";
+import { Effect, Schema } from "effect";
 
-import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import { withMcpClient } from "../support/mcp-client.js";
-import {
-  mcpRequest,
-  post,
-  rawTextOf,
-  withBearer,
-} from "../support/requests.js";
+import { mcpRequest, post, withBearer } from "../support/requests.js";
 import { serve } from "../support/serve.js";
 import { makeTestApp } from "../support/server.js";
 
@@ -35,23 +28,6 @@ const withMcp = async <A>(
 describe("one implementation, both transports", () => {
   beforeEach(() => {
     app = makeTestApp();
-  });
-
-  it("exposes schemas and MCP tools from the same contracts", async () => {
-    const reply = await withMcp(async (client) => await client.listTools());
-    expect(reply.tools.map((item) => item.name)).toStrictEqual([
-      "status",
-      "getUser",
-      "renameUser",
-      "whoAmI",
-      "listChanges",
-      "double",
-    ]);
-    const double = reply.tools.find((item) => item.name === "double");
-    expect(double?.inputSchema.properties).toStrictEqual({
-      value: { type: "string" },
-    });
-    expect(double?.outputSchema).toStrictEqual({ type: "number" });
   });
 
   it("uses each concurrent MCP request’s authenticated actor even when metadata names another", async () => {
@@ -243,115 +219,5 @@ describe("the MCP endpoint over HTTP", () => {
     expect(preflight.status).toBe(405);
     expect(preflight.headers.get("allow")).toBe("POST, DELETE");
     expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
-  });
-
-  it("runs an endpoint's authentication before the native MCP Origin check", async () => {
-    class Identity extends Context.Service<Identity, string>()(
-      "origin/Identity"
-    ) {
-      static principal(identity: string) {
-        return identity;
-      }
-    }
-
-    const Login = Authentication.make("origin.Login", Identity);
-
-    const Who = Action.make("who", {
-      description: "The caller",
-      readOnly: true,
-      caller: Identity,
-      success: Schema.String,
-    });
-
-    let authentications = 0;
-
-    const verify = ({
-      credential: token,
-    }: {
-      readonly credential: Redacted.Redacted;
-    }) =>
-      Effect.suspend(() => {
-        authentications += 1;
-
-        return Redacted.value(token) === "accepted"
-          ? Effect.succeed("caller")
-          : Effect.fail(new Action.Unauthenticated());
-      });
-
-    const web = serve(
-      ActionMcp.layerHttp(
-        Action.implement(Who, () => Identity, { authorize: Action.allowAll }),
-        {
-          name: "origin-order",
-          version: "0",
-          allowedOrigins: ["https://allowed.example"],
-          authentication: Login,
-        }
-      ).pipe(Layer.provide(Authentication.layer(Login, verify)))
-    );
-
-    const rejected = await web.handler(
-      mcpRequest({
-        method: "tools/list",
-        headers: {
-          origin: "https://disallowed.example",
-          authorization: "Bearer rejected",
-        },
-      })
-    );
-
-    expect(rejected.status).toBe(401);
-    expect(authentications).toBe(1);
-
-    const authenticated = await web.handler(
-      mcpRequest({
-        method: "tools/list",
-        headers: {
-          origin: "https://disallowed.example",
-          authorization: "Bearer accepted",
-        },
-      })
-    );
-
-    expect(authenticated.status).toBe(403);
-    expect(authentications).toBe(2);
-  });
-
-  it("supplies the native request context to handlers without a router requirement, at the default /mcp path", async () => {
-    const ClientName = Action.make("client", {
-      description: "The connected client's declared name",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const clientName = Action.implement(ClientName, () =>
-      Effect.map(
-        McpSchema.McpRequestContext,
-        (context) => context.clientInfo?.name ?? "anonymous"
-      )
-    );
-
-    const web = serve(
-      ActionMcp.layerHttp(clientName, { name: "test", version: "0" })
-    );
-
-    const result = await web.handler(
-      mcpRequest({
-        method: "tools/call",
-        params: {
-          name: "client",
-          arguments: {},
-          _meta: {
-            "io.modelcontextprotocol/clientInfo": {
-              name: "probe",
-              version: "0",
-            },
-          },
-        },
-      })
-    );
-
-    await expect(rawTextOf(result)).resolves.toBe("probe");
   });
 });

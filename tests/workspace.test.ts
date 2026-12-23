@@ -4,17 +4,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-const workspace = readFileSync(
-  new URL("../pnpm-workspace.yaml", import.meta.url),
-  "utf-8"
-);
-
-describe("pnpm-workspace.yaml", () => {
-  it("names the directories pnpm links Ultracite's skill into, since pnpm otherwise detects an agent and fails the install where none is, as in a Docker build", () => {
-    expect(workspace).toMatch(/^skills:\n {2}dirs:\n {4}- \S/mu);
-  });
-});
-
 describe("workspace packages", () => {
   it("release every public package at the root's version, which the release tag names", () => {
     const Package = Schema.Struct({

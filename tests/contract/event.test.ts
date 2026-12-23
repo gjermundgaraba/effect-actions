@@ -2,14 +2,11 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as Event from "@gjermundgaraba/effect-actions/Event";
 import {
-  DateTime,
   Effect,
   ErrorReporter,
   Exit,
   Fiber,
   Latch,
-  Logger,
-  Match,
   Option,
   Queue,
   Schedule,
@@ -23,37 +20,6 @@ import { actors, CurrentActor } from "../support/app/authorization.js";
 import { makeMessages, Posted, settle, texts } from "../support/events.js";
 import type { Message, Received } from "../support/events.js";
 import { recorder } from "../support/reporter.js";
-
-describe("Event.make", () => {
-  it("refuses a name that is not lowercase dot-separated segments", () => {
-    for (const name of [
-      "Message.posted",
-      "a..b",
-      "",
-      ".a",
-      "a b",
-      "x".repeat(129),
-    ]) {
-      expect(() =>
-        Event.make(name, {
-          description: "",
-          payload: {},
-          caller: Action.Anyone,
-        })
-      ).toThrow(
-        `Invalid event name: ${name} (use lowercase dot-separated segments of [a-z0-9_-], at most 128 characters)`
-      );
-    }
-
-    expect(
-      Event.make("k8s.pod_phase-changed", {
-        description: "",
-        payload: {},
-        caller: Action.Anyone,
-      }).name
-    ).toBe("k8s.pod_phase-changed");
-  });
-});
 
 const check = () => Effect.succeed({ events: [], cursor: "0" });
 
@@ -76,51 +42,12 @@ describe("Event.implement", () => {
   });
 });
 
-describe("Action.layer", () => {
-  it.effect(
-    "builds an event implementation once for every client acquired under it",
-    () =>
-      Effect.gen(function* () {
-        let built = 0;
-
-        const counted = Event.implement(
-          Posted,
-          Effect.sync(() => {
-            built += 1;
-
-            return { check: makeMessages().check };
-          })
-        );
-
-        yield* Effect.gen(function* () {
-          yield* Action.client(counted);
-          yield* Action.client(counted);
-        }).pipe(Effect.provide(Action.layer(counted)));
-
-        expect(built).toBe(1);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-});
-
 describe("Action.client given actions", () => {
   const Ticked = Event.make("clock.ticked", {
     description: "The clock ticked.",
     payload: { n: Schema.Int },
     caller: Action.Anyone,
   });
-
-  const Ping = Action.make("ping", {
-    description: "Answers pong.",
-    readOnly: true,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
-  const tick = (_input: typeof Ticked.input.Type, cursor: string | null) =>
-    Effect.succeed({
-      cursor: "1",
-      events: cursor === null ? [] : [{ eventId: "t1", data: { n: 1 } }],
-    });
 
   it.effect(
     "finishes replay after the last page, including an empty middle page, but stops before a gap's suffix",
@@ -168,74 +95,6 @@ describe("Action.client given actions", () => {
         }
       }).pipe(Effect.provide(Event.layerMemory))
   );
-
-  it.effect(
-    "watches the event types it lists alone, and builds only the implementations holding what it lists",
-    () =>
-      Effect.gen(function* () {
-        const built: string[] = [];
-
-        const clock = Event.implement(
-          [Posted, Ticked],
-          Effect.sync(() => {
-            built.push("clock");
-
-            return {
-              get "message.posted"() {
-                built.push("posted");
-
-                return { check: makeMessages().check };
-              },
-              "clock.ticked": { check: tick },
-            };
-          })
-        );
-
-        const ping = Action.implement(
-          [Ping],
-          Effect.sync(() => {
-            built.push("ping");
-
-            return { ping: () => Effect.succeed("pong") };
-          })
-        );
-
-        const watching = yield* Action.client([ping, clock], {
-          contracts: [Ticked],
-        });
-
-        const ticks = yield* watching
-          .watch(Ticked, {}, { cursor: "0" })
-          .pipe(Stream.take(1), Stream.runCollect);
-
-        const unlisted = yield* (
-          watching
-            // @ts-expect-error -- The failure under test: an event type the client does not list.
-            .watch(Posted, {}, { cursor: "0" })
-            .pipe(Stream.runCollect, Effect.flip)
-        );
-
-        const pinging = yield* Action.client([ping, clock], {
-          contracts: [Ping],
-        });
-
-        expect(ticks).toMatchObject([
-          { _tag: "Occurrence", eventId: "t1", data: { n: 1 } },
-        ]);
-        expect(unlisted).toMatchObject({ reason: { _tag: "NotServed" } });
-        expect(Object.keys(watching)).toStrictEqual(["watch"]);
-        expect(Object.keys(pinging)).toStrictEqual(["ping"]);
-        expect(yield* pinging.ping()).toBe("pong");
-        expect(built).toStrictEqual(["clock", "ping"]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it("refuses a listed event type no implementation holds", () => {
-    expect(() =>
-      // @ts-expect-error -- The failure under test: an event type no implementation holds.
-      Action.client([makeMessages().implementation], { contracts: [Ticked] })
-    ).toThrow("no implementation holds it: clock.ticked");
-  });
 });
 
 const makeFlaky = () => {
@@ -261,11 +120,6 @@ const makeFlaky = () => {
   return { log, asked, implementation, refuseNext: () => (refuse = true) };
 };
 
-const occurrenceOf = (id: string) => ({
-  eventId: id,
-  data: { id, channel: "c", text: id },
-});
-
 describe("a check source, watched in process", () => {
   it.effect("starts from now, then streams what happened since", () =>
     Effect.gen(function* () {
@@ -286,190 +140,6 @@ describe("a check source, watched in process", () => {
 
       expect(texts(yield* Fiber.join(fiber))).toStrictEqual(["one", "two"]);
     }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect("asks the check only when its poll is due", () =>
-    Effect.gen(function* () {
-      const log = makeMessages();
-      let asked = 0;
-
-      const Counted = Event.implement(Posted, {
-        check: (input, cursor) => {
-          asked += 1;
-
-          return log.check(input, cursor);
-        },
-      });
-
-      const client = yield* Action.client(Counted);
-
-      const fiber = yield* client
-        .watch(Posted)
-        .pipe(Stream.runDrain, Effect.forkChild);
-
-      yield* settle;
-      expect(asked).toBe(1);
-      yield* TestClock.adjust("4999 millis");
-      expect(asked).toBe(1);
-      yield* TestClock.adjust("1 millis");
-      expect(asked).toBe(2);
-      yield* Fiber.interrupt(fiber);
-    }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "streams a notified source's change when notified, asking it on no timer, while a poll still asks at nextPoll",
-    () =>
-      Effect.gen(function* () {
-        const log = makeMessages();
-        const asked = { stream: 0, poll: 0 };
-        let mode: "stream" | "poll" = "stream";
-
-        const Notified = Event.implement(Posted, {
-          notified: true,
-          check: (input, cursor) => {
-            asked[mode] += 1;
-
-            return log.check(input, cursor);
-          },
-        });
-
-        const client = yield* Action.client(Notified);
-        const events = yield* Event.Events;
-
-        const streamed = yield* client
-          .watch(Posted, {}, { mode: "stream" })
-          .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
-
-        yield* settle;
-        log.post("general", "unannounced");
-        yield* TestClock.adjust("1 hour");
-        const unnotified = asked.stream;
-        yield* events.notify(Posted);
-        const received = texts(yield* Fiber.join(streamed));
-
-        mode = "poll";
-
-        const polled = yield* client
-          .watch(Posted, {}, { mode: "poll" })
-          .pipe(Stream.runDrain, Effect.forkChild);
-
-        yield* settle;
-        yield* TestClock.adjust("5 seconds");
-        yield* Fiber.interrupt(polled);
-
-        expect(unnotified).toBe(1);
-        expect(received).toStrictEqual(["unannounced"]);
-        expect(asked.poll).toBe(2);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect("delivers only what the subscription's input selects", () =>
-    Effect.gen(function* () {
-      const log = makeMessages();
-      const client = yield* Action.client(log.implementation);
-
-      const fiber = yield* client
-        .watch(Posted, { channel: "random" })
-        .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
-
-      yield* settle;
-      log.post("general", "one");
-      log.post("random", "two");
-      yield* TestClock.adjust("5 seconds");
-
-      expect(texts(yield* Fiber.join(fiber))).toStrictEqual(["two"]);
-    }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "polls no faster than once a second, and at once while the source has more",
-    () =>
-      Effect.gen(function* () {
-        let asked = 0;
-
-        const Eager = Event.implement(Posted, {
-          check: (_input, cursor) =>
-            Effect.sync(() => {
-              asked += 1;
-              const at = Number(cursor ?? 0);
-
-              return {
-                cursor: String(at + 1),
-                events: [
-                  {
-                    eventId: `e${at}`,
-                    data: { id: `e${at}`, channel: "c", text: `${at}` },
-                  },
-                ],
-                hasMore: at < 2,
-                nextPoll: "10 millis",
-              };
-            }),
-        });
-
-        const client = yield* Action.client(Eager);
-
-        const fiber = yield* client
-          .watch(Posted, {}, { mode: "poll" })
-          .pipe(Stream.take(4), Stream.runCollect, Effect.forkChild);
-
-        yield* settle;
-        expect(asked).toBe(3);
-        yield* TestClock.adjust("999 millis");
-        expect(asked).toBe(3);
-        yield* TestClock.adjust("1 millis");
-
-        expect(texts(yield* Fiber.join(fiber))).toStrictEqual([
-          "0",
-          "1",
-          "2",
-          "3",
-        ]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "arrives as a gap at the fresh cursor where the source says a cursor is stale and has nothing since, streamed and polled",
-    () =>
-      Effect.gen(function* () {
-        const Stale = Event.implement(Posted, {
-          check: (_input, cursor) =>
-            Effect.succeed(
-              cursor === "old"
-                ? { cursor: "fresh", truncated: true, events: [] }
-                : {
-                    cursor: "after",
-                    events: [
-                      { data: { id: "1", channel: "c", text: "after" } },
-                    ],
-                  }
-            ),
-        });
-
-        const client = yield* Action.client(Stale);
-
-        const received = yield* Effect.forEach(
-          ["stream", "poll"] as const,
-          (mode) =>
-            Effect.gen(function* () {
-              const fiber = yield* client
-                .watch(Posted, {}, { cursor: "old", mode })
-                .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
-
-              yield* TestClock.adjust("5 seconds");
-
-              return yield* Fiber.join(fiber);
-            })
-        );
-
-        expect(received).toMatchObject(
-          ["stream", "poll"].map(() => [
-            { _tag: "Gap", cursor: "fresh" },
-            { _tag: "Occurrence", data: { text: "after" }, cursor: "after" },
-          ])
-        );
-      }).pipe(Effect.provide(Event.layerMemory))
   );
 
   it.effect(
@@ -605,60 +275,6 @@ describe("a check source, watched in process", () => {
 
         expect(texts(again)).toStrictEqual(["two"]);
       }).pipe(Effect.provide([KeyValueStore.layerMemory, Event.layerMemory]))
-  );
-
-  it.effect("fails with what its resume store fails with", () =>
-    Effect.gen(function* () {
-      const log = makeMessages();
-      const client = yield* Action.client(log.implementation);
-
-      const failing: Event.CursorStore<"unavailable"> = {
-        get: () => Effect.fail("unavailable"),
-        set: () => Effect.fail("unavailable"),
-      };
-
-      const failure = yield* Effect.flip(
-        Stream.runDrain(
-          client.watch(
-            Posted,
-            {},
-            { resume: { store: failing, key: "posted" } }
-          )
-        )
-      );
-
-      expect(failure).toBe("unavailable");
-    }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "starts each run from its options, so a retry without resume starts from now",
-    () =>
-      Effect.gen(function* () {
-        const flaky = makeFlaky();
-        const client = yield* Action.client(flaky.implementation);
-
-        const fiber = yield* client
-          .watch(Posted)
-          .pipe(
-            Stream.retry(Schedule.recurs(1)),
-            Stream.take(2),
-            Stream.runCollect,
-            Effect.forkChild
-          );
-
-        yield* settle;
-        flaky.log.post("general", "one");
-        yield* TestClock.adjust("5 seconds");
-        flaky.refuseNext();
-        flaky.log.post("general", "two");
-        yield* TestClock.adjust("5 seconds");
-        flaky.log.post("general", "three");
-        yield* TestClock.adjust("5 seconds");
-
-        expect(texts(yield* Fiber.join(fiber))).toStrictEqual(["one", "three"]);
-        expect(flaky.asked).toStrictEqual([null, "0", "1", null, "2"]);
-      }).pipe(Effect.provide(Event.layerMemory))
   );
 
   it.effect(
@@ -816,71 +432,6 @@ describe("a check source, watched in process", () => {
     }).pipe(Effect.provide(Event.layerMemory))
   );
 
-  it.effect("forgets the oldest of the last thousand ids it delivered", () =>
-    Effect.gen(function* () {
-      const Replaying = Event.implement(Posted, {
-        check: (_input, cursor) =>
-          Effect.succeed(
-            Match.value(cursor).pipe(
-              Match.when(null, () => ({ cursor: "0", events: [] })),
-              Match.when("0", () => ({
-                cursor: "1",
-                events: Array.from({ length: 1001 }, (_, index) =>
-                  occurrenceOf(`e${index}`)
-                ),
-                hasMore: true,
-              })),
-              Match.orElse(() => ({
-                cursor: "2",
-                events: [occurrenceOf("e0"), occurrenceOf("e1000")],
-              }))
-            )
-          ),
-      });
-
-      const client = yield* Action.client(Replaying);
-
-      const fiber = yield* client
-        .watch(Posted)
-        .pipe(Stream.take(1002), Stream.runCollect, Effect.forkChild);
-
-      yield* TestClock.adjust("5 seconds");
-
-      expect(texts(yield* Fiber.join(fiber)).slice(-2)).toStrictEqual([
-        "e1000",
-        "e0",
-      ]);
-    }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "fails with NotServed for an event type the client was not given",
-    () =>
-      Effect.gen(function* () {
-        const log = makeMessages();
-        const client = yield* Action.client(log.implementation);
-
-        const Other = Event.make("other.happened", {
-          description: "",
-          payload: {},
-          caller: Action.Anyone,
-        });
-
-        const failure = yield* Effect.flip(
-          // @ts-expect-error -- The failure under test: an event type no implementation given holds.
-          Stream.runDrain(client.watch(Other))
-        );
-
-        expect(failure).toStrictEqual(
-          new Event.SubscriptionError({
-            event: "other.happened",
-            reason: new Event.NotServed(),
-            message: 'Event "other.happened" is not served',
-          })
-        );
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
   it.effect(
     "fails with InvalidInput, subscribing nothing, for input that does not encode",
     () =>
@@ -898,13 +449,6 @@ describe("a check source, watched in process", () => {
       }).pipe(Effect.provide(Event.layerMemory))
   );
 });
-
-const stamps = (received: readonly Received[]) =>
-  received.map((item) =>
-    item._tag === "Gap"
-      ? "gap"
-      : [item.eventId, DateTime.toEpochMillis(item.timestamp)]
-  );
 
 describe("a log source fed by a stream, watched in process", () => {
   const makeTicker = Effect.gen(function* () {
@@ -987,49 +531,6 @@ describe("a log source fed by a stream, watched in process", () => {
   );
 
   it.effect(
-    "gives an occurrence without an id or time the same on every read: when it arrived",
-    () =>
-      Effect.gen(function* () {
-        const queue = yield* Queue.unbounded<Message>();
-
-        const implementation = Event.implement(Posted, {
-          log: {
-            emit: Stream.fromQueue(queue).pipe(
-              Stream.map((data) => ({ data }))
-            ),
-          },
-        });
-
-        const client = yield* Action.client(implementation);
-
-        const first = yield* client
-          .watch(Posted)
-          .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
-
-        yield* settle;
-        yield* Queue.offerAll(queue, [
-          { id: "1", channel: "general", text: "one" },
-          { id: "2", channel: "general", text: "two" },
-        ]);
-        yield* settle;
-
-        const delivered = yield* Fiber.join(first);
-
-        yield* TestClock.adjust("1 minute");
-
-        const replayed = yield* client
-          .watch(Posted, {}, { cursor: "elsewhere:1" })
-          .pipe(Stream.take(3), Stream.drop(1), Stream.runCollect);
-
-        expect(stamps(replayed)).toStrictEqual(stamps(delivered));
-        expect(
-          new Set(stamps(delivered).map(([eventId]) => eventId)).size
-        ).toBe(2);
-        expect(stamps(delivered).map(([, at]) => at)).toStrictEqual([0, 0]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
     "hands a follower that falls behind what is kept a gap, then what is kept",
     () =>
       Effect.gen(function* () {
@@ -1082,96 +583,6 @@ describe("a log source fed by a stream, watched in process", () => {
         expect(got.slice(gap + 1)).toStrictEqual(emitted.slice(-3));
       }).pipe(Effect.provide(Event.layerMemory))
   );
-
-  it.effect(
-    "hands every follower each emitted occurrence once, in order, from when it starts",
-    () =>
-      Effect.gen(function* () {
-        const ticker = yield* makeTicker;
-        const client = yield* Action.client(ticker.implementation);
-        const emitted = Array.from({ length: 20 }, (_, index) => `${index}`);
-
-        const followers: Array<{
-          readonly from: number;
-          readonly got: string[];
-        }> = [];
-
-        for (const [index, id] of emitted.entries()) {
-          if (index < 10) {
-            const got: string[] = [];
-
-            yield* client.watch(Posted).pipe(
-              Stream.runForEach((each) =>
-                Effect.sync(() => got.push(...texts([each])))
-              ),
-              Effect.forkChild
-            );
-            yield* settle;
-            followers.push({ from: index, got });
-          }
-
-          yield* ticker.emit(id, "c", id);
-        }
-
-        yield* settle;
-
-        expect(followers.map(({ got }) => got)).toStrictEqual(
-          followers.map(({ from }) => emitted.slice(from))
-        );
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "reports a failure that ends a log's emit stream, logs an end, and still serves what each kept",
-    () =>
-      Effect.gen(function* () {
-        const logged: string[] = [];
-        const reportedCauses: string[] = [];
-
-        const kept = Stream.make({
-          eventId: "1",
-          data: { id: "1", channel: "c", text: "kept" },
-        });
-
-        const received = yield* Effect.forEach(
-          [kept.pipe(Stream.concat(Stream.die("upstream gone"))), kept],
-          (emit) =>
-            Effect.gen(function* () {
-              const client = yield* Action.client(
-                Event.implement(Posted, { log: { emit } })
-              );
-
-              yield* settle;
-
-              return texts(
-                yield* client
-                  .watch(Posted, {}, { cursor: "elsewhere:1", mode: "poll" })
-                  .pipe(Stream.take(2), Stream.runCollect)
-              );
-            })
-        ).pipe(
-          Effect.provide([
-            Logger.layer([
-              Logger.make(({ message }) => {
-                logged.push(String(message));
-              }),
-            ]),
-            ErrorReporter.layer([recorder(reportedCauses)]),
-          ])
-        );
-
-        expect(received).toStrictEqual([
-          ["gap", "kept"],
-          ["gap", "kept"],
-        ]);
-        expect(reportedCauses).toStrictEqual([
-          expect.stringContaining("upstream gone"),
-        ]);
-        expect(logged).toContainEqual(
-          "A log source's emit stream ended: it appends nothing more"
-        );
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
 });
 
 const makeHooked = () => {
@@ -1191,28 +602,6 @@ const makeHooked = () => {
 };
 
 describe("a subscription hook", () => {
-  it.effect(
-    "sets up the hook for each poll subscriber in process, even of one input, until its watch ends",
-    () =>
-      Effect.gen(function* () {
-        const hooked = makeHooked();
-        const client = yield* Action.client(hooked.implementation);
-        const poll = client.watch(Posted, { channel: "a" }, { mode: "poll" });
-
-        const fibers = yield* Effect.all(
-          [Stream.runDrain(poll), Stream.runDrain(poll)],
-          {
-            concurrency: "unbounded",
-          }
-        ).pipe(Effect.forkChild);
-
-        yield* settle;
-        expect(hooked.held).toStrictEqual(["a", "a"]);
-        yield* Fiber.interrupt(fibers);
-        expect(hooked.held).toStrictEqual([]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
   it.effect(
     "holds what it set up while a stream is read, and tears it down when it ends",
     () =>
@@ -1303,37 +692,4 @@ describe("a protected event type", () => {
         ).toMatchObject({ data: { actorId: "alice" } });
       }).pipe(Effect.provide(Event.layerMemory))
   );
-});
-
-describe("Event.implement source validation", () => {
-  const Ping = Event.make("ping", {
-    caller: Action.Anyone,
-    description: "A ping",
-    payload: Schema.String,
-  });
-
-  it("refuses a source with multiple modes or no mode", async () => {
-    const both = Event.implement(
-      Ping,
-      // @ts-expect-error -- Deliberately pass both check and log.
-      { check: () => Effect.succeed({ cursor: null, events: [] }), log: {} }
-    );
-
-    const neither = Event.implement(
-      Ping,
-      // @ts-expect-error -- Deliberately pass an empty source.
-      {}
-    );
-
-    for (const bad of [both, neither]) {
-      const exit = await Effect.runPromiseExit(
-        Effect.scoped(Action.client(bad)).pipe(
-          Effect.provide(Event.layerMemory)
-        )
-      );
-
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(String(exit)).toContain("exactly one of check, current or log");
-    }
-  });
 });

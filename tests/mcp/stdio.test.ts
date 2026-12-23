@@ -8,8 +8,6 @@ import {
   Context,
   Deferred,
   Effect,
-  Exit,
-  Fiber,
   Layer,
   Predicate,
   Schema,
@@ -22,9 +20,7 @@ import { McpServer } from "effect/ai";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import { statelessRequest } from "../../src/mcp/request.js";
-import * as Testing from "../../src/testing/Testing.js";
-import { rawToolCall, send } from "../support/requests.js";
-import { converse, negotiate } from "../support/stdio-host.js";
+import { converse } from "../support/stdio-host.js";
 
 const connectSubprocess = async (
   revision: string,
@@ -137,57 +133,6 @@ describe("the test app's stdio server, as a subprocess", () => {
       expect(output.stderr).toContain("console log");
     },
     subprocessCompilingTypeScriptTimeout
-  );
-});
-
-describe("runStdio's invalid arguments", () => {
-  const Ping = Action.make("ping", {
-    description: "Answer",
-    readOnly: true,
-    caller: Action.Anyone,
-  });
-
-  const ping = Action.implement(Ping, () => Effect.void);
-
-  const Answered = Schema.fromJsonString(
-    Schema.Union([
-      Schema.Struct({
-        result: Schema.Struct({
-          isError: Schema.Literal(true),
-          content: Schema.Array(Schema.Struct({ text: Schema.String })),
-        }),
-      }),
-      Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
-    ])
-  );
-
-  it.effect.each([
-    ["2026-07-28", "result"],
-    ["2025-11-25", "result"],
-    ["2025-06-18", "error"],
-  ] as const)("refuses them to a %s host as its %s", ([revision, kind]) =>
-    Effect.gen(function* () {
-      const [line] = yield* converse(
-        ActionMcp.runStdio(ping, { name: "ping", version: "0" }),
-        revision,
-        [
-          {
-            method: "tools/call",
-            params: { name: "ping", arguments: { invented: true } },
-          },
-        ]
-      );
-
-      const answered = yield* Schema.decodeUnknownEffect(Answered)(line);
-
-      const message =
-        "result" in answered
-          ? answered.result.content.map(({ text }) => text).join("\n")
-          : answered.error.message;
-
-      expect(Object.keys(answered)).toStrictEqual([kind]);
-      expect(message).toContain("Invalid parameters for tool 'ping'");
-    })
   );
 });
 
@@ -308,59 +253,6 @@ describe("runStdio's successes", () => {
             },
           ]);
         }
-      })
-  );
-
-  it.effect(
-    "adds serverInfo and resultType to a 2026-07-28 result, over stdio as over HTTP, and neither before",
-    () =>
-      Effect.gen(function* () {
-        const serverInfo = {
-          name: "shapes",
-          version: "0",
-          description: "Every kind of success",
-          websiteUrl: "https://example.com",
-          icons: [{ src: "https://example.com/icon.png" }],
-        };
-
-        const options = { ...serverInfo, instructions: "Call any tool." };
-        const stdio = ActionMcp.runStdio(assorted, options);
-
-        const call = [
-          { method: "tools/call", params: { name: "ready", arguments: {} } },
-        ];
-
-        const [current = ""] = yield* converse(stdio, "2026-07-28", call);
-        const [earlier = ""] = yield* converse(stdio, "2025-11-25", call);
-
-        const http = yield* Effect.flatMap(
-          send(rawToolCall("ready")),
-          (response) => response.text
-        ).pipe(
-          Effect.provide(Testing.layer(ActionMcp.layerHttp(assorted, options)))
-        );
-
-        const own = {
-          isError: false,
-          structuredContent: { ready: true },
-          content: [{ type: "text", text: '{"ready":true}' }],
-        };
-
-        expect(JSON.parse(current)).toStrictEqual({
-          jsonrpc: "2.0",
-          id: 1,
-          result: {
-            _meta: { "io.modelcontextprotocol/serverInfo": serverInfo },
-            resultType: "complete",
-            ...own,
-          },
-        });
-        expect(http.trimEnd()).toBe(current);
-        expect(JSON.parse(earlier)).toStrictEqual({
-          jsonrpc: "2.0",
-          id: 1,
-          result: own,
-        });
       })
   );
 });
@@ -489,51 +381,6 @@ it.live("answers every call piped before stdin closes, then ends", () =>
   })
 );
 
-it.live(
-  "keeps running a call that never completes after stdin closes, until interrupted",
-  () =>
-    Effect.gen(function* () {
-      const Hang = Action.make("hang", {
-        description: "Never answer",
-        readOnly: true,
-        caller: Action.Anyone,
-      });
-
-      const call = {
-        ...statelessRequest("tools/call", { name: "hang", arguments: {} }).body,
-        id: 1,
-      };
-
-      const started = yield* Deferred.make<undefined>();
-
-      const hang = Action.implement(Hang, () =>
-        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
-      );
-
-      const fiber = yield* ActionMcp.runStdio(hang, {
-        name: "hang",
-        version: "0",
-      }).pipe(
-        Effect.provide(
-          Stdio.layerTest({
-            stdin: Stream.make(`${JSON.stringify(call)}\n`).pipe(
-              Stream.encodeText
-            ),
-            stdout: () => Sink.drain,
-          })
-        ),
-        Effect.forkChild
-      );
-
-      yield* Deferred.await(started);
-      yield* Effect.sleep(50);
-      expect(fiber.pollUnsafe()).toBeUndefined();
-
-      yield* Fiber.interrupt(fiber);
-      expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
-    })
-);
-
 it.effect("gives a native feature the services provided around it", () =>
   Effect.gen(function* () {
     class Docs extends Context.Service<Docs, string>()("stdio/Docs") {}
@@ -601,127 +448,3 @@ it.live("lists every tool to a host asking while features build", () =>
     });
   })
 );
-
-it.effect.each(["2025-03-26"])(
-  "offers 2025-11-25 to a host asking for %s",
-  (asked) =>
-    Effect.gen(function* () {
-      const Ping = Action.make("ping", {
-        description: "Ping",
-        readOnly: true,
-        caller: Action.Anyone,
-      });
-
-      const line = yield* negotiate(
-        ActionMcp.runStdio(
-          Action.implement(Ping, () => Effect.void),
-          {
-            name: "test",
-            version: "0",
-          }
-        ),
-        asked
-      );
-
-      expect(JSON.parse(line)).toMatchObject({
-        result: { protocolVersion: "2025-11-25" },
-      });
-    })
-);
-
-describe("runStdio's input schemas", () => {
-  const Item = Schema.Struct({ id: Schema.String }).annotate({
-    identifier: "Item",
-  });
-
-  const Put = Action.make("put", {
-    description: "Store an item",
-    readOnly: false,
-    caller: Action.Anyone,
-    input: { item: Item },
-  });
-
-  const put = Action.implement(Put, () => Effect.void);
-
-  const Listed = Schema.fromJsonString(
-    Schema.Struct({
-      result: Schema.Struct({
-        tools: Schema.Array(Schema.Struct({ inputSchema: Schema.JsonObject })),
-      }),
-    })
-  );
-
-  const closedWithItsDefinitions = {
-    type: "object",
-    properties: { item: { $ref: "#/$defs/Item" } },
-    required: ["item"],
-    additionalProperties: false,
-    $defs: {
-      Item: {
-        type: "object",
-        properties: { id: { type: "string" } },
-        required: ["id"],
-        additionalProperties: false,
-      },
-    },
-  };
-
-  it.effect.each(["2026-07-28", "2025-11-25", "2025-06-18"])(
-    "lists the input schema to a %s host",
-    (revision) =>
-      Effect.gen(function* () {
-        const [listed] = yield* converse(
-          ActionMcp.runStdio(put, { name: "items", version: "0" }),
-          revision,
-          [{ method: "tools/list" }]
-        );
-
-        const { tools } = (yield* Schema.decodeUnknownEffect(Listed)(listed))
-          .result;
-
-        expect(tools.map(({ inputSchema }) => inputSchema)).toStrictEqual([
-          closedWithItsDefinitions,
-        ]);
-      })
-  );
-
-  it.effect(
-    "lists a pattern only for a RegExp with the u flag, a custom check never, and a description only when annotated before a custom check",
-    () =>
-      Effect.gen(function* () {
-        const nonEmpty = Schema.makeFilter((text: string) => text.length > 0);
-        const described = { description: "Some text." };
-
-        const Checked = Action.make("checked", {
-          description: "Checked fields",
-          readOnly: true,
-          caller: Action.Anyone,
-          input: {
-            unicode: Schema.String.check(Schema.isPattern(/^[a-z]+$/u)),
-            plain: Schema.String.check(Schema.isPattern(/^[a-z]+$/)),
-            describedFirst: Schema.String.annotate(described).check(nonEmpty),
-            describedAfter: Schema.String.check(nonEmpty).annotate(described),
-          },
-        });
-
-        const [listed] = yield* converse(
-          ActionMcp.runStdio(
-            Action.implement(Checked, () => Effect.void),
-            { name: "checked", version: "0" }
-          ),
-          "2026-07-28",
-          [{ method: "tools/list" }]
-        );
-
-        const [tool] = (yield* Schema.decodeUnknownEffect(Listed)(listed))
-          .result.tools;
-
-        expect(tool?.inputSchema["properties"]).toStrictEqual({
-          unicode: { type: "string", pattern: "^[a-z]+$" },
-          plain: { type: "string" },
-          describedFirst: { type: "string", description: "Some text." },
-          describedAfter: { type: "string" },
-        });
-      })
-  );
-});

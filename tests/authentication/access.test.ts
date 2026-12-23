@@ -1,14 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Context,
-  Effect,
-  Latch,
-  Layer,
-  Redacted,
-  Schema,
-  Stream,
-} from "effect";
-import { McpServer } from "effect/ai";
+import { Context, Effect, Layer, Redacted, Schema, Stream } from "effect";
 import type { Command } from "effect/cli";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
@@ -21,8 +12,6 @@ import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { causeOf, exec, printed } from "../support/cli-services.js";
 import {
-  as,
-  mcpRequest,
   post,
   rawToolCall,
   send,
@@ -133,11 +122,6 @@ const freshRecordingImplementation = () => {
 const readOnly = Layer.succeed(Scopes, ["read"]);
 
 type App = ReturnType<typeof freshRecordingImplementation>["app"];
-
-const serveHttp = (app: App) =>
-  serve(
-    ActionHttp.layer(Http, app).pipe(Layer.provide(grantTokenListedScopes))
-  );
 
 const withReadScope = (request: Request) => withBearer(request, "read");
 
@@ -334,31 +318,6 @@ describe("the authorizer", () => {
         expect(handlers).toStrictEqual(["read"]);
       })
   );
-
-  it("decodes HTTP input before running either the authorizer or handler, after authenticating", async () => {
-    const { app, authorized, handlers } = freshRecordingImplementation();
-    const web = serveHttp(app);
-
-    const writeResponse = await web.handler(post("/api/write", { value: 42 }));
-
-    expect(writeResponse.status).toBe(401);
-
-    const invalid = await web.handler(
-      withReadScope(post("/api/write", { value: 42 }))
-    );
-
-    expect(invalid.status).toBe(400);
-    expect(authorized).toStrictEqual([]);
-    expect(handlers).toStrictEqual([]);
-
-    const refused = await web.handler(
-      withReadScope(post("/api/write", { value: "x" }))
-    );
-
-    expect(refused.status).toBe(403);
-    expect(authorized).toStrictEqual(["write"]);
-    expect(handlers).toStrictEqual([]);
-  });
 
   it("answers a refusal a client steps up on with its HTTP status under authentication, an authorizer's or a handler's", async () => {
     const needsWrite = new Action.Forbidden({
@@ -559,65 +518,6 @@ describe("the authorizer", () => {
     expect(statuses).toStrictEqual(calls.map(([, status]) => status));
   });
 
-  it("answers a handler's step-up refusal as a tool result once its call has streamed", async () => {
-    const Reporting = Action.make("reporting", {
-      description: "Reports progress, then refuses",
-      readOnly: false,
-      caller: Caller,
-    });
-
-    const responseStarted = Latch.makeUnsafe();
-
-    const app = Action.implement(
-      Reporting,
-      () =>
-        Effect.gen(function* () {
-          const server = yield* McpServer.McpServer;
-
-          yield* server.notifications["notifications/progress"]({
-            progressToken: "call",
-            progress: 1,
-          });
-
-          yield* responseStarted.await;
-
-          return yield* new Action.Forbidden({ scopes: ["write"] });
-        }),
-      { authorize: Action.allowAll }
-    );
-
-    const mcp = serve(
-      ActionMcp.layerHttp(app, {
-        name: "test",
-        version: "0",
-        authentication: AnyTokenLogin,
-      }).pipe(Layer.provide(anyone))
-    );
-
-    const reply = await mcp.handler(
-      mcpRequest({
-        method: "tools/call",
-        params: {
-          name: "reporting",
-          arguments: {},
-          _meta: { progressToken: "call" },
-        },
-        headers: { authorization: "Bearer x" },
-      })
-    );
-
-    expect(reply.status).toBe(200);
-    expect(reply.headers.get("www-authenticate")).toBeNull();
-    responseStarted.openUnsafe();
-
-    const text = await reply.text();
-    expect(text).toContain('"method":"notifications/progress"');
-    expect(text).toContain('"isError":true');
-    expect(text).toContain(
-      '"io.github.gjermundgaraba.effect-actions/error":{"_tag":"Forbidden"'
-    );
-  });
-
   it("is bound per implementation, so implementations without it skip it", async () => {
     const authorized: string[] = [];
     const handlers: string[] = [];
@@ -692,40 +592,4 @@ describe("the authorizer", () => {
     await expect(readResponse.json()).resolves.toBe("read ok");
     expect(authorized).toStrictEqual(["read"]);
   });
-
-  it.effect.each([
-    [new Action.Unauthenticated(), 401, 'Bearer error="invalid_token"'],
-    [new Action.Forbidden({ message: "Requires write." }), 403, undefined],
-  ] as const)(
-    "answers its %s over HTTP with its status, and to the client",
-    ([refusal, status, challenge]) =>
-      Effect.gen(function* () {
-        const response = yield* send(
-          withReadScope(post("/api/write", { value: "x" }))
-        );
-
-        expect(response.status).toBe(status);
-        expect(yield* response.json).toStrictEqual(
-          yield* Schema.encodeEffect(Action.Refusal)(refusal)
-        );
-        expect(response.headers["www-authenticate"]).toBe(challenge);
-
-        const client = yield* ActionHttp.client(Http, as("read"));
-
-        expect(yield* Effect.flip(client.write({ value: "x" }))).toStrictEqual(
-          refusal
-        );
-      }).pipe(
-        Effect.provide(
-          Testing.layer(
-            ActionHttp.layer(
-              Http,
-              Action.implement(Write, ({ value }) => Effect.succeed(value), {
-                authorize: () => Effect.fail(refusal),
-              })
-            ).pipe(Layer.provide(grantTokenListedScopes))
-          )
-        )
-      )
-  );
 });

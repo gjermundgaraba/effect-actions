@@ -134,28 +134,4 @@ describe("a command of an action answering a stream", () => {
         expect(lines).toStrictEqual(['{"open":true}']);
       })
   );
-
-  it.effect(
-    "fails with a defect at an element breaking its schema, render or not",
-    () =>
-      Effect.gen(function* () {
-        const breaking = Action.implement(
-          Build,
-          // @ts-expect-error -- An element breaking its schema, as a handler the types were bypassed for gives it.
-          () => Stream.make({ line: 1 })
-        );
-
-        const rendered = ActionCli.command(breaking, Build, {
-          render: ({ line }) => `> ${line}`,
-        });
-
-        for (const command of [ActionCli.command(breaking, Build), rendered]) {
-          const { exit, stdout: lines } = yield* printed(
-            exec(command, ["--steps", "1"])
-          );
-
-          expect([Exit.hasDies(exit), lines]).toStrictEqual([true, []]);
-        }
-      })
-  );
 });

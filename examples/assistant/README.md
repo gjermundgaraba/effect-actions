@@ -45,7 +45,6 @@ src/
 test/
 ├── tasks/               the implementation in process, with Action.client
 ├── platform/            the file store, on a file of the test's own
-├── identity/            the authorizer: a caller per call, the permission store once
 ├── toolkit.test.ts      a tool call, approvals, an approved call still authorized
 └── commands.test.ts     the commands run in memory: syntax and output
 ```
