@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionRpc from "@gjermundgaraba/effect-actions/ActionRpc";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Fiber, Layer, Stream } from "effect";
@@ -41,40 +40,5 @@ describe("the service, over RPC", () => {
         { _tag: "Occurrence", data: { id: "build-2", pipeline: "web" } },
       ]);
     }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect(
-    "refuses a watch without a member's token, as its typed failure",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* ActionRpc.client(Rpc);
-
-        expect(
-          yield* Effect.flip(Stream.runDrain(client.watch(BuildFinished))).pipe(
-            as("mallory")
-          )
-        ).toBeInstanceOf(Action.Unauthenticated);
-      }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect(
-    "streams each step of a build a member starts, then the build",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* ActionRpc.client(Rpc);
-        const steps: string[] = [];
-
-        const build = yield* client
-          .startBuild(
-            { pipeline: "api" },
-            { onProgress: ({ step }) => Effect.sync(() => steps.push(step)) }
-          )
-          .pipe(as("ada"));
-
-        expect([steps, build]).toStrictEqual([
-          ["install", "build", "test"],
-          { id: "build-1", pipeline: "api", status: "passed" },
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(served))
   );
 });

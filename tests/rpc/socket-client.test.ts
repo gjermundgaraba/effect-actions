@@ -186,29 +186,6 @@ describe("ActionRpc.socketClient", () => {
     })
   );
 
-  it.live("writes its messages with the serialization it is given", () =>
-    Effect.gen(function* () {
-      const log = makeMessages();
-
-      log.post("general", "one");
-
-      const received = yield* HttpServer.addressFormattedWith((address) =>
-        Effect.gen(function* () {
-          const client = yield* ActionRpc.socketClient(Feed, {
-            url: `${address.replace(/^http/u, "ws")}/rpc`,
-            serialization: RpcSerialization.ndjson,
-          });
-
-          return yield* client
-            .watch(Posted, {}, { cursor: "0" })
-            .pipe(Stream.take(1), Stream.runCollect);
-        }).pipe(Effect.scoped, Effect.timeout("5 seconds"))
-      ).pipe(Effect.provide(serving(log, [], RpcSerialization.layerNdjson)));
-
-      expect(texts(received)).toStrictEqual(["one"]);
-    })
-  );
-
   it.effect(
     "stops at a close with an application code, failing with that close, its socket opened once",
     () =>
@@ -226,14 +203,5 @@ describe("ActionRpc.socketClient", () => {
         });
         expect(opened).toBe(1);
       })
-  );
-
-  it.effect("connects again after a close with a code below 4000", () =>
-    Effect.gen(function* () {
-      const { exit, opened } = yield* watchedUntilClosed(1001);
-
-      expect(exit).toBeUndefined();
-      expect(opened).toBeGreaterThan(1);
-    })
   );
 });

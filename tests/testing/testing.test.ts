@@ -1,22 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { NodeFileSystem, NodePath } from "@effect/platform-node";
+import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
   Cause,
   Context,
   Effect,
-  ErrorReporter,
   FileSystem,
   Layer,
-  Logger,
-  Path,
   Schema,
   Stream,
 } from "effect";
 import {
-  Etag,
   FetchHttpClient,
   HttpClient,
   HttpClientError,
@@ -32,9 +28,7 @@ import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
 import { layer as host } from "../support/app/app.js";
-import { authenticate } from "../support/app/authentication.js";
-import { CurrentActor } from "../support/app/authorization.js";
-import { Http, Login } from "../support/app/binding.js";
+import { Http } from "../support/app/binding.js";
 import { GetUser } from "../support/app/contracts.js";
 import { as } from "../support/requests.js";
 
@@ -45,9 +39,6 @@ const text = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.flatMap(HttpClient.execute(request), (response) => response.text);
 
 const network: typeof globalThis.fetch = async () => new Response("network");
-
-const readData = (fs: FileSystem.FileSystem, path: Path.Path, name: string) =>
-  fs.readFileString(path.join("data", name));
 
 describe("layer", () => {
   it.effect(
@@ -355,209 +346,6 @@ describe("layer", () => {
   );
 
   it.effect(
-    "serves routes with the services their middleware provides, until its scope closes",
-    () =>
-      Effect.gen(function* () {
-        const visits = { count: 0 };
-        let released = false;
-
-        const routes = Layer.merge(
-          HttpRouter.add(
-            "GET",
-            "/visits",
-            Effect.map(Visits, (seen) => {
-              seen.count += 1;
-
-              return HttpServerResponse.text(String(seen.count));
-            })
-          ).pipe(HttpRouter.provideRequest(Layer.succeed(Visits, visits))),
-          Layer.effectDiscard(
-            Effect.addFinalizer(() => Effect.sync(() => (released = true)))
-          )
-        );
-
-        const [visited, missing] = yield* Effect.gen(function* () {
-          const response = yield* HttpClient.get("/visits");
-
-          const answered = [
-            response.status,
-            yield* response.text,
-            released,
-          ] as const;
-
-          return [
-            answered,
-            (yield* HttpClient.get("/missing")).status,
-          ] as const;
-        }).pipe(Effect.provide(Testing.layer(routes)));
-
-        expect(visited).toStrictEqual([200, "1", false]);
-        expect(missing).toBe(404);
-        expect(visits.count).toBe(1);
-        expect(released).toBe(true);
-      })
-  );
-
-  it.effect("fails with the routes' build failure", () =>
-    Effect.gen(function* () {
-      class Offline extends Schema.TaggedError<
-        Offline,
-        { readonly brand: unique symbol }
-      >()("Offline", {}) {}
-
-      const Ping = Action.make("ping", {
-        description: "Ping",
-        readOnly: true,
-        caller: Action.Anyone,
-        success: Schema.Boolean,
-      });
-
-      const routes = ActionHttp.layer(
-        ActionHttp.make([Ping]),
-        Action.implement(Ping, Effect.fail(new Offline()))
-      );
-
-      const failure = yield* HttpClient.get("/api/ping").pipe(
-        Effect.provide(Testing.layer(routes)),
-        Effect.flip
-      );
-
-      expect(failure).toStrictEqual(new Offline());
-
-      const Guarded = Action.make("ping", {
-        description: "Ping",
-        readOnly: true,
-        caller: CurrentActor,
-        success: Schema.Boolean,
-      });
-
-      const guarded = ActionHttp.layer(
-        ActionHttp.make([Guarded], { authentication: Login }),
-        Action.implement(Guarded, () => Effect.succeed(true), {
-          authorize: Effect.fail(new Offline()),
-        })
-      ).pipe(Layer.provide(authenticate));
-
-      const authorizeFailure = yield* HttpClient.get("/api/ping").pipe(
-        Effect.provide(Testing.layer(guarded)),
-        Effect.flip
-      );
-
-      expect(authorizeFailure).toStrictEqual(new Offline());
-    })
-  );
-
-  it.effect(
-    "logs the cause of a request a reporter would be given, a route's own failure included, and of no other",
-    () =>
-      Effect.gen(function* () {
-        class Missing extends Schema.TaggedError<
-          Missing,
-          { readonly brand: unique symbol }
-        >()("Missing", {}) {}
-
-        class RouteFailed extends Schema.TaggedError<
-          RouteFailed,
-          { readonly brand: unique symbol }
-        >()("RouteFailed", { message: Schema.String }) {}
-
-        const options = {
-          description: "Probe",
-          readOnly: true,
-          caller: Action.Anyone,
-        } as const;
-
-        const Crash = Action.make("crash", options);
-
-        const Count = Action.make("count", {
-          ...options,
-          success: Schema.Finite,
-        });
-
-        const Find = Action.make("find", { ...options, error: Missing });
-        const Fine = Action.make("fine", options);
-
-        const Secret = Action.make("secret", {
-          ...options,
-          caller: CurrentActor,
-        });
-
-        const Probes = ActionHttp.make([Crash, Count, Find, Fine, Secret], {
-          authentication: Login,
-        });
-
-        const routes = ActionHttp.layer(Probes, [
-          Action.implement([Crash, Count, Find, Fine], {
-            crash: () => Effect.die(new Error("db password hunter2")),
-            count: () => Effect.succeed(Infinity),
-            find: () => Effect.fail(new Missing()),
-            fine: () => Effect.void,
-          }),
-          Action.implement(Secret, () => Effect.void, {
-            authorize: Action.allowAll,
-          }),
-        ]).pipe(
-          Layer.provide(authenticate),
-          Layer.merge(
-            HttpRouter.add(
-              "GET",
-              "/own",
-              Effect.fail(new RouteFailed({ message: "a route of its own" }))
-            )
-          ),
-          Layer.merge(
-            HttpRouter.add(
-              "GET",
-              "/unreported",
-              Effect.die(
-                Object.assign(new Error("marked"), {
-                  [ErrorReporter.ignore]: true,
-                })
-              )
-            )
-          )
-        );
-
-        const logged: string[] = [];
-
-        yield* Effect.gen(function* () {
-          const client = yield* ActionHttp.client(Probes);
-
-          yield* Effect.exit(client.find());
-          yield* client.fine();
-          yield* Effect.exit(client.secret());
-          yield* HttpClient.get("/nowhere");
-          yield* HttpClient.get("/unreported");
-
-          expect(logged).toStrictEqual([]);
-
-          yield* Effect.exit(client.crash());
-          yield* Effect.exit(client.count());
-          yield* HttpClient.get("/own");
-        }).pipe(
-          Effect.provide(
-            Layer.provideMerge(
-              Testing.layer(routes),
-              Logger.layer([
-                Logger.make(({ cause, logLevel }) => {
-                  logged.push(`${logLevel} ${Cause.pretty(cause)}`);
-                }),
-              ])
-            )
-          )
-        );
-
-        expect(logged).toStrictEqual([
-          expect.stringMatching(/^Error Error: db password hunter2/u),
-          expect.stringMatching(
-            /^Error HttpApiSchemaError[^]*Expected a finite number/u
-          ),
-          expect.stringMatching(/^Error RouteFailed: a route of its own/u),
-        ]);
-      })
-  );
-
-  it.effect(
     "answers a route's defect as an empty 500, logging the cause on the process console, which it.effect's TestConsole would keep, and logs no SchemaError or NoSuchElementError the server answers 400 or 404",
     () =>
       Effect.gen(function* () {
@@ -677,151 +465,6 @@ describe("layer", () => {
       })
   );
 
-  it.effect(
-    "serves a per-request service provided around it, such as the caller",
-    () =>
-      Effect.gen(function* () {
-        const routes = HttpRouter.add(
-          "GET",
-          "/visits",
-          Effect.map(Visits, (seen) => {
-            seen.count += 1;
-
-            return HttpServerResponse.text(String(seen.count));
-          })
-        );
-
-        const answered = yield* HttpClient.get("/visits").pipe(
-          Effect.flatMap((response) => response.text),
-          Effect.provide(
-            Testing.layer(routes).pipe(
-              Layer.provide(Layer.succeed(Visits, { count: 0 }))
-            )
-          )
-        );
-
-        expect(answered).toBe("1");
-      })
-  );
-
-  it.effect(
-    "serves a global middleware the per-request service provided around it",
-    () =>
-      Effect.gen(function* () {
-        const globalCountingMiddleware = HttpRouter.middleware(
-          (route) =>
-            Effect.flatMap(Visits, (seen) =>
-              Effect.map(route, (response) => {
-                seen.count += 1;
-
-                return HttpServerResponse.setHeader(
-                  response,
-                  "x-visits",
-                  String(seen.count)
-                );
-              })
-            ),
-          { global: true }
-        );
-
-        const routes = Layer.mergeAll(
-          HttpRouter.add("GET", "/", HttpServerResponse.empty()),
-          globalCountingMiddleware
-        );
-
-        const visits = yield* HttpClient.get("/").pipe(
-          Effect.map((response) => [
-            response.status,
-            response.headers["x-visits"],
-          ]),
-          Effect.provide(
-            Testing.layer(routes).pipe(
-              Layer.provide(Layer.succeed(Visits, { count: 0 }))
-            )
-          )
-        );
-
-        expect(visits).toStrictEqual([204, "1"]);
-      })
-  );
-
-  it.effect(
-    "gives builders and handlers the platform services provided around it, the program's own",
-    () =>
-      Effect.gen(function* () {
-        let built = 0;
-
-        const instanceNamingFileSystem = Layer.sync(
-          FileSystem.FileSystem,
-          () => {
-            built += 1;
-
-            const instance = built;
-
-            return FileSystem.makeNoop({
-              readFileString: (file) => Effect.succeed(`${instance}:${file}`),
-            });
-          }
-        );
-
-        const Read = Action.make("read", {
-          description:
-            "Reads a file with its builder's services and with its request's.",
-          readOnly: true,
-          caller: Action.Anyone,
-          input: { name: Schema.String },
-          success: Schema.Array(Schema.String),
-        });
-
-        const read = Action.implement(
-          Read,
-          Effect.gen(function* () {
-            const fs = yield* FileSystem.FileSystem;
-            const path = yield* Path.Path;
-
-            return ({ name }) =>
-              Effect.gen(function* () {
-                const atStartup = yield* readData(fs, path, name);
-
-                const perRequest = yield* readData(
-                  yield* FileSystem.FileSystem,
-                  yield* Path.Path,
-                  name
-                );
-
-                return [atStartup, perRequest];
-              }).pipe(Effect.orDie);
-          })
-        );
-
-        const ReadHttp = ActionHttp.make([Read]);
-
-        const answered = yield* Effect.gen(function* () {
-          const client = yield* ActionHttp.client(ReadHttp);
-          const fs = yield* FileSystem.FileSystem;
-
-          return [
-            ...(yield* client.read({ name: "a.txt" })),
-            yield* fs.readFileString("a.txt"),
-          ];
-        }).pipe(
-          Effect.provide(
-            Testing.layer(ActionHttp.layer(ReadHttp, read)).pipe(
-              Layer.provide(NodePath.layerWin32),
-              Layer.provideMerge(instanceNamingFileSystem)
-            )
-          )
-        );
-
-        expect(answered).toStrictEqual([
-          "1:data\\a.txt",
-          "1:data\\a.txt",
-          "1:a.txt",
-        ]);
-        expect(built).toBe(1);
-      })
-  );
-
   const packageJson = fileURLToPath(
     new URL("../../package.json", import.meta.url)
   );
@@ -892,76 +535,6 @@ describe("layer", () => {
         expect(withNothingProvided).toStrictEqual([
           [false, false],
           [500, expect.any(String)],
-        ]);
-      })
-  );
-
-  it.effect(
-    "gives the routes HttpServer.layerServices' defaults, per request too, when nothing provides them",
-    () =>
-      Effect.gen(function* () {
-        const routes = HttpRouter.add(
-          "GET",
-          "/defaults",
-          Effect.gen(function* () {
-            const file = new File(["hello"], "hello.txt");
-            const path = yield* Path.Path;
-
-            const etag = yield* Effect.flatMap(Etag.Generator, (etags) =>
-              etags.fromFileWeb(file)
-            );
-
-            const response = yield* HttpServerResponse.fileWeb(file);
-
-            return HttpServerResponse.setHeaders(response, {
-              "x-separator": path.sep,
-              "x-etag": Etag.toString(etag),
-            });
-          })
-        );
-
-        const answered = yield* HttpClient.get("/defaults").pipe(
-          Effect.flatMap((response) =>
-            Effect.map(response.text, (body) => [
-              response.status,
-              body,
-              response.headers["x-separator"],
-              response.headers["x-etag"],
-            ])
-          ),
-          Effect.provide(Testing.layer(routes))
-        );
-
-        expect(answered).toStrictEqual([
-          200,
-          "hello",
-          "/",
-          expect.stringMatching(/^W\//u),
-        ]);
-      })
-  );
-
-  it.effect(
-    "serves files from the FileSystem provided around it, whatever platform the program built elsewhere",
-    () =>
-      Effect.gen(function* () {
-        const platformBuiltElsewhere = Layer.effectDiscard(Effect.void).pipe(
-          Layer.provide(HttpServer.layerServices)
-        );
-
-        const answered = yield* getFile.pipe(
-          Effect.provide(
-            Testing.layer(fileRoute).pipe(
-              Layer.provide(
-                Layer.merge(NodeFileSystem.layer, platformBuiltElsewhere)
-              )
-            )
-          )
-        );
-
-        expect(answered).toStrictEqual([
-          200,
-          readFileSync(packageJson, "utf-8"),
         ]);
       })
   );

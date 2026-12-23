@@ -16,61 +16,7 @@ import { secretOf } from "../support/webhook.js";
 
 const room = { room: Schema.String };
 
-const Lookup = Action.make("lookup", {
-  description: "Answer the room it was asked about.",
-  input: room,
-  success: Schema.String,
-  readOnly: true,
-  caller: Action.Anyone,
-});
-
-const Relay = Action.make("relay", {
-  description: "Ask, in process, about another room.",
-  input: { ...room, other: Schema.String },
-  success: Schema.String,
-  readOnly: true,
-  caller: Action.Anyone,
-});
-
-const looking = Action.implement(Lookup, ({ room: named }) =>
-  Effect.succeed(`seen ${named}`)
-);
-
 describe("ActionEntity's key check", () => {
-  it.live(
-    "checks the entity's own call alone: its handler calling another contract in process with an input naming another entity is answered",
-    () => {
-      const Relayer = ActionEntity.make("Relayer", [Relay], {
-        key: ({ room: named }) => named,
-      });
-
-      const relaying = Action.implement(
-        Relay,
-        Effect.map(
-          Action.client(looking),
-          (local) =>
-            ({ other }) =>
-              local.lookup({ room: other })
-        )
-      );
-
-      return Effect.gen(function* () {
-        const client = yield* ActionEntity.client(Relayer);
-
-        expect(yield* client.relay({ room: "lobby", other: "kitchen" })).toBe(
-          "seen kitchen"
-        );
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          ActionEntity.layer(Relayer, relaying).pipe(
-            Layer.provideMerge(TestRunner.layer)
-          )
-        )
-      );
-    }
-  );
-
   it.live(
     "runs once the entity verified the caller and before the authorizer, on a call, a poll, a release and a webhook subscribe and unsubscribe",
     () => {

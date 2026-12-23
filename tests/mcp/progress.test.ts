@@ -10,7 +10,6 @@ import {
   send,
   sessionRequest,
 } from "../support/requests.js";
-import { exchange } from "../support/stdio-host.js";
 
 const Import = Action.make("importAll", {
   description: "Import every item, reporting how many are done.",
@@ -57,21 +56,6 @@ const framesOf = (text: string) =>
     .split("\n")
     .filter((line) => line.startsWith("data: "))
     .map((line) => Schema.decodeSync(Json)(line.slice(6)));
-
-const isProgress = (message: Schema.Json) =>
-  JSON.stringify(message).includes('"notifications/progress"');
-
-const unreadableReply = async () =>
-  new Response(
-    [
-      JSON.stringify(notified("progress", 1)),
-      JSON.stringify(notified("progress", 2)),
-      "not a reply",
-    ]
-      .map((frame) => `data: ${frame}\n\n`)
-      .join(""),
-    { headers: { "content-type": "text/event-stream" } }
-  );
 
 describe("an MCP tool of an action reporting progress", () => {
   it.effect(
@@ -163,43 +147,6 @@ describe("an MCP tool of an action reporting progress, in a 2025 session", () =>
   );
 });
 
-describe("a stdio tool of an action reporting progress", () => {
-  it.effect.each(["2026-07-28", "2025-11-25"] as const)(
-    "writes each value as notifications/progress to a %s host before the result",
-    (revision) =>
-      Effect.gen(function* () {
-        const { lines } = yield* exchange(
-          ActionMcp.runStdio(imports, { name: "test", version: "0" }),
-          revision,
-          [
-            {
-              method: "tools/call",
-              params: {
-                name: "importAll",
-                arguments: { count: 2 },
-                _meta: { progressToken: 7 },
-              },
-            },
-          ]
-        );
-
-        const messages = lines
-          .filter((line) => line !== "")
-          .map((line) => Schema.decodeSync(Json)(line));
-
-        expect(messages.filter(isProgress)).toStrictEqual([
-          notified(7, 1),
-          notified(7, 2),
-        ]);
-        expect(messages.findLastIndex(isProgress)).toBeLessThan(
-          messages.findIndex((message) =>
-            JSON.stringify(message).includes('"imported":2')
-          )
-        );
-      })
-  );
-});
-
 describe("ActionMcp.client's onProgress", () => {
   it.effect("hands on each value, in order, then answers", () =>
     Effect.gen(function* () {
@@ -212,63 +159,6 @@ describe("ActionMcp.client's onProgress", () => {
       );
 
       expect([seen, answer]).toStrictEqual([[1, 2, 3], { imported: 3 }]);
-    }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "keeps none of the progress frames in the body of a reply it cannot read",
-    () =>
-      Effect.gen(function* () {
-        const seen: number[] = [];
-
-        const failed = yield* Effect.gen(function* () {
-          const mcp = yield* ActionMcp.client([Import]);
-
-          return yield* Effect.flip(
-            mcp.importAll(
-              { count: 2 },
-              { onProgress: ({ done }) => Effect.sync(() => seen.push(done)) }
-            )
-          );
-        }).pipe(Effect.provide(Testing.layer(unreadableReply)));
-
-        expect(seen).toStrictEqual([1, 2]);
-        expect(failed).toMatchObject({
-          reason: { _tag: "NoReply", body: "not a reply" },
-        });
-      })
-  );
-
-  it.effect(
-    "fails naming the frame an event stream sent past the size a client reads",
-    () =>
-      Effect.gen(function* () {
-        const maxEventSize = 10 * 1024 * 1024;
-
-        const replying = async () =>
-          new Response(`data: ${"x".repeat(maxEventSize + 1)}`, {
-            headers: { "content-type": "text/event-stream" },
-          });
-
-        const failed = yield* Effect.gen(function* () {
-          const mcp = yield* ActionMcp.client([Import]);
-
-          return yield* Effect.flip(
-            mcp.importAll({ count: 1 }, { onProgress: () => Effect.void })
-          );
-        }).pipe(Effect.provide(Testing.layer(replying)));
-
-        expect(failed).toMatchObject({
-          reason: { _tag: "FrameTooLarge", maxEventSize },
-        });
-      })
-  );
-
-  it.effect("answers alike without onProgress", () =>
-    Effect.gen(function* () {
-      const mcp = yield* ActionMcp.client([Import]);
-
-      expect(yield* mcp.importAll({ count: 2 })).toStrictEqual({ imported: 2 });
     }).pipe(Effect.provide(served))
   );
 

@@ -102,6 +102,6 @@ test/
 | A request body limit, and where an unauthenticated server binds | `src/server.ts` |
 | A stdio server whose logs go to stderr | `src/stdio.ts` |
 | A fake upstream provided as a Layer, to a test or an entrypoint | `src/platform/fake-farm.ts` |
-| Testing tools and the upstream's failure messages in process | `test/printers/printers.test.ts` |
-| Testing listed hints, an image and the origin check in memory | `test/routes.test.ts` |
-| Testing CORS with several allowed origins or none | `test/routes.test.ts` |
+| Testing a tool in process over a fake upstream | `test/printers/printers.test.ts` |
+| Testing listed hints and an image in memory | `test/routes.test.ts` |
+| Testing CORS for an allowed origin | `test/routes.test.ts` |

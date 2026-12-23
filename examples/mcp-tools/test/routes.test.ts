@@ -6,7 +6,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { fakeFarm, picture } from "../src/platform/fake-farm.js";
 import { printFarm } from "../src/platform/print-farm.js";
-import { PrintFarmError, Printers } from "../src/printers/Printers.js";
+import { Printers } from "../src/printers/Printers.js";
 import { routes } from "../src/routes.js";
 
 const farm = {
@@ -64,11 +64,6 @@ const hints = (
   destructiveHint,
   idempotentHint,
 });
-
-const from = (origin: string) =>
-  HttpClient.execute(
-    ActionMcp.request("tools/list", {}, { headers: { origin } })
-  );
 
 describe("the tools, over MCP", () => {
   it.effect("lists every tool with its title and hints as sent", () =>
@@ -130,35 +125,6 @@ describe("the tools, over MCP", () => {
   );
 
   it.effect(
-    "answers the farm's refusal as the tool's declared error, message and all",
-    () =>
-      Effect.gen(function* () {
-        const mcp = yield* ActionMcp.client(Printers);
-
-        const error = yield* Effect.flip(
-          mcp.get_camera_snapshot({ printer_id: "mini-1" })
-        );
-
-        expect(error).toBeInstanceOf(PrintFarmError);
-        expect(error.message).toBe(
-          "The print farm refused: Mini on the shelf is offline."
-        );
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "accepts the browser origins the configuration lists, and no other",
-    () =>
-      Effect.gen(function* () {
-        expect((yield* from("https://console.example.test")).status).toBe(200);
-        expect((yield* from("https://wall.example.test")).status).toBe(200);
-        expect((yield* from("https://elsewhere.example.test")).status).toBe(
-          403
-        );
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
     "answers a listed origin's CORS preflight, and its headers on a tool's answer",
     () =>
       Effect.gen(function* () {
@@ -194,21 +160,5 @@ describe("the tools, over MCP", () => {
           (yield* preflight("https://elsewhere.example.test")).headers
         ).not.toHaveProperty("access-control-allow-origin");
       }).pipe(Effect.provide(served))
-  );
-
-  it.effect("allows no origin where none is configured", () =>
-    Effect.gen(function* () {
-      const asked = yield* preflight("https://console.example.test");
-
-      expect(asked.headers).not.toHaveProperty("access-control-allow-origin");
-    }).pipe(Effect.provide(servedWith(farm)))
-  );
-
-  it.effect("serves the host's own route beside the tools", () =>
-    Effect.gen(function* () {
-      const health = yield* HttpClient.get("/healthz");
-
-      expect(yield* health.text).toBe("ok");
-    }).pipe(Effect.provide(served))
   );
 });

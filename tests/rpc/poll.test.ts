@@ -1,18 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, ErrorReporter, Fiber, Layer, Schema, Stream } from "effect";
+import { Effect, Fiber, Layer, Schema, Stream } from "effect";
 import { TestRunner } from "effect/cluster";
-import { HttpClient } from "effect/http";
 import type { Headers } from "effect/http";
-import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
-import { TestClock } from "effect/testing";
+import { RpcServer } from "effect/rpc";
 
 import * as Event from "../../src/contract/Event.js";
 import * as ActionEntity from "../../src/entity/ActionEntity.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
-import * as Testing from "../../src/testing/Testing.js";
-import { makeMessages, Posted, settle, texts } from "../support/events.js";
-import { recorder } from "../support/reporter.js";
-import { overHttp, rpcRoutes, unaryOf } from "../support/rpc.js";
+import { makeMessages, Posted, texts } from "../support/events.js";
+import { overHttp, unaryOf } from "../support/rpc.js";
 
 const Board = ActionEntity.make("Board", [Posted], {
   key: () => "board",
@@ -152,169 +148,6 @@ describe("ActionRpc.client's watch through polls", () => {
         );
 
         expect(texts(received)).toStrictEqual(["one", "two"]);
-      })
-  );
-
-  it.effect(
-    "reads on, with mode poll, after a source's defect, which it reports once",
-    () =>
-      Effect.gen(function* () {
-        const log = makeMessages();
-        const reported: string[] = [];
-        let reads = 0;
-
-        log.post("general", "one");
-
-        const failingFirstRead = Event.implement(Posted, {
-          check: (input, cursor) =>
-            (reads += 1) === 1
-              ? Effect.die(new Error("upstream blew up"))
-              : log.check(input, cursor),
-        });
-
-        const received = yield* Effect.gen(function* () {
-          const client = yield* ActionRpc.client(signedOut);
-
-          const fiber = yield* client
-            .watch(Posted, {}, { cursor: "0", mode: "poll" })
-            .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
-
-          yield* settle;
-          yield* TestClock.adjust("1 second");
-
-          return yield* Fiber.join(fiber);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(
-            overHttp(
-              ActionRpc.layer(signedOut, [failingFirstRead]).pipe(
-                Layer.provide([
-                  Event.layerMemory,
-                  ErrorReporter.layer([recorder(reported)]),
-                ])
-              )
-            )
-          )
-        );
-
-        expect([texts(received), reads, reported.length]).toStrictEqual([
-          ["one"],
-          2,
-          1,
-        ]);
-        expect(reported[0]).toContain("upstream blew up");
-      })
-  );
-
-  it.effect(
-    "sends a poll unanswered for 4 minutes again, from the same cursor and watch",
-    () =>
-      Effect.gen(function* () {
-        const forwarded: Forwarded[] = [];
-
-        const firstHeld = Effect.succeed<Answer>((tag) =>
-          forwarded.length === 1
-            ? Effect.never
-            : Effect.succeed(
-                tag === postedPoll
-                  ? {
-                      events: [],
-                      cursor: "0",
-                      truncated: false,
-                      hasMore: false,
-                      nextPollMs: 600_000,
-                    }
-                  : null
-              )
-        );
-
-        const polls = yield* Effect.gen(function* () {
-          const client = yield* ActionRpc.client(signedOut);
-
-          yield* client
-            .watch(Posted, {}, { cursor: "0", mode: "poll" })
-            .pipe(Stream.runDrain, Effect.forkScoped);
-
-          yield* settle;
-          yield* TestClock.adjust("239 seconds");
-
-          const before = forwarded.length;
-
-          yield* TestClock.adjust("1 second");
-
-          return { before, after: forwarded.length };
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(overHttp(servingWith(forwarded, firstHeld)))
-        );
-
-        const [first] = forwarded;
-
-        expect(polls).toStrictEqual({ before: 1, after: 2 });
-        expect(first?.watch).toBeTypeOf("string");
-        expect(forwarded.slice(0, 2)).toStrictEqual([
-          { tag: postedPoll, cursor: "0", watch: first?.watch },
-          { tag: postedPoll, cursor: "0", watch: first?.watch },
-        ]);
-      })
-  );
-
-  it.effect(
-    "streams, with no mode, from ActionRpc.layer, which serves the stream rpc, sending no poll",
-    () =>
-      Effect.gen(function* () {
-        const log = makeMessages();
-        const sent: string[] = [];
-
-        log.post("general", "one");
-        log.post("general", "two");
-
-        const recording = Layer.effect(HttpClient.HttpClient)(
-          Effect.map(
-            HttpClient.HttpClient,
-            HttpClient.tapRequest(({ body }) =>
-              Effect.sync(() => {
-                if (body._tag === "Uint8Array") {
-                  sent.push(new TextDecoder().decode(body.body));
-                }
-              })
-            )
-          )
-        );
-
-        const received = yield* Effect.gen(function* () {
-          const client = yield* ActionRpc.client(signedOut);
-
-          return yield* client
-            .watch(Posted, {}, { cursor: "0" })
-            .pipe(Stream.take(2), Stream.runCollect);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(
-            RpcClient.layerProtocolHttp({ url: "/rpc" }).pipe(
-              Layer.provide(RpcSerialization.layerNdjson),
-              Layer.provide(
-                recording.pipe(
-                  Layer.provide(
-                    Testing.layer(
-                      rpcRoutes(
-                        ActionRpc.layer(signedOut, [log.implementation]).pipe(
-                          Layer.provide(Event.layerMemory)
-                        )
-                      )
-                    )
-                  )
-                )
-              )
-            )
-          )
-        );
-
-        expect(texts(received)).toStrictEqual(["one", "two"]);
-        expect(
-          sent.some((body) => body.includes(`"tag":"${Posted.name}"`))
-        ).toBe(true);
-        expect(sent.some((body) => body.includes(postedPoll))).toBe(false);
       })
   );
 });

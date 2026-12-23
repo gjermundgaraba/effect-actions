@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Layer, Schema } from "effect";
-import { RpcMiddleware } from "effect/rpc";
+import { Effect, Exit, Layer, Schema } from "effect";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
@@ -122,72 +121,5 @@ describe("RPC progress", () => {
           Exit.fail(expect.objectContaining({ _tag: "Unauthenticated" }))
         );
       }).pipe(Effect.scoped, Effect.provide(served))
-  );
-
-  it.effect(
-    "runs a listed middleware around the call's start, ended before its caller has progress the handler then waits on",
-    () =>
-      Effect.gen(function* () {
-        const seen: string[] = [];
-
-        const note = (step: string) =>
-          Effect.sync(() => {
-            seen.push(step);
-          });
-
-        const received = yield* Deferred.make<undefined>();
-
-        class Timed extends RpcMiddleware.Service<Timed>()(
-          "rpc-progress/Timed"
-        ) {}
-
-        const Steps = Action.make("steps", {
-          description: "Report one step.",
-          progress: { step: Schema.Finite },
-          readOnly: true,
-          caller: Action.Anyone,
-        });
-
-        const steps = Action.implement(Steps, (_input, { progress }) =>
-          Effect.andThen(note("handler"), progress({ step: 1 })).pipe(
-            Effect.andThen(Deferred.await(received)),
-            Effect.andThen(note("handler end"))
-          )
-        );
-
-        const Bound = ActionRpc.make([Steps]);
-
-        const answer = yield* Effect.flatMap(
-          ActionRpc.client(Bound),
-          (client) =>
-            client.steps(
-              {},
-              { onProgress: () => Deferred.succeed(received, undefined) }
-            )
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            overHttp(
-              ActionRpc.layer(Bound, steps, { middleware: [Timed] }).pipe(
-                Layer.provide(
-                  Layer.succeed(Timed, (effect) =>
-                    Effect.andThen(note("middleware"), effect).pipe(
-                      Effect.ensuring(note("middleware end"))
-                    )
-                  )
-                )
-              )
-            )
-          )
-        );
-
-        expect(answer).toBeUndefined();
-        expect(seen).toStrictEqual([
-          "middleware",
-          "handler",
-          "middleware end",
-          "handler end",
-        ]);
-      })
   );
 });

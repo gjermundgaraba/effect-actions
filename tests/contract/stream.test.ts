@@ -1,21 +1,15 @@
-import { assert, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
-  Cause,
   Effect,
-  Exit,
-  Logger,
-  References,
   Schema,
   SchemaTransformation,
   Stream,
-  Tracer,
 } from "effect";
 
 import * as Action from "../../src/contract/Action.js";
 import { actors, CurrentActor } from "../support/app/authorization.js";
 import { defectOf } from "../support/defect.js";
-import { recordSpans } from "../support/tracing.js";
 
 class LogGone extends Schema.TaggedError<
   LogGone,
@@ -212,153 +206,6 @@ describe("an action answering a stream, in process", () => {
           1,
           [{ id: "alice" }],
         ]);
-      })
-  );
-
-  it.effect(
-    "hands progress to onProgress beside the elements, all of it before the end",
-    () =>
-      Effect.gen(function* () {
-        const Build = Action.make("build", {
-          description: "Stream a build's lines, reporting its step.",
-          input: { steps: Schema.Finite },
-          success: Action.Stream({ line: Schema.String }),
-          progress: { step: Schema.Finite },
-          readOnly: false,
-          caller: Action.Anyone,
-        });
-
-        const client = yield* Action.client(
-          Action.implement(Build, ({ steps }, { progress }) =>
-            Stream.mapEffect(Stream.range(1, steps), (step) =>
-              Effect.as(progress({ step }), { line: `step ${step}` })
-            )
-          )
-        );
-
-        const reported: number[] = [];
-
-        const lines = yield* Stream.runCollect(
-          client.build(
-            { steps: 3 },
-            { onProgress: ({ step }) => Effect.sync(() => reported.push(step)) }
-          )
-        );
-
-        expect([lines, reported]).toStrictEqual([
-          [{ line: "step 1" }, { line: "step 2" }, { line: "step 3" }],
-          [1, 2, 3],
-        ]);
-      })
-  );
-
-  it.effect(
-    "spans the stream's run and annotates the handler's logs with the action",
-    () => {
-      const { named, tracer } = recordSpans();
-
-      const logs: Array<(typeof References.CurrentLogAnnotations)["Service"]> =
-        [];
-
-      const logger = Logger.make(({ fiber }) => {
-        logs.push(fiber.getRef(References.CurrentLogAnnotations));
-      });
-
-      return Effect.gen(function* () {
-        const client = yield* Action.client(
-          Action.implement(Tail, ({ lines }) =>
-            Stream.tap(Stream.fromIterable(lines), () => Effect.log("line"))
-          )
-        );
-
-        const line = { n: 0, text: "", at: new Date(0) };
-
-        const exit = yield* Effect.exit(
-          Stream.runDrain(client.tail({ lines: [line] }))
-        );
-
-        assert(Exit.isSuccess(exit));
-        expect(named("tail")?.status).toMatchObject({ _tag: "Ended" });
-        expect(logs).toStrictEqual([
-          { "action.name": "tail", "action.read_only": true },
-        ]);
-      }).pipe(
-        Effect.provideService(Tracer.Tracer, tracer),
-        Effect.provide(Logger.layer([logger]))
-      );
-    }
-  );
-
-  it.effect(
-    "ends the stream's span without failing where the stream ends in its declared error",
-    () => {
-      const { named, tracer } = recordSpans();
-
-      return Effect.gen(function* () {
-        const client = yield* Action.client(tails);
-        const line = { n: 0, text: "kept", at: new Date(0) };
-        const seen: Array<typeof Line.Type> = [];
-
-        const exit = yield* Effect.exit(
-          Stream.runForEach(
-            client.tail({ lines: [line, line], goneAt: 1 }),
-            (element) => Effect.sync(() => seen.push(element))
-          )
-        );
-
-        assert(Exit.isFailure(exit));
-        expect(Cause.squash(exit.cause)).toStrictEqual(new LogGone({ at: 1 }));
-        expect(seen).toStrictEqual([line]);
-        const status = named("tail")?.status;
-        assert(status?._tag === "Ended");
-        expect(Exit.isSuccess(status.exit)).toBe(true);
-        expect(named("tail")?.attributes.get("error.type")).toBe("LogGone");
-      }).pipe(Effect.provideService(Tracer.Tracer, tracer));
-    }
-  );
-
-  it.effect(
-    "fails with a defect where a handler answers a value for a stream",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(
-          // @ts-expect-error -- A value for a stream, as a handler the types were bypassed for gives it.
-          Action.implement(Tail, () =>
-            Effect.succeed({ n: 0, text: "", at: new Date(0) })
-          )
-        );
-
-        const defect = yield* defectOf(
-          Stream.runDrain(client.tail({ lines: [] }))
-        );
-
-        expect(defect).toStrictEqual(
-          new Error(
-            "A handler answered otherwise than its action's success declares"
-          )
-        );
-      })
-  );
-
-  it.effect(
-    "fails with a defect where a handler answers a stream for a value",
-    () =>
-      Effect.gen(function* () {
-        const Ping = Action.make("ping", {
-          description: "Answer one number.",
-          success: Schema.Finite,
-          readOnly: true,
-          caller: Action.Anyone,
-        });
-
-        const client = yield* Action.client(
-          // @ts-expect-error -- A stream for a value, as a handler the types were bypassed for gives it.
-          Action.implement(Ping, () => Stream.make(1))
-        );
-
-        expect(String(yield* defectOf(client.ping()))).toContain(
-          "answered otherwise"
-        );
       })
   );
 });

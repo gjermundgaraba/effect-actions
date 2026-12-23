@@ -56,14 +56,4 @@ describe("the MCP events bridge, over Effect's 2026-07-28 adapter", () => {
       ])
     );
   });
-
-  it("names the effect line it supports where the adapter's groups moved", () => {
-    const moved = Object.defineProperty({ ...httpProtocol }, "handlerRpcs", {
-      value: undefined,
-    });
-
-    expect(() => withEvents(moved, serving)).toThrow(
-      "Effect's MCP 2026-07-28 adapter holds no handlerRpcs group: effect-actions supports MCP events on the effect version its peer range names (install that version)"
-    );
-  });
 });

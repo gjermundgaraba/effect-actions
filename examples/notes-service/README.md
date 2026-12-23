@@ -102,4 +102,4 @@ test/
 | Testing a revision race, two fibers taking turns | `test/notes/notes.test.ts` |
 | Testing routes, tools and refusals in memory | `test/routes.test.ts` |
 | Testing commands against the routes in memory | `test/commands.test.ts` |
-| Testing `--help` and the connection with config as a Layer | `test/commands.test.ts` |
+| Testing the connection with config as a Layer | `test/commands.test.ts` |

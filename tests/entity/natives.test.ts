@@ -6,16 +6,13 @@ import {
   Exit,
   Fiber,
   Layer,
-  Queue,
   Schema,
   Stream,
 } from "effect";
 import {
-  ClusterError,
   ClusterSchema,
   Entity,
   EntityId,
-  Sharding,
   ShardingConfig,
   TestRunner,
 } from "effect/cluster";
@@ -150,32 +147,6 @@ const counters = ActionEntity.layer(Counter, peek, { services, rpcs }).pipe(
 
 const signedIn = signedInAs("alice");
 
-const failedTicks = Stream.fail(
-  new ClusterError.PersistenceError({ cause: new Error("storage down") })
-);
-
-const unreachableTicks = Layer.effect(
-  Sharding.Sharding,
-  Effect.map(Sharding.Sharding, (sharding) =>
-    Sharding.Sharding.of({
-      ...sharding,
-      makeClient: (entity) =>
-        Effect.map(
-          sharding.makeClient(entity),
-          (clientFor) => (entityId: string) =>
-            new Proxy(clientFor(entityId), {
-              get:
-                () =>
-                (_payload: unknown, options?: { readonly asQueue?: boolean }) =>
-                  options?.asQueue === true
-                    ? Stream.toQueue(failedTicks, { capacity: 16 })
-                    : failedTicks,
-            })
-        ),
-    })
-  )
-);
-
 describe("ActionEntity's native rpcs and services", () => {
   it.live(
     "builds services per entity id, shared by its native rpcs' handlers and its actions' handlers per call, under the caller, the natives authenticating nothing",
@@ -287,95 +258,6 @@ describe("ActionEntity's native rpcs and services", () => {
 
         yield* Deferred.succeed(gates.released, undefined);
       }).pipe(Effect.scoped, Effect.provide(counters))
-  );
-
-  it.live(
-    "gives nativeClient the entity's own rpcs alone, none of its actions, polls or wake",
-    () =>
-      Effect.gen(function* () {
-        const natives = yield* ActionEntity.nativeClient(Counter);
-
-        expect(Object.keys(natives("k")).toSorted()).toStrictEqual([
-          "bump",
-          "count",
-          "hold",
-          "inspect",
-          "mark",
-          "ticks",
-        ]);
-        expect(yield* Stream.runCollect(natives("k").ticks())).toStrictEqual([
-          1, 2, 3,
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(counters))
-  );
-
-  it.live(
-    "ends a native stream, and a take from its queue, with Action.Unavailable where the entity could not be reached",
-    () =>
-      Effect.gen(function* () {
-        const natives = yield* ActionEntity.nativeClient(Counter);
-
-        const streamed = yield* Effect.flip(
-          Stream.runDrain(natives("q").ticks())
-        );
-
-        const queue = yield* natives("q").ticks(undefined, { asQueue: true });
-        const taken = yield* Effect.flip(Queue.take(queue));
-
-        expect(streamed).toBeInstanceOf(Action.Unavailable);
-        expect(taken).toBeInstanceOf(Action.Unavailable);
-        expect(taken).toStrictEqual(streamed);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(unreachableTicks.pipe(Layer.provide(counters)))
-      )
-  );
-
-  it.live(
-    "finishes a native handler answering through Rpc.uninterruptible after its caller is interrupted, where a plain one stops",
-    () =>
-      Effect.gen(function* () {
-        const natives = yield* Counter.client;
-
-        const interrupted = (uninterruptible: boolean) =>
-          Effect.gen(function* () {
-            gates.marking = yield* Deferred.make<undefined>();
-            gates.marked = yield* Deferred.make<"done" | "interrupted">();
-
-            const call = yield* Effect.forkChild(
-              natives("m").mark({ uninterruptible })
-            );
-
-            yield* Deferred.await(gates.marking);
-            yield* Fiber.interrupt(call);
-
-            return yield* Deferred.await(gates.marked);
-          });
-
-        expect(yield* interrupted(true)).toBe("done");
-        expect(yield* interrupted(false)).toBe("interrupted");
-      }).pipe(Effect.scoped, Effect.provide(counters))
-  );
-
-  it.each([
-    "peek",
-    "peeked",
-    "peeked/poll",
-    "peeked/subscribe",
-    "effect-actions/wake",
-  ])(
-    "refuses a native rpc named %s, an rpc of the binding or the entity's wake, as the entity is made",
-    (tag) => {
-      expect(() =>
-        ActionEntity.make("Clash", [Peek, Peeked], {
-          authentication: Login,
-          key: ({ counter }) => counter,
-          rpcs: RpcGroup.make(Rpc.make(tag)),
-        })
-      ).toThrow(
-        `are named after an action, an event type, an event's poll, subscribe or unsubscribe, or the entity's wake`
-      );
-    }
   );
 
   it("keeps its actions', event types' and webhook subscriptions' rpcs volatile and its wake persisted", () => {

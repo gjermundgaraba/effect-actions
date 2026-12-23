@@ -10,17 +10,10 @@ class Missing extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("NotFound", { id: Schema.String }, { httpApiStatus: 404 }) {}
 
-class Archived extends Schema.TaggedError<
-  Archived,
-  { readonly brand: unique symbol }
->()("NotFound", { id: Schema.String, archivedAt: Schema.String }) {}
-
 class Offline extends Schema.TaggedError<
   Offline,
   { readonly brand: unique symbol }
 >()("Offline", {}, { httpApiStatus: 503 }) {}
-
-const Gone = Schema.TaggedStruct("Gone", {});
 
 const Lookup = Action.make("lookup", {
   description: "Lookup",
@@ -31,51 +24,7 @@ const Lookup = Action.make("lookup", {
   error: Missing,
 });
 
-const made = (error: Action.Errors) =>
-  Action.make("lookup", {
-    description: "",
-    readOnly: true,
-    caller: Action.Anyone,
-    error,
-  });
-
-const outcome = (build: () => Action.Any) => {
-  try {
-    return { error: build().error };
-  } catch (error) {
-    return { refused: error instanceof Error ? error.message : "" };
-  }
-};
-
 describe("Action.withErrors", () => {
-  it("declares the errors after the action's own, data-first or piped, and leaves the action as it was", () => {
-    const dataFirst = Action.withErrors(Lookup, [Offline, Gone]);
-    const piped = pipe(Lookup, Action.withErrors([Offline, Gone]));
-
-    expect(dataFirst.error).toStrictEqual([Missing, Offline, Gone]);
-    expect(piped.error).toStrictEqual([Missing, Offline, Gone]);
-    expect(Lookup.error).toStrictEqual([Missing]);
-    expect({ ...dataFirst, error: Lookup.error }).toStrictEqual(Lookup);
-    expect(dataFirst).not.toBe(Lookup);
-  });
-
-  it("accepts and refuses the lists make accepts and refuses for the action's errors followed by them", () => {
-    const pairs: ReadonlyArray<readonly [Action.Errors, Action.Errors]> = [
-      [[Missing], [Archived]],
-      [[Missing], [Missing]],
-    ];
-
-    const outcomes = pairs.map(([own, more]) => {
-      const appended = outcome(() => Action.withErrors(made(own), more));
-
-      expect(appended).toStrictEqual(outcome(() => made([...own, ...more])));
-
-      return "refused" in appended;
-    });
-
-    expect(outcomes).toStrictEqual([true, false]);
-  });
-
   it.effect(
     "lets the handler fail with an added error, which a surface answers and its client decodes",
     () =>

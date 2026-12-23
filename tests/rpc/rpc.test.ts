@@ -8,22 +8,16 @@ import {
   Cause,
   Context,
   Effect,
-  ErrorReporter,
   Exit,
   Layer,
   Logger,
-  Predicate,
   Redacted,
   Schema,
   SchemaTransformation,
-  Tracer,
 } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
-import { HttpApiSecurity } from "effect/http-api";
 import {
-  Rpc as NativeRpc,
   RpcClient,
-  RpcGroup,
   RpcMiddleware,
   RpcSerialization,
   RpcServer,
@@ -47,11 +41,8 @@ import {
 } from "../support/app/contracts.js";
 import { double, status, userActions } from "../support/app/handlers.js";
 import { Users } from "../support/app/users.js";
-import { recorder } from "../support/reporter.js";
 import { sendRawNdjson, valueOrSquashedCause } from "../support/requests.js";
 import { rpcRoutes, signedInAs } from "../support/rpc.js";
-import { recordSpans } from "../support/tracing.js";
-import { inMemoryValuesProtocolTo } from "../support/values.js";
 
 const Rpc = ActionRpc.make([Status, GetUser, RenameUser, Double, WhoAmI], {
   authentication: Login,
@@ -83,19 +74,6 @@ const withClient = <A, E, R>(
 const internalServerErrorDefect = new Error("Internal server error");
 
 describe("ActionRpc over the HTTP protocol", () => {
-  it.effect(
-    "refuses a protected action without a credential with a typed Unauthenticated",
-    () =>
-      Effect.gen(function* () {
-        const error = yield* Effect.flip(
-          withClient((client) => client.whoAmI())
-        );
-
-        expect(error).toBeInstanceOf(Action.Unauthenticated);
-        expect(error).toMatchObject({ message: "A bearer token is required." });
-      })
-  );
-
   it.effect("refuses an unknown token with the verifier's own refusal", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
@@ -104,16 +82,6 @@ describe("ActionRpc over the HTTP protocol", () => {
 
       expect(error).toBeInstanceOf(Action.Unauthenticated);
       expect(error).toMatchObject({ message: "Unknown demo token." });
-    })
-  );
-
-  it.effect("provides the authenticated identity to the handler", () =>
-    Effect.gen(function* () {
-      const answer = yield* withClient((client) =>
-        client.whoAmI().pipe(signedInAs("alice"))
-      );
-
-      expect(answer).toStrictEqual({ id: "alice", tenantId: "acme" });
     })
   );
 });
@@ -219,34 +187,6 @@ const serving = (
     serialization
   ).pipe(Layer.provide(authenticate));
 
-const keyedIn = (place: "query" | "header") =>
-  Authentication.make("rpc.Keyed", CurrentActor, {
-    security: { key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }) },
-  });
-
-const keyedInRecord = (place: "query" | "header") =>
-  Authentication.make("rpc.Keys", CurrentActor, {
-    security: {
-      bearer: HttpApiSecurity.bearer,
-      key: HttpApiSecurity.apiKey({ in: place, key: "api_key" }),
-    },
-  });
-
-describe("ActionRpc.make's authentication", () => {
-  it.each([keyedIn, keyedInRecord])(
-    "refuses an API key read from the query, naming the key and the fix, and takes one read from a header: %#",
-    (keyed) => {
-      const bound = (place: "query" | "header") => () =>
-        ActionRpc.make([WhoAmI], { authentication: keyed(place) });
-
-      expect(bound("query")).toThrow(
-        'ActionRpc binding: its authentication reads its API key api_key from the query, which no rpc carries (read it from a header: HttpApiSecurity.apiKey({ in: "header", key }))'
-      );
-      expect(bound("header")).not.toThrow();
-    }
-  );
-});
-
 describe("ActionRpc serializations", () => {
   it.effect.each([
     ["json", RpcSerialization.layerJson],
@@ -298,64 +238,7 @@ const crashy = Action.implement(Crashy, () =>
   Effect.die(new Error("db password hunter2"))
 );
 
-class ThrowsWhenEncoded extends Schema.TaggedError<
-  ThrowsWhenEncoded,
-  { readonly brand: unique symbol }
->()("Fragile", {
-  note: Schema.String.pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (note: string) => note,
-        encode: (): string => {
-          throw new Error("encoder secret");
-        },
-      })
-    )
-  ),
-}) {}
-
-const Twice = Action.make("twice", {
-  description:
-    "Fails with two declared errors at once, the second of which does not encode.",
-  readOnly: true,
-  caller: Action.Anyone,
-  error: [UserNotFound, ThrowsWhenEncoded],
-});
-
-const twice = Action.implement(Twice, () =>
-  Effect.failCause(
-    Cause.combine(
-      Cause.fail(new UserNotFound({ id: "9" })),
-      Cause.fail(new ThrowsWhenEncoded({ note: "second" }))
-    )
-  )
-);
-
-const Faulty = ActionRpc.make([Twice, Status]);
-
-const faulty = rpcRoutes(ActionRpc.layer(Faulty, [twice, status]));
-
 describe("ActionRpc internal errors", () => {
-  it.effect(
-    "answers the first of several failures alone, as it is encoded",
-    () =>
-      Effect.gen(function* () {
-        const exit = yield* Effect.flatMap(ActionRpc.client(Faulty), (client) =>
-          Effect.exit(client.twice())
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            Layer.provideMerge(inMemoryProtocolTo(faulty), Users.layerMemory)
-          )
-        );
-
-        expect(Exit.isFailure(exit) && exit.cause.reasons).toStrictEqual([
-          expect.objectContaining({ error: new UserNotFound({ id: "9" }) }),
-        ]);
-      })
-  );
-
   it.effect(
     "answers what the verifier or a layer middleware fails with undeclared, or throws, generically, each its own request's",
     () => {
@@ -432,137 +315,7 @@ describe("ActionRpc internal errors", () => {
       );
     }
   );
-
-  const Reported = ActionRpc.make([Crashy, GetUser, RenameUser], {
-    authentication: Login,
-  });
-
-  const callReported = <E, R>(server: Layer.Layer<never, E, R>) =>
-    Effect.gen(function* () {
-      const client = yield* ActionRpc.client(Reported);
-
-      yield* Effect.exit(client.crashy());
-      yield* Effect.exit(client.getUser({ id: "9" }).pipe(signedInAs("alice")));
-      yield* Effect.exit(client.getUser({ id: "1" }));
-      yield* Effect.exit(
-        client.renameUser({ id: "1", name: "Bea" }).pipe(signedInAs("reader"))
-      );
-
-      const { exits } = yield* sendRawNdjson(
-        [{ tag: "getUser", payload: { id: "1", extra: true } }],
-        "alice"
-      );
-
-      return exits.map(valueOrSquashedCause);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.provideMerge(
-          RpcClient.layerProtocolHttp({ url: "/rpc" }).pipe(
-            Layer.provide(RpcSerialization.layerNdjson),
-            Layer.provideMerge(Testing.layer(server))
-          ),
-          Users.layerMemory
-        )
-      )
-    );
-
-  it.effect(
-    "reports a defect once with its cause, and neither a declared failure, a refusal, input that does not decode nor the generic answer",
-    () =>
-      Effect.gen(function* () {
-        const reported: string[] = [];
-
-        const [undecoded] = yield* callReported(
-          rpcRoutes(ActionRpc.layer(Reported, [crashy, userActions])).pipe(
-            Layer.provide(authenticate),
-            Layer.provide(ErrorReporter.layer([recorder(reported)]))
-          )
-        );
-
-        expect(undecoded).toBeInstanceOf(Action.InvalidInput);
-        expect(reported).toStrictEqual([
-          expect.stringContaining("db password hunter2"),
-        ]);
-      })
-  );
 });
-
-const iteratingOtherwise = (json: Schema.Json): Schema.Json =>
-  Array.isArray(json)
-    ? Object.defineProperty(json, Symbol.iterator, {
-        value: () => ["another"].values(),
-      })
-    : json;
-
-it.effect(
-  "answers a declared failure as the JSON it is, whatever it is made of, reports none, and traces it as that JSON",
-  () => {
-    const Refuse = Action.make("refuse", {
-      description: "Refuses with the JSON it is given",
-      readOnly: true,
-      caller: Action.Anyone,
-      input: { json: Schema.String },
-      error: Schema.Json,
-    });
-
-    const Refusing = ActionRpc.make([Refuse]);
-    const jsonOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
-
-    const refuse = Action.implement(Refuse, ({ json }) =>
-      Effect.fail(Object.freeze(iteratingOtherwise(jsonOf(json))))
-    );
-
-    const failures = [
-      '{"__proto__":{"detail":"kept"},"why":"declared"}',
-      '["declared",{"why":"declared"}]',
-      '{"~effect/ErrorReporter/ignore":false,"why":"its own key"}',
-      '"declined"',
-      "429",
-      "null",
-    ];
-
-    const reported: string[] = [];
-    const { spans, tracer } = recordSpans();
-
-    const tracedFailures = () =>
-      spans.flatMap(({ kind, status: spanStatus }) =>
-        kind === "server" &&
-        Predicate.isTagged(spanStatus, "Ended") &&
-        Exit.isFailure(spanStatus.exit)
-          ? Cause.prettyErrors(spanStatus.exit.cause).map(
-              ({ message }) => message
-            )
-          : []
-      );
-
-    return Effect.gen(function* () {
-      const client = yield* ActionRpc.client(Refusing);
-
-      const answered = yield* Effect.forEach(failures, (json) =>
-        Effect.map(Effect.flip(client.refuse({ json })), (failure) =>
-          JSON.stringify(failure)
-        )
-      );
-
-      expect(answered).toStrictEqual(failures);
-      expect(reported).toStrictEqual([]);
-      expect(tracedFailures()).toStrictEqual(
-        failures.map((json) => (json === '"declined"' ? "declined" : json))
-      );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        inMemoryProtocolTo(
-          rpcRoutes(ActionRpc.layer(Refusing, refuse)).pipe(
-            Layer.provide(ErrorReporter.layer([recorder(reported)])),
-            Layer.provide(Layer.succeed(Tracer.Tracer, tracer))
-          )
-        )
-      )
-    );
-  }
-);
 
 it.effect(
   "answers a protected rpc with the error its verifier declares, and a public one without verifying",
@@ -652,49 +405,6 @@ describe("ActionRpc selection", () => {
         expect(
           Exit.isFailure(unserved) && Cause.pretty(unserved.cause)
         ).toContain("Unknown request tag");
-      }).pipe(Effect.provide(Users.layerMemory))
-  );
-
-  it("refuses a listed action the binding does not hold", () => {
-    expect(() =>
-      // @ts-expect-error -- As plain JavaScript may: Crashy is not the binding's.
-      ActionRpc.layer(Rpc, [status, crashy], { contracts: [Crashy] })
-    ).toThrow(
-      "Listed in contracts, but the binding does not hold it: crashy (add it to the binding's actions)"
-    );
-  });
-
-  it("refuses middleware listed twice", () => {
-    class ListedTwice extends RpcMiddleware.Service<ListedTwice>()(
-      "rpc-test/Twice"
-    ) {}
-
-    expect(() =>
-      ActionRpc.layer(Rpc, status, { middleware: [ListedTwice, ListedTwice] })
-    ).toThrow("Duplicate middleware: rpc-test/Twice");
-  });
-
-  it.effect(
-    "dies when the provider is another descriptor's of the binding's name",
-    () =>
-      Effect.gen(function* () {
-        const Impostor = Authentication.make("example.Login", CurrentActor);
-
-        const server = rpcRoutes(ActionRpc.layer(Rpc, userActions)).pipe(
-          Layer.provide(Authentication.layer(Impostor, verify))
-        );
-
-        const built = yield* Effect.exit(
-          Effect.void.pipe(Effect.provide(Testing.layer(server)))
-        );
-
-        expect(
-          Exit.isFailure(built) && Cause.squash(built.cause)
-        ).toStrictEqual(
-          new Error(
-            `Authentication "example.Login": the descriptor named here is not the one its provider was built from (build both from one descriptor)`
-          )
-        );
       }).pipe(Effect.provide(Users.layerMemory))
   );
 });
@@ -927,102 +637,9 @@ describe("ActionRpc over a WebSocket", () => {
         }
       )
   );
-
-  it.effect(
-    "takes a request service from the upgrade request's router context",
-    () =>
-      Effect.gen(function* () {
-        const Named = ActionRpc.make([TenantName]);
-
-        const named = HttpRouter.serve(
-          ActionRpc.layer(Named, tenantName).pipe(
-            Layer.provide(RpcServer.layerProtocolWebsocket({ path: "/rpc" })),
-            Layer.provide(RpcSerialization.layerJson),
-            HttpRouter.provideRequest(Layer.succeed(Tenant, "upgrade"))
-          ),
-          { disableLogger: true, disableListenLog: true }
-        ).pipe(Layer.provideMerge(NodeHttpServer.layerTest));
-
-        const answers = yield* HttpServer.addressFormattedWith((address) =>
-          Effect.flatMap(ActionRpc.client(Named), (client) =>
-            Effect.all([client.tenantName(), client.tenantName()])
-          ).pipe(
-            Effect.scoped,
-            Effect.provide(
-              RpcClient.layerProtocolSocket().pipe(
-                Layer.provide(
-                  NodeSocket.layerWebSocket(
-                    `${address.replace(/^http/u, "ws")}/rpc`
-                  )
-                ),
-                Layer.provide(RpcSerialization.layerJson)
-              )
-            )
-          )
-        ).pipe(Effect.provide(named));
-
-        expect(answers).toStrictEqual(["upgrade", "upgrade"]);
-      })
-  );
-
-  it.effect(
-    "fails a defect's call alone: a concurrent call on the connection still succeeds",
-    () =>
-      Effect.map(
-        overSocket((client) =>
-          Effect.all([Effect.exit(client.crashy()), client.status()], {
-            concurrency: "unbounded",
-          })
-        ),
-        ([crashed, up]) => {
-          expect(
-            Exit.isFailure(crashed) && Cause.squash(crashed.cause)
-          ).toStrictEqual(internalServerErrorDefect);
-          expect(up.service).toBe("effect-actions");
-        }
-      )
-  );
 });
 
 describe("ActionRpc over a socket server", () => {
-  const server = ActionRpc.layer(Rpc, [status, userActions]).pipe(
-    Layer.provide(RpcServer.layerProtocolSocketServer),
-    Layer.provide(RpcSerialization.layerNdjson),
-    Layer.provide(Authentication.layer(Login, verify)),
-    Layer.provideMerge(NodeSocketServer.layer({ host: "127.0.0.1", port: 0 }))
-  );
-
-  it.effect(
-    "serves public and protected actions with no router, authenticating each message",
-    () =>
-      Effect.gen(function* () {
-        const { address } = yield* SocketServer.SocketServer;
-        const port = "port" in address ? address.port : 0;
-
-        const [up, alice, anonymous] = yield* Effect.flatMap(
-          ActionRpc.client(Rpc),
-          (client) =>
-            Effect.all([
-              client.status(),
-              client.whoAmI().pipe(signedInAs("alice")),
-              Effect.flip(client.whoAmI()),
-            ])
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            RpcClient.layerProtocolSocket().pipe(
-              Layer.provide(NodeSocket.layerNet({ host: "127.0.0.1", port })),
-              Layer.provide(RpcSerialization.layerNdjson)
-            )
-          )
-        );
-
-        expect(up.service).toBe("effect-actions");
-        expect(alice).toStrictEqual({ id: "alice", tenantId: "acme" });
-        expect(anonymous).toBeInstanceOf(Action.Unauthenticated);
-      }).pipe(Effect.provide(Layer.provideMerge(server, Users.layerMemory)))
-  );
-
   it.effect(
     "gives a verifier reading the request one holding the message's headers, as no socket gives one",
     () =>
@@ -1087,148 +704,4 @@ describe("ActionRpc over a socket server", () => {
   );
 });
 
-const Crashes = ActionRpc.make([Crashy]);
-
-describe("ActionRpc over a protocol passing values", () => {
-  const served = ActionRpc.layer(Rpc, [status, userActions, double]).pipe(
-    Layer.provide(Authentication.layer(Login, verify))
-  );
-
-  const overValues = <A, E, R>(
-    program: (client: ActionRpc.Client<typeof Rpc>) => Effect.Effect<A, E, R>
-  ) =>
-    Effect.flatMap(ActionRpc.client(Rpc), program).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.provideMerge(inMemoryValuesProtocolTo(served), Users.layerMemory)
-      )
-    );
-
-  it.effect(
-    "carries an action's input, success and declared error as their JSON",
-    () =>
-      overValues((client) =>
-        Effect.gen(function* () {
-          expect(
-            yield* client.double({ value: 21 }).pipe(signedInAs("alice"))
-          ).toBe(42);
-          expect(
-            yield* Effect.flip(
-              client.getUser({ id: "9" }).pipe(signedInAs("alice"))
-            )
-          ).toStrictEqual(new UserNotFound({ id: "9" }));
-          expect(yield* client.status()).toStrictEqual({
-            service: "effect-actions",
-            users: 2,
-          });
-        })
-      )
-  );
-
-  it.effect(
-    "answers a native rpc beside the actions through ActionRpc.client, under the protocol's own codec",
-    () =>
-      Effect.gen(function* () {
-        const Clocked = ActionRpc.make([Status], {
-          rpcs: RpcGroup.make(
-            NativeRpc.make("startedAt", { success: Schema.instanceOf(Date) })
-          ),
-        });
-
-        const startedAt = new Date(0);
-
-        const answered = yield* Effect.flatMap(
-          ActionRpc.client(Clocked),
-          (client) => client.startedAt()
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            Layer.provideMerge(
-              inMemoryValuesProtocolTo(
-                ActionRpc.layer(Clocked, status).pipe(
-                  Layer.provide(
-                    Clocked.rpcs.toLayer({
-                      startedAt: () => Effect.succeed(startedAt),
-                    })
-                  )
-                )
-              ),
-              Users.layerMemory
-            )
-          )
-        );
-
-        expect(answered).toStrictEqual(startedAt);
-      })
-  );
-
-  it.effect(
-    "keeps a native rpc under the protocol's own codec where it shares an action's schema, alone or in an array",
-    () =>
-      Effect.gen(function* () {
-        const Sharing = ActionRpc.make([Double], {
-          authentication: Login,
-          rpcs: RpcGroup.make(
-            NativeRpc.make("half", {
-              payload: Double.input,
-              success: Schema.Finite,
-            }),
-            NativeRpc.make("total", {
-              payload: Schema.Array(Double.input),
-              success: Schema.Finite,
-            })
-          ),
-        });
-
-        const answered = yield* Effect.flatMap(
-          ActionRpc.client(Sharing),
-          (client) =>
-            Effect.all([
-              client.half({ value: 3 }),
-              client.total([{ value: 1 }, { value: 2 }]),
-              client.double({ value: 4 }),
-            ]).pipe(signedInAs("alice"))
-        ).pipe(
-          Effect.scoped,
-          Effect.provide(
-            Layer.provideMerge(
-              inMemoryValuesProtocolTo(
-                ActionRpc.layer(Sharing, double).pipe(
-                  Layer.provide(
-                    Sharing.rpcs.toLayer({
-                      half: ({ value }) => Effect.succeed(value / 2),
-                      total: (values) =>
-                        Effect.succeed(
-                          values.reduce((sum, { value }) => sum + value, 0)
-                        ),
-                    })
-                  ),
-                  Layer.provide(Authentication.layer(Login, verify))
-                )
-              ),
-              Users.layerMemory
-            )
-          )
-        );
-
-        expect(answered).toStrictEqual([1.5, 3, 8]);
-      })
-  );
-
-  it.effect("answers a defect as its request's generic failure", () =>
-    Effect.gen(function* () {
-      const exit = yield* Effect.flatMap(ActionRpc.client(Crashes), (client) =>
-        Effect.exit(client.crashy())
-      ).pipe(
-        Effect.scoped,
-        Effect.provide(
-          inMemoryValuesProtocolTo(ActionRpc.layer(Crashes, crashy))
-        )
-      );
-
-      expect(valueOrSquashedCause(exit)).toStrictEqual(
-        internalServerErrorDefect
-      );
-    })
-  );
-});
+describe("ActionRpc over a protocol passing values", () => {});

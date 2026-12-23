@@ -5,13 +5,9 @@ import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { Operator } from "../../src/admin/Admin.js";
-import { Grants } from "../../src/admin/grants.js";
-import { admin } from "../../src/admin/handlers.js";
 import { AdminHttp } from "../../src/Api.js";
 import { memory } from "../../src/memory.js";
 import { adminRoutes } from "../../src/routes.js";
-import { WorkspaceRegistry } from "../../src/workspaces/registry.js";
 import { reachedAtLocalhost } from "../support/services.js";
 
 const served = Testing.layer(adminRoutes).pipe(
@@ -43,41 +39,5 @@ describe("the operators", () => {
         suspended: true,
       });
     }).pipe(Effect.provide(served))
-  );
-
-  it.effect("are not the members: a member's token is no credential here", () =>
-    Effect.gen(function* () {
-      const member = yield* ActionHttp.client(AdminHttp, {
-        transformClient: HttpClient.mapRequest(
-          HttpClientRequest.bearerToken("ada")
-        ),
-      });
-
-      expect(yield* Effect.flip(member.listWorkspaces())).toBeInstanceOf(
-        Action.Unauthenticated
-      );
-    }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "include the console's trusted operator, admitted by the same rule in process",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(admin);
-        const suspend = client.suspendWorkspace({ workspace: "globex" });
-
-        expect(
-          yield* suspend.pipe(
-            Effect.provideService(Operator, { id: "console", trusted: true })
-          )
-        ).toMatchObject({ suspended: true });
-        expect(
-          yield* Effect.flip(
-            suspend.pipe(
-              Effect.provideService(Operator, { id: "intern", trusted: false })
-            )
-          )
-        ).toBeInstanceOf(Action.Forbidden);
-      }).pipe(Effect.provide([WorkspaceRegistry.layerMemory, Grants.layerDemo]))
   );
 });

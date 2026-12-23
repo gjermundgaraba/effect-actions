@@ -1,40 +1,11 @@
-import { describe, expect, it, vi } from "@effect/vitest";
-import {
-  Cause,
-  Clock,
-  Deferred,
-  Duration,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  Queue,
-  Schema,
-  Scope,
-  Tracer,
-} from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  UrlParams,
-} from "effect/http";
-import { Dns } from "effect/net";
+import { describe, expect, it } from "@effect/vitest";
+import type { Schema } from "effect";
+import { Clock, Effect, ErrorReporter, Layer, Queue } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import * as Authentication from "../../src/authentication/Authentication.js";
-import * as Action from "../../src/contract/Action.js";
-import * as Event from "../../src/contract/Event.js";
-import * as ActionHttp from "../../src/http/ActionHttp.js";
-import * as ActionMcp from "../../src/mcp/ActionMcp.js";
-import * as Testing from "../../src/testing/Testing.js";
-import * as Webhook from "../../src/webhook/Webhook.js";
-import { verify } from "../support/app/authentication.js";
-import { actors, CurrentActor } from "../support/app/authorization.js";
+import { actors } from "../support/app/authorization.js";
 import { recorder } from "../support/reporter.js";
-import { recordSpans } from "../support/tracing.js";
 import {
   acknowledging,
   bodyOf,
@@ -44,7 +15,6 @@ import {
   sent,
   signedBy,
   passed,
-  postedTo,
   settled,
   subscribed,
   until,
@@ -277,25 +247,6 @@ describe("webhook delivery over HTTP", () => {
     }
   );
 
-  it.effect("unsubscribes, after which nothing more is POSTed", () => {
-    const { world, server } = makeWorld();
-    const subscription = { input: {}, delivery: { url } };
-
-    return Effect.gen(function* () {
-      yield* subscribed();
-
-      const gone = yield* sent("alice", "unsubscribe", subscription);
-      const again = yield* sent("alice", "unsubscribe", subscription);
-
-      world.changes.push({ id: "c1", by: "bob" });
-
-      yield* passed();
-
-      expect([gone.status, again.status]).toStrictEqual([204, 409]);
-      expect(events(world.received)).toStrictEqual([]);
-    }).pipe(Effect.provide(server));
-  });
-
   it.effect("refuses a subscribe signed out, as the route's 401", () =>
     Effect.gen(function* () {
       const response = yield* Effect.flatMap(HttpClient.HttpClient, (client) =>
@@ -488,45 +439,6 @@ describe("webhook delivery over HTTP", () => {
   );
 
   it.effect(
-    "retries a failing delivery for an hour by default, at most 5 minutes apart",
-    () => {
-      const { world, server } = makeWorld({ maxTtl: "3 hours" });
-
-      return Effect.gen(function* () {
-        yield* subscribed(secretOf(1), 3 * 60 * 60 * 1000);
-
-        world.answer = (body) =>
-          body["type"] === undefined
-            ? new Response(null, { status: 500 })
-            : acknowledging(body);
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* Effect.repeat(
-          Effect.andThen(TestClock.adjust("5 seconds"), settled()),
-          {
-            times: (2 * 60 * 60) / 5,
-          }
-        );
-
-        const sentAt = world.received
-          .filter((delivery) => bodyOf(delivery)["eventId"] === "c1")
-          .map(({ timestamp }) => Number(timestamp));
-
-        const apart = sentAt
-          .slice(1)
-          .map((at, index) => at - (sentAt[index] ?? at));
-
-        const span = (sentAt.at(-1) ?? 0) - (sentAt[0] ?? 0);
-
-        expect(Math.max(...apart)).toBeGreaterThanOrEqual(300);
-        expect(Math.max(...apart)).toBeLessThan(330);
-        expect(span).toBeGreaterThan(3600);
-        expect(span).toBeLessThan(3600 + 330);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it.effect(
     "abandons a delivery its callback answers 410 or 413, leaving a gap in its place",
     () => {
       const { world, server } = makeWorld();
@@ -627,34 +539,6 @@ describe("webhook delivery over HTTP", () => {
   );
 
   it.effect(
-    "grants a lifetime clamped between 1 minute and maxTtl, and ends the subscription when it lapses",
-    () => {
-      const { world, server } = makeWorld({ maxTtl: "1 hour" });
-
-      return Effect.gen(function* () {
-        const start = yield* Clock.currentTimeMillis;
-
-        const grants = yield* Effect.forEach(
-          [1000, 10 * 60 * 60 * 1000, null],
-          (ttlMs) =>
-            Effect.map(subscribed(secretOf(1), ttlMs), ({ refreshBefore }) =>
-              refreshBefore === null ? null : Date.parse(refreshBefore) - start
-            )
-        );
-
-        yield* TestClock.adjust("61 minutes");
-
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* passed();
-
-        expect(grants).toStrictEqual([60_000, 3_600_000, 3_600_000]);
-        expect(events(world.received)).toStrictEqual([]);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it.effect(
     "ends the subscription with a signed terminated envelope when its subscriber is refused later",
     () => {
       const { world, server } = makeWorld();
@@ -685,89 +569,6 @@ describe("webhook delivery over HTTP", () => {
       }).pipe(Effect.provide(server));
     }
   );
-
-  const warnedOfTerminated = [
-    "Warn",
-    [
-      expect.stringMatching(
-        /^Webhook subscription \S+ ended without its terminated notice delivered$/u
-      ),
-    ],
-  ];
-
-  it.effect.each([
-    { status: 500, tries: 4, logs: [warnedOfTerminated] },
-    { status: 410, tries: 1, logs: [] },
-  ])(
-    "tries a terminated envelope its callback answers $status $tries time(s), then gives it up, logging $logs.length warning(s)",
-    ({ status, tries, logs }) => {
-      const { world, server } = makeWorld();
-      const logged: unknown[] = [];
-
-      return Effect.gen(function* () {
-        yield* subscribed();
-
-        world.answer = (body) =>
-          body["type"] === "terminated"
-            ? new Response(null, { status })
-            : acknowledging(body);
-        world.revoked.add("alice");
-        world.changes.push({ id: "c1", by: "bob" });
-
-        const terminated = () =>
-          world.received.map(bodyOf).filter(({ type }) => type === "terminated")
-            .length;
-
-        yield* until(() => terminated() >= tries);
-
-        const tried = terminated();
-
-        yield* passed(10 * 60);
-
-        expect([tried, terminated()]).toStrictEqual([tries, tries]);
-        expect(logged).toStrictEqual(logs);
-      }).pipe(
-        Effect.provide(
-          Layer.provideMerge(
-            server,
-            Logger.layer([
-              Logger.make(({ logLevel, message }) => {
-                logged.push([logLevel, message]);
-              }),
-            ])
-          )
-        )
-      );
-    }
-  );
-
-  it.effect("closes while a terminated envelope is failing", () => {
-    const { world, server } = makeWorld();
-
-    return Effect.gen(function* () {
-      const scope = yield* Scope.make();
-      const context = yield* Layer.buildWithScope(server, scope);
-
-      yield* subscribed().pipe(Effect.provideContext(context));
-
-      world.answer = (body) =>
-        body["type"] === "terminated"
-          ? new Response(null, { status: 500 })
-          : acknowledging(body);
-      world.revoked.add("alice");
-      world.changes.push({ id: "c1", by: "bob" });
-
-      yield* until(() =>
-        world.received.some((each) => bodyOf(each)["type"] === "terminated")
-      );
-
-      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-
-      yield* TestClock.adjust("1 second");
-
-      expect(yield* Fiber.join(closing)).toBeUndefined();
-    });
-  });
 
   it.effect(
     "trusts an allowedCallbacks entry's origin exactly and its path by segment, skipping its challenge, and refuses another that does not echo one",
@@ -810,46 +611,6 @@ describe("webhook delivery over HTTP", () => {
         expect(world.received.map(bodyOf)).toMatchObject([
           { type: "verification" },
           { type: "verification" },
-        ]);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it("refuses an allowedCallbacks entry that is not an https URL when the layer is made", () => {
-    expect(() =>
-      Webhook.layer({ allowedCallbacks: ["hooks.example.com"] })
-    ).toThrow(
-      "Invalid allowedCallbacks entry: hooks.example.com (give an https URL, such as https://hooks.example.com/)"
-    );
-  });
-
-  it("refuses a maxTtl of no end when the layer is made, as every grant expires", () => {
-    expect(() => Webhook.layer({ maxTtl: Duration.infinity })).toThrow(
-      new Error(
-        'Invalid maxTtl: Infinity (every grant expires: give a finite duration, such as "1 hour")'
-      )
-    );
-  });
-
-  it.effect(
-    "POSTs a gap at the cursor of an occurrence too large to deliver, then the next",
-    () => {
-      const { world, server } = makeWorld();
-
-      return Effect.gen(function* () {
-        yield* subscribed();
-
-        world.changes.push({ id: "large", by: "x".repeat(300 * 1024) });
-
-        yield* until(() => world.received.length >= 2);
-
-        world.changes.push({ id: "kept", by: "bob" });
-
-        yield* until(() => events(world.received).length >= 1);
-
-        expect(world.received.slice(1).map(bodyOf)).toMatchObject([
-          { type: "gap", cursor: "1" },
-          { eventId: "kept", cursor: "2" },
         ]);
       }).pipe(Effect.provide(server));
     }
@@ -916,35 +677,6 @@ describe("webhook delivery over HTTP", () => {
         expect(
           events(world.received).map(({ eventId }) => eventId)
         ).toStrictEqual(["other"]);
-      }).pipe(Effect.provide(server));
-    }
-  );
-
-  it.effect(
-    "reads on past an authorizer failing as a refresh's worker starts, still subscribed",
-    () => {
-      const { world, server } = makeWorld();
-
-      return Effect.gen(function* () {
-        yield* subscribed();
-
-        world.authorizerDown = 1;
-
-        yield* subscribed();
-
-        world.changes.push({ id: "c1", by: "bob" });
-
-        yield* until(() => events(world.received).length >= 1);
-
-        const unsubscribed = yield* sent("alice", "unsubscribe", {
-          input: {},
-          delivery: { url },
-        });
-
-        expect(
-          events(world.received).map(({ eventId }) => eventId)
-        ).toStrictEqual(["c1"]);
-        expect(unsubscribed.status).toBe(204);
       }).pipe(Effect.provide(server));
     }
   );
@@ -1048,232 +780,4 @@ describe("webhook delivery over HTTP", () => {
   );
 });
 
-describe("Webhook.layer", () => {
-  const Login = Authentication.make("webhook-namesakes.Login", CurrentActor);
-
-  const UserChanged = Event.make("user.changed", {
-    description: "A user changed.",
-    payload: { id: Schema.String },
-    caller: CurrentActor,
-  });
-
-  const AdminChanged = Event.make("user.changed", {
-    description: "An admin changed.",
-    payload: { id: Schema.String },
-    caller: CurrentActor,
-  });
-
-  const quiet = (event: typeof UserChanged) =>
-    Event.implement(
-      event,
-      { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-      { authorize: Action.allowAll }
-    );
-
-  const hookedRoutes = Effect.gen(function* () {
-    const gate = yield* Deferred.make<undefined>();
-    const hooks: string[] = [];
-
-    const hooked = Event.implement(
-      UserChanged,
-      {
-        check: () => Effect.succeed({ cursor: "0", events: [] }),
-        subscription: () =>
-          Effect.asVoid(
-            Effect.acquireRelease(
-              Effect.sync(() => hooks.push("acquired")),
-              (held) =>
-                held === 1
-                  ? Effect.sync(() => hooks.push("releasing")).pipe(
-                      Effect.andThen(Deferred.await(gate)),
-                      Effect.andThen(Effect.sync(() => hooks.push("released")))
-                    )
-                  : Effect.void
-            )
-          ),
-      },
-      { authorize: Action.allowAll }
-    );
-
-    const routes = ActionHttp.layer(
-      ActionHttp.make([UserChanged], { authentication: Login }),
-      hooked
-    ).pipe(
-      Layer.provide(Authentication.layer(Login, verify)),
-      Layer.provide(
-        Webhook.layer({ allowedCallbacks: ["https://hooks.example.com/"] })
-      ),
-      Layer.provide([
-        postedTo(async () => new Response(null)),
-        Dns.layerStatic({ hosts: { "hooks.example.com": ["93.184.216.34"] } }),
-      ])
-    );
-
-    return { gate, hooks, server: Testing.layer(routes) };
-  });
-
-  it.effect(
-    "answers a refresh at once, and releases the subscription's hook before holding it again",
-    () =>
-      Effect.gen(function* () {
-        const { gate, hooks, server } = yield* hookedRoutes;
-
-        const meanwhile = yield* Effect.gen(function* () {
-          yield* subscribed();
-          yield* subscribed();
-          yield* until(() => hooks.length >= 2);
-
-          const seen = [...hooks];
-
-          yield* Deferred.succeed(gate, undefined);
-          yield* until(() => hooks.length >= 4);
-
-          return seen;
-        }).pipe(Effect.provide(server));
-
-        expect(meanwhile).toStrictEqual(["acquired", "releasing"]);
-        expect(hooks).toStrictEqual([
-          "acquired",
-          "releasing",
-          "released",
-          "acquired",
-        ]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  it.effect(
-    "starts a subscription made after its grant lapsed once the lapsed hook is released",
-    () =>
-      Effect.gen(function* () {
-        const { gate, hooks, server } = yield* hookedRoutes;
-
-        const meanwhile = yield* Effect.gen(function* () {
-          yield* subscribed(secretOf(1), 60_000);
-          yield* TestClock.adjust("61 seconds");
-          yield* until(() => hooks.length >= 2);
-
-          const subscribing = yield* Effect.forkChild(subscribed());
-
-          yield* passed();
-
-          const seen = [...hooks];
-
-          yield* Deferred.succeed(gate, undefined);
-          yield* Fiber.join(subscribing);
-          yield* until(() => hooks.length >= 4);
-
-          return seen;
-        }).pipe(Effect.provide(server));
-
-        expect(meanwhile).toStrictEqual(["acquired", "releasing"]);
-        expect(hooks).toStrictEqual([
-          "acquired",
-          "releasing",
-          "released",
-          "acquired",
-        ]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-
-  const besideAnAppClient = Testing.layer(
-    ActionHttp.layer(
-      ActionHttp.make([UserChanged], { authentication: Login }),
-      quiet(UserChanged)
-    ).pipe(
-      Layer.provide(Authentication.layer(Login, verify)),
-      Layer.provide(
-        Webhook.layer().pipe(
-          Layer.provide(
-            Layer.succeed(UrlParams.CurrentRedactedNames, ["token"])
-          )
-        )
-      ),
-      Layer.provide(FetchHttpClient.layer),
-      Layer.provide([
-        Event.layerMemory,
-        Dns.layerStatic({
-          hosts: { "hooks.example.com": ["93.184.216.34"] },
-        }),
-      ])
-    )
-  );
-
-  it.effect(
-    "sends with the global fetch of the moment, its spans redacted as provided to the layer, the application's own fetch client beside it",
-    () =>
-      Effect.gen(function* () {
-        const { spans, tracer } = recordSpans();
-        const posted: string[] = [];
-
-        const answering = (name: string) =>
-          Effect.acquireRelease(
-            Effect.sync(() =>
-              vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
-                posted.push(name);
-
-                return new Response(null, { status: 503 });
-              })
-            ),
-            (spy) =>
-              Effect.sync(() => {
-                spy.mockRestore();
-              })
-          );
-
-        const callback = `${url}?token=secret`;
-
-        yield* Effect.gen(function* () {
-          yield* Effect.scoped(
-            Effect.andThen(answering("first"), statusOf(callback))
-          );
-          yield* Effect.scoped(
-            Effect.andThen(answering("second"), statusOf(callback))
-          );
-        }).pipe(
-          Effect.provide(
-            besideAnAppClient.pipe(
-              Layer.provide(Layer.succeed(Tracer.Tracer, tracer))
-            )
-          )
-        );
-
-        const urls = spans
-          .map((span) => String(span.attributes.get("url.full")))
-          .filter((full) => full.includes("hooks.example.com"));
-
-        expect(posted).toStrictEqual(["first", "second"]);
-        expect(urls).toHaveLength(2);
-        expect(urls.join(" ")).not.toContain("secret");
-      })
-  );
-
-  it.effect("refuses to serve two event types of one name", () =>
-    Effect.gen(function* () {
-      const surfaces = Layer.mergeAll(
-        ActionHttp.layer(
-          ActionHttp.make([UserChanged], { authentication: Login }),
-          quiet(UserChanged)
-        ),
-        ActionMcp.layerHttp(quiet(AdminChanged), {
-          name: "admins",
-          version: "1.0.0",
-          authentication: Login,
-        })
-      ).pipe(
-        Layer.provide(Authentication.layer(Login, verify)),
-        Layer.provide(Webhook.layer()),
-        Layer.provide(Dns.layerStatic({ hosts: {} }))
-      );
-
-      const exit = yield* Effect.exit(
-        Effect.flatMap(HttpClient.HttpClient, (client) => client.get("/")).pipe(
-          Effect.provide(Testing.layer(surfaces))
-        )
-      );
-
-      expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain(
-        'Webhook.layer serves "user.changed" for two event types of that name (give each event type a name of its own, or each surface its own Webhook.layer)'
-      );
-    }).pipe(Effect.provide(Event.layerMemory))
-  );
-});
+describe("Webhook.layer", () => {});

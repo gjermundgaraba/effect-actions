@@ -10,7 +10,6 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, organization } from "better-auth/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpApiSecurity } from "effect/http-api";
-import { SqlClient } from "effect/sql";
 
 export class CurrentUser extends Context.Service<
   CurrentUser,
@@ -56,7 +55,7 @@ interface Signed {
   readonly user: { readonly id: string; readonly email: string };
 }
 
-export type Tested = BetterAuth.Instance & {
+type Tested = BetterAuth.Instance & {
   readonly $Infer: { readonly Session: Signed };
 };
 
@@ -107,24 +106,6 @@ const memoryServed = <A extends Tested>(name: string, instance: A) => {
   };
 };
 
-export const secureApp = memoryServed(
-  "Secure",
-  betterAuth({
-    ...shared,
-    advanced: { useSecureCookies: true },
-    database: memoryAdapter({}),
-  })
-);
-
-export const dynamicApp = memoryServed(
-  "Dynamic",
-  betterAuth({
-    ...shared,
-    baseURL: { allowedHosts: ["localhost"] },
-    database: memoryAdapter({}),
-  })
-);
-
 export const pluggedApp = memoryServed("Plugged", plugged());
 
 const sqlite = app(
@@ -141,8 +122,5 @@ export const sqliteApp = {
     Layer.provideMerge(Layer.effectDiscard(sqlite.Auth.migrate)),
     Layer.provideMerge(sqlite.Auth.layer),
     Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" }))
-  ),
-  breaking: SqlClient.SqlClient.use((sql) => sql`DROP TABLE session`).pipe(
-    Effect.orDie
   ),
 };

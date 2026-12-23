@@ -143,12 +143,3 @@ export const transcript = <E>(
     exchange(server, httpProtocol.protocolVersion, requests),
     ({ lines }) => lines
   );
-
-export const negotiate = <E>(
-  server: Effect.Effect<void, E, Stdio.Stdio>,
-  revision: string
-): Effect.Effect<string, E> =>
-  Effect.map(
-    exchange(server, revision, []),
-    ({ replies: [line = ""] }) => line
-  );

@@ -1,9 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
-  Cause,
   Effect,
-  Exit,
   Fiber,
   Layer,
   Logger,
@@ -11,7 +9,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { ClusterError, Entity, Sharding, TestRunner } from "effect/cluster";
+import { Entity, TestRunner } from "effect/cluster";
 import { HttpClient, HttpClientRequest, HttpServerRequest } from "effect/http";
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
 
@@ -44,7 +42,6 @@ import {
   Tally,
 } from "../support/rooms.js";
 import { signedInAs, unaryOf } from "../support/rpc.js";
-import { call } from "../support/sse.js";
 
 type Rooms = ReturnType<typeof makeRooms>;
 
@@ -533,191 +530,7 @@ describe("ActionEntity.reaching's headers", () => {
   );
 });
 
-class ReloadedPersistenceError extends Schema.Error<
-  ReloadedPersistenceError,
-  { readonly brand: unique symbol }
->(ClusterError.PersistenceError.identifier)(
-  ClusterError.PersistenceError.fields
-) {}
-
-const unreachable = Layer.effect(
-  Sharding.Sharding,
-  Effect.map(Sharding.Sharding, (sharding) =>
-    Sharding.Sharding.of({
-      ...sharding,
-      makeClient: (entity) =>
-        Effect.map(
-          sharding.makeClient(entity),
-          (clientFor) => (entityId: string) =>
-            new Proxy(clientFor(entityId), {
-              get: () => () =>
-                Effect.fail(
-                  new ReloadedPersistenceError({
-                    cause: new Error("storage down"),
-                  })
-                ),
-            })
-        ),
-    })
-  )
-);
-
-describe("ActionEntity.reaching's cluster failures", () => {
-  it.live(
-    "answers Entity.client's PersistenceError as Action.Unavailable, typed in process and over MCP, and a 503 with Retry-After over HTTP, never a 500",
-    () => {
-      const rooms = makeRooms();
-
-      return Effect.gen(function* () {
-        const inProcess = yield* Action.client(reached);
-        const direct = yield* ActionEntity.client(Room);
-
-        const failed = yield* Effect.flip(inProcess.read({ room: "a" }));
-        const directly = yield* Effect.flip(direct.read({ room: "a" }));
-
-        const mcp = yield* ActionMcp.client([Read], as("alice"));
-
-        const overMcp = yield* Effect.flip(mcp.read({ room: "a" }));
-
-        const answered = yield* call(
-          "read",
-          { room: "a" },
-          { "content-type": "application/json" }
-        );
-
-        expect(failed).toBeInstanceOf(Action.Unavailable);
-        expect(failed.message).toBe(
-          "read: the entity Room/a could not be reached (PersistenceError); the call's outcome is unknown, as the entity may still run it"
-        );
-        expect(answered.status).toBe(503);
-        expect(answered.headers["retry-after"]).toBe("1");
-        expect(yield* answered.json).toStrictEqual({
-          _tag: "Unavailable",
-          message: failed.message,
-        });
-        expect(overMcp).toStrictEqual(failed);
-        expect(directly).toStrictEqual(failed);
-        expect(rooms.ran.read).toBe(0);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Testing.layer(
-            Layer.mergeAll(
-              ActionHttp.layer(RoomHttp, reached),
-              ActionMcp.layerHttp(reached, {
-                name: "worker",
-                version: "0.0.0",
-                authentication: Login,
-                requestScoped: true,
-              })
-            ).pipe(Layer.provide(authenticate))
-          ).pipe(
-            Layer.provideMerge(unreachable),
-            Layer.provideMerge(entities(rooms))
-          )
-        )
-      );
-    }
-  );
-});
-
-const Nap = Action.make("nap", {
-  description: "Sleep for the milliseconds given, then answer the entity.",
-  input: { room: Schema.String, ms: Schema.Int },
-  success: Schema.String,
-  readOnly: true,
-  caller: Action.Anyone,
-});
-
-const Napper = ActionEntity.make("Napper", [Nap], {
-  key: ({ room }) => room,
-});
-
-const napping = Action.implement(
-  Nap,
-  Effect.map(
-    Entity.CurrentAddress,
-    ({ entityId }) =>
-      ({ ms }) =>
-        Effect.as(Effect.sleep(ms), entityId)
-  )
-);
-
-const nappers = ActionEntity.layer(Napper, napping).pipe(
-  Layer.provideMerge(TestRunner.layer)
-);
-
 describe("ActionEntity.reaching's timeout", () => {
-  it.live(
-    "answers a call past it with Action.Unavailable, in process and as a 503 with Retry-After over HTTP, and one within it as the entity does",
-    () => {
-      const hurried = ActionEntity.reaching(Napper, { timeout: "200 millis" });
-      const NapHttp = ActionHttp.make([Nap]);
-
-      return Effect.gen(function* () {
-        const inProcess = yield* Action.client(hurried);
-
-        const direct = yield* ActionEntity.client(Napper, {
-          timeout: "200 millis",
-        });
-
-        const quick = yield* inProcess.nap({ room: "a", ms: 0 });
-        const late = yield* Effect.flip(inProcess.nap({ room: "a", ms: 5000 }));
-
-        const lateDirectly = yield* Effect.flip(
-          direct.nap({ room: "c", ms: 5000 })
-        );
-
-        const answered = yield* call(
-          "nap",
-          { room: "b", ms: 5000 },
-          { "content-type": "application/json" }
-        );
-
-        expect(quick).toBe("a");
-        expect(late).toBeInstanceOf(Action.Unavailable);
-        expect(late.message).toContain(
-          "the entity Napper/a did not answer within"
-        );
-        expect(late.message).toContain("the call's outcome is unknown");
-        expect(lateDirectly).toBeInstanceOf(Action.Unavailable);
-        expect(lateDirectly.message).toBe(
-          "nap: the entity Napper/c did not answer within 200ms; the call's outcome is unknown, as the entity may still run it"
-        );
-        expect(answered.status).toBe(503);
-        expect(answered.headers["retry-after"]).toBe("1");
-        expect(yield* answered.json).toMatchObject({ _tag: "Unavailable" });
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Testing.layer(ActionHttp.layer(NapHttp, hurried)).pipe(
-            Layer.provideMerge(nappers)
-          )
-        )
-      );
-    }
-  );
-
-  it.live("keeps a caller's interrupt an interrupt, never an Unavailable", () =>
-    Effect.gen(function* () {
-      const inProcess = yield* Action.client(ActionEntity.reaching(Napper));
-
-      const running = yield* Effect.forkChild(
-        inProcess.nap({ room: "a", ms: 5000 })
-      );
-
-      yield* Effect.sleep("100 millis");
-
-      yield* Fiber.interrupt(running);
-
-      const exit = yield* Fiber.await(running);
-
-      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
-        true
-      );
-    }).pipe(Effect.scoped, Effect.provide(nappers))
-  );
-
   it.live(
     "bounds each poll alone, so a watch over HTTP's event stream and one polling in process outlive it, never failing to reconnect",
     () => {

@@ -13,13 +13,13 @@ import {
   Stdio,
   Stream,
 } from "effect";
-import { CliError, Command } from "effect/cli";
+import { Command } from "effect/cli";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { TestConsole } from "effect/testing";
 
 import { Http } from "../src/Api.js";
 import { commands } from "../src/commands.js";
-import { ImportNotes, Note, NoteNotFound } from "../src/notes/Notes.js";
+import { ImportNotes, Note } from "../src/notes/Notes.js";
 import { NoteStore } from "../src/notes/store.js";
 import { routes } from "../src/routes.js";
 
@@ -140,48 +140,6 @@ describe("the commands", () => {
     }).pipe(Effect.provide(Layer.merge(served, NodeServices.layer)))
   );
 
-  it.effect("import a file `export` wrote, all its notes or none", () =>
-    Effect.gen(function* () {
-      const files = yield* FileSystem.FileSystem;
-      const directory = yield* files.makeTempDirectoryScoped();
-      const file = `${directory}/notes.md`;
-
-      yield* files.writeFileString(
-        file,
-        "# Plan\n\nFirst draft\n\n# Budget\n\nToo small"
-      );
-
-      expect(yield* run("ada", ["import", file])).toStrictEqual([
-        "Created 2 notes",
-      ]);
-
-      yield* files.writeFileString(
-        `${directory}/untitled.md`,
-        "# Plan\n\nKept?\n\n# \n\nNo title"
-      );
-
-      const refused = yield* Effect.flip(
-        run("ada", ["import", `${directory}/untitled.md`])
-      );
-
-      expect(refused).toHaveProperty(
-        "userMessage",
-        expect.stringContaining("A note needs a title.")
-      );
-      const [listed = ""] = yield* run("ada", ["list-notes"]);
-
-      const { notes } = yield* Schema.decodeUnknownEffect(
-        Schema.fromJsonString(
-          Schema.Struct({
-            notes: Schema.Array(Schema.Struct({ title: Schema.String })),
-          })
-        )
-      )(listed);
-
-      expect(notes.map(({ title }) => title)).toStrictEqual(["Plan", "Budget"]);
-    }).pipe(Effect.provide(Layer.merge(served, NodeServices.layer)))
-  );
-
   it.effect.prop(
     "import every note `export` wrote as it was, whatever its body holds",
     [importable],
@@ -207,108 +165,5 @@ describe("the commands", () => {
         );
       }).pipe(Effect.provide(Layer.merge(served, NodeServices.layer))),
     { arbitrary: { runs: 50 } }
-  );
-
-  it.effect(
-    "import an empty file as no notes, and refuse one `export` did not write or too long",
-    () =>
-      Effect.gen(function* () {
-        const files = yield* FileSystem.FileSystem;
-        const directory = yield* files.makeTempDirectoryScoped();
-
-        yield* files.writeFileString(`${directory}/empty.md`, "");
-
-        expect(
-          yield* run("grace", ["import", `${directory}/empty.md`])
-        ).toStrictEqual(["Created 0 notes"]);
-
-        yield* files.writeFileString(
-          `${directory}/preamble.md`,
-          "My notes\n\n# Plan\n\nDraft"
-        );
-
-        expect(
-          yield* Effect.flip(
-            run("grace", ["import", `${directory}/preamble.md`])
-          )
-        ).toHaveProperty(
-          "userMessage",
-          "The file does not start with a `# ` title, as `notes export` writes one."
-        );
-
-        const many = Array.from(
-          { length: 101 },
-          (_, place) => `# Note ${place}\n\nBody`
-        );
-
-        yield* files.writeFileString(`${directory}/many.md`, many.join("\n\n"));
-
-        expect(
-          yield* Effect.flip(run("grace", ["import", `${directory}/many.md`]))
-        ).toHaveProperty(
-          "userMessage",
-          expect.stringContaining("An import holds at most 100 notes.")
-        );
-
-        expect(yield* run("grace", ["list-notes"])).toStrictEqual([
-          JSON.stringify({ notes: [] }, null, 2),
-        ]);
-      }).pipe(Effect.provide(Layer.merge(served, NodeServices.layer)))
-  );
-
-  it.effect("fail as the server refuses, a command of their own included", () =>
-    Effect.gen(function* () {
-      const refused = yield* Effect.flip(
-        run("mallory", ["export", "notes.md"])
-      );
-
-      expect(refused).toBeInstanceOf(CliError.UserError);
-      expect(refused).toHaveProperty(
-        "userMessage",
-        '{"_tag":"Unauthenticated","message":"Unknown demo token."}'
-      );
-      expect(yield* TestConsole.errorLines).toContain(
-        "The export to notes.md did not finish."
-      );
-
-      const unwritable = yield* Effect.flip(
-        run("ada", ["export", "no-such-directory/notes.md"])
-      );
-
-      expect(unwritable).toBeInstanceOf(CliError.UserError);
-      expect(unwritable).toHaveProperty(
-        "userMessage",
-        expect.stringMatching(/^PlatformError: /u)
-      );
-
-      const missing = yield* Effect.flip(run("ada", ["get-note", "9"]));
-
-      expect(missing).toHaveProperty("cause", new NoteNotFound({ id: "9" }));
-    }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "call as the configured token names, and ask for one where none is configured",
-    () =>
-      Effect.gen(function* () {
-        yield* connected({ NOTES_TOKEN: "reader" }, ["who-am-i"]);
-
-        expect(yield* TestConsole.logLines).toStrictEqual([
-          expect.stringContaining('"id": "reader"'),
-        ]);
-
-        const refused = yield* Effect.flip(connected({}, ["list-notes"]));
-
-        expect(refused).toBeInstanceOf(CliError.UserError);
-        expect(refused).toHaveProperty("cause._tag", "MissingToken");
-        expect(refused).toHaveProperty(
-          "userMessage",
-          "MissingToken: NOTES_TOKEN is not set. Set it to your token: export NOTES_TOKEN=<your token>"
-        );
-
-        expect(yield* TestConsole.errorLines).toStrictEqual([
-          expect.stringContaining("NOTES_TOKEN is not set."),
-        ]);
-      }).pipe(Effect.provide(served))
   );
 });

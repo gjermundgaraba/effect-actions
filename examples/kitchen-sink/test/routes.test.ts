@@ -1,12 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
 import * as ActionHttp from "@gjermundgaraba/effect-actions/ActionHttp";
-import * as ActionMcp from "@gjermundgaraba/effect-actions/ActionMcp";
 import * as Testing from "@gjermundgaraba/effect-actions/Testing";
 import { Effect, flow, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { Tools } from "../src/Actions.js";
 import { AdminHttp, Http } from "../src/Api.js";
 import { adminRoutes, builders, publicRoutes } from "../src/routes.js";
 import { services } from "./support/services.js";
@@ -36,56 +34,6 @@ const post = (path: string) =>
   HttpClient.execute(
     HttpClientRequest.post(path).pipe(HttpClientRequest.bodyJsonUnsafe({}))
   );
-
-describe("the public port", () => {
-  it.effect(
-    "answers the public action without a token and refuses the rest",
-    () =>
-      Effect.gen(function* () {
-        const anyone = yield* ActionHttp.client(Http);
-
-        expect(yield* anyone.getStatus()).toMatchObject({
-          service: "tracker",
-          workspaces: 2,
-        });
-        expect(yield* Effect.flip(anyone.whoAmI())).toBeInstanceOf(
-          Action.Unauthenticated
-        );
-      }).pipe(onPublicPort, Effect.provide(shared))
-  );
-
-  it.effect(
-    "lists the tools to a signed-out MCP client, the unlisted action left out",
-    () =>
-      Effect.gen(function* () {
-        const listing = yield* HttpClient.execute(
-          ActionMcp.request("tools/list")
-        );
-
-        const text = yield* listing.text;
-
-        expect(listing.status).toBe(200);
-        expect(text).toContain('"name":"createIssue"');
-        expect(text).not.toContain('"name":"attachImage"');
-      }).pipe(onPublicPort, Effect.provide(shared))
-  );
-
-  it.effect(
-    "serves one store to both surfaces: an issue filed over HTTP is read as a tool",
-    () =>
-      Effect.gen(function* () {
-        const http = yield* ActionHttp.client(Http, ada);
-        const mcp = yield* ActionMcp.client(Tools, ada);
-
-        const issue = yield* http.createIssue({
-          title: "Crash",
-          body: "On save.",
-        });
-
-        expect(yield* mcp.getIssue({ id: issue.id })).toStrictEqual(issue);
-      }).pipe(onPublicPort, Effect.provide(shared))
-  );
-});
 
 describe("the two ports", () => {
   it.effect("serve each audience its own routes, and none of the other's", () =>

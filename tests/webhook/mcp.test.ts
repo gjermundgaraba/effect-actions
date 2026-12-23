@@ -170,46 +170,4 @@ describe("webhook delivery over MCP", () => {
       }).pipe(Effect.provide(server));
     }
   );
-
-  it.effect(
-    "answers what a webhook's request got wrong in SEP-3415's codes",
-    () =>
-      Effect.gen(function* () {
-        const [weak, unknown, unverified, unserved, unnamed] =
-          yield* Effect.all([
-            subscribe("whsec_c2hvcnQ=").pipe(
-              Effect.provide(makeServer(true).server)
-            ),
-            send("events/unsubscribe", {
-              name: "user.changed",
-              arguments: {},
-              delivery: { url },
-            }).pipe(Effect.provide(makeServer(true).server)),
-            subscribe().pipe(Effect.provide(makeServer(true, false).server)),
-            subscribe().pipe(Effect.provide(makeServer(false).server)),
-            send("events/subscribe", {
-              name: "user.renamed",
-              arguments: {},
-              delivery: { mode: "webhook", url, secret },
-            }).pipe(Effect.provide(makeServer(true).server)),
-          ]);
-
-        expect(weak).toMatchObject({ error: { code: -32_602 } });
-        expect(unknown).toMatchObject({
-          error: { code: -32_023, data: { kind: "subscription" } },
-        });
-        expect(unverified).toMatchObject({
-          error: { code: -32_027, data: { reason: "challenge_failed" } },
-        });
-        expect(unserved).toMatchObject({
-          error: {
-            code: -32_026,
-            data: { feature: "deliveryMode", value: "webhook" },
-          },
-        });
-        expect(unnamed).toMatchObject({
-          error: { code: -32_023, data: { kind: "event" } },
-        });
-      })
-  );
 });

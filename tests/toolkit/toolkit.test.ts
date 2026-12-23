@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
+import { Context, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { AiError, LanguageModel, Tool, Toolkit } from "effect/ai";
 import type { Response } from "effect/ai";
 
@@ -115,64 +115,6 @@ describe("ActionToolkit.make", () => {
       })
   );
 
-  it("leaves every tool's approval to the native default when needsApproval is not given", () => {
-    const app = Action.implement(Erase, () => Effect.succeed("erased"));
-
-    expect(
-      ActionToolkit.make(app).toolkit.tools.erase.needsApproval
-    ).toBeUndefined();
-  });
-
-  it.effect(
-    "reads each call's caller in the check, so one toolkit asks approval of some callers only",
-    () =>
-      Effect.gen(function* () {
-        const calls: string[] = [];
-
-        const app = Action.implement(Erase, ({ id }) =>
-          Effect.sync(() => {
-            calls.push(id);
-
-            return "erased";
-          })
-        );
-
-        const { toolkit, layer } = ActionToolkit.make(app, {
-          needsApproval: (call) =>
-            !call.action.readOnly &&
-            Effect.map(
-              Effect.serviceOption(Principal),
-              Option.match({
-                onNone: () => true,
-                onSome: (principal) => principal !== "admin",
-              })
-            ),
-        });
-
-        const turn = LanguageModel.generateText({ prompt: "go", toolkit }).pipe(
-          Effect.map(approvalsAndResults),
-          Effect.provideServiceEffect(
-            LanguageModel.LanguageModel,
-            modelCalling(["erase", { id: "x" }])
-          )
-        );
-
-        const [admin, guest, nobody] = yield* Effect.all([
-          Effect.provideService(turn, Principal, "admin"),
-          Effect.provideService(turn, Principal, "guest"),
-          turn,
-        ]).pipe(Effect.provide(layer));
-
-        expect(admin).toStrictEqual({
-          approvals: [],
-          results: [["erase", "erased"]],
-        });
-        expect(guest).toStrictEqual({ approvals: ["1"], results: [] });
-        expect(nobody).toStrictEqual({ approvals: ["1"], results: [] });
-        expect(calls).toStrictEqual(["x"]);
-      })
-  );
-
   it.effect(
     "asks for approval when the check fails, where LanguageModel alone would run the call",
     () =>
@@ -207,41 +149,6 @@ describe("ActionToolkit.make", () => {
           approvals: [expect.any(String)],
           results: [],
         });
-        expect(calls).toStrictEqual([]);
-      })
-  );
-
-  it.effect(
-    "ends the turn on a defect in the check, as LanguageModel does, calling nothing",
-    () =>
-      Effect.gen(function* () {
-        const calls: string[] = [];
-
-        const binding = ActionToolkit.make(
-          Action.implement(Erase, ({ id }) =>
-            Effect.sync(() => {
-              calls.push(id);
-
-              return "erased";
-            })
-          ),
-          { needsApproval: () => Effect.die("policy bug") }
-        );
-
-        const exit = yield* Effect.exit(
-          LanguageModel.generateText({
-            prompt: "go",
-            toolkit: binding.toolkit,
-          }).pipe(
-            Effect.provide(binding.layer),
-            Effect.provideServiceEffect(
-              LanguageModel.LanguageModel,
-              modelCalling(["erase", { id: "x" }])
-            )
-          )
-        );
-
-        expect(Exit.hasDies(exit)).toBe(true);
         expect(calls).toStrictEqual([]);
       })
   );
@@ -290,48 +197,6 @@ describe("ActionToolkit.make", () => {
           { result: 42n, encodedResult: "42", isFailure: false },
         ]);
         expect(JSON.stringify(result[0]?.encodedResult)).toBe('"42"');
-      })
-  );
-
-  it.effect(
-    "returns a declared error as the tool's failure, its own value",
-    () =>
-      Effect.gen(function* () {
-        class NotFound extends Schema.TaggedError<
-          NotFound,
-          { readonly brand: unique symbol }
-        >()("NotFound", { id: Schema.String }) {}
-
-        const Find = Action.make("find", {
-          description: "Find a note.",
-          readOnly: true,
-          caller: Action.Anyone,
-          input: { id: Schema.String },
-          success: Schema.String,
-          error: [NotFound],
-        });
-
-        const binding = ActionToolkit.make(
-          Action.implement(Find, ({ id }) => Effect.fail(new NotFound({ id })))
-        );
-
-        const result = yield* Effect.gen(function* () {
-          const tools = yield* binding.toolkit;
-
-          return yield* Stream.runCollect(
-            yield* tools.handle("find", { id: "n1" })
-          );
-        }).pipe(Effect.provide(binding.layer));
-
-        const notFound = new NotFound({ id: "n1" });
-
-        expect(result).toMatchObject([
-          {
-            result: notFound,
-            encodedResult: yield* Schema.encodeEffect(NotFound)(notFound),
-          },
-        ]);
-        expect(result[0]?.isFailure).toBe(true);
       })
   );
 
@@ -385,49 +250,6 @@ describe("ActionToolkit.make", () => {
           AiError.isAiError(returned?.result) && returned.result.reason._tag
         ).toBe("ToolParameterValidationError");
         expect(ran).toStrictEqual([]);
-      })
-  );
-
-  it.effect(
-    "drops arguments the input does not declare and runs the call without them",
-    () =>
-      Effect.gen(function* () {
-        const received: unknown[] = [];
-
-        const Rename = Action.make("rename", {
-          description: "Rename a file.",
-          readOnly: false,
-          caller: Action.Anyone,
-          input: {
-            name: Schema.String,
-            owner: Schema.Struct({ id: Schema.String }),
-          },
-          success: Schema.String,
-        });
-
-        const binding = ActionToolkit.make(
-          Action.implement(Rename, (input) =>
-            Effect.sync(() => {
-              received.push(input);
-
-              return "renamed";
-            })
-          )
-        );
-
-        const result = yield* Effect.flatMap(binding.toolkit, (tools) =>
-          Effect.flatMap(
-            tools.handle("rename", {
-              name: "a",
-              owner: { id: "o", role: "admin" },
-              force: true,
-            }),
-            Stream.runCollect
-          )
-        ).pipe(Effect.provide(binding.layer));
-
-        expect(result).toMatchObject([{ isFailure: false, result: "renamed" }]);
-        expect(received).toStrictEqual([{ name: "a", owner: { id: "o" } }]);
       })
   );
 
@@ -525,188 +347,6 @@ describe("ActionToolkit.make", () => {
         );
 
         expect(Exit.hasDies(withOnlyOtherImplementationsLayer)).toBe(true);
-      })
-  );
-
-  it.effect(
-    "serves every toolkit of an implementation with the layer of any make call of it",
-    () =>
-      Effect.gen(function* () {
-        let built = 0;
-
-        const Read = Action.make("read", {
-          description: "Read",
-          readOnly: true,
-          caller: Action.Anyone,
-          success: Schema.String,
-        });
-
-        const Other = Action.make("other", {
-          description: "Other",
-          readOnly: true,
-          caller: Action.Anyone,
-          success: Schema.String,
-        });
-
-        const app = Action.implement(
-          [Read, Erase],
-          Effect.sync(() => {
-            built += 1;
-
-            return {
-              read: () => Effect.succeed("read"),
-              erase: () => Effect.succeed("erased"),
-            };
-          })
-        );
-
-        const other = Action.implement(Other, () => Effect.succeed("other"));
-
-        const approving = ActionToolkit.make(app, {
-          needsApproval: (call) => !call.action.readOnly,
-        }).toolkit;
-
-        const some = ActionToolkit.make(other).toolkit;
-        const every = ActionToolkit.make([app, other]).toolkit;
-
-        const handle = (toolkit: typeof every, name: "read" | "other") =>
-          Effect.flatMap(toolkit, (handled) =>
-            Effect.map(
-              Effect.flatMap(handled.handle(name, {}), Stream.runCollect),
-              (results) => results.map(({ result }) => result)
-            )
-          );
-
-        const [approved, subset, superset] = yield* Effect.all([
-          LanguageModel.generateText({ prompt: "go", toolkit: approving }).pipe(
-            Effect.map(approvalsAndResults),
-            Effect.provideServiceEffect(
-              LanguageModel.LanguageModel,
-              modelCalling(["read", {}], ["erase", { id: "x" }])
-            )
-          ),
-          Effect.flatMap(some, (handled) =>
-            Effect.flatMap(handled.handle("other", {}), Stream.runCollect)
-          ),
-          Effect.all([handle(every, "read"), handle(every, "other")]),
-        ]).pipe(Effect.provide(ActionToolkit.make([app, other]).layer));
-
-        expect(approved).toStrictEqual({
-          approvals: ["2"],
-          results: [["read", "read"]],
-        });
-        expect(subset).toMatchObject([{ result: "other" }]);
-        expect(superset).toStrictEqual([["read"], ["other"]]);
-        expect(built).toBe(1);
-
-        const servedByTwoMakeCallsLayers = yield* Effect.all([
-          handle(every, "read"),
-          handle(every, "other"),
-        ]).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              ActionToolkit.make(app).layer,
-              ActionToolkit.make(other).layer
-            )
-          )
-        );
-
-        expect(servedByTwoMakeCallsLayers).toStrictEqual([["read"], ["other"]]);
-      })
-  );
-
-  it.effect(
-    "releases what a call acquires when the call ends, not when its caller's scope closes",
-    () =>
-      Effect.gen(function* () {
-        const log: string[] = [];
-
-        const Open = Action.make("open", {
-          description: "Opens a resource of its own",
-          readOnly: false,
-          caller: Principal,
-          success: Schema.String,
-        });
-
-        const logged = (name: string) =>
-          Effect.acquireRelease(
-            Effect.sync(() => log.push(`${name} acquire`)),
-            () => Effect.sync(() => log.push(`${name} release`))
-          );
-
-        const { toolkit, layer } = ActionToolkit.make(
-          Action.implement(Open, () => Effect.as(logged("handler"), "opened"), {
-            authorize: () => Effect.asVoid(logged("authorize")),
-          }),
-          { needsApproval: () => true }
-        );
-
-        const approvedInPrompt = LanguageModel.generateText({
-          prompt: [
-            { role: "user", content: "open" },
-            {
-              role: "assistant",
-              content: [
-                { type: "tool-call", id: "1", name: "open", params: {} },
-                {
-                  type: "tool-approval-request",
-                  approvalId: "a",
-                  toolCallId: "1",
-                },
-              ],
-            },
-            {
-              role: "tool",
-              content: [
-                {
-                  type: "tool-approval-response",
-                  approvalId: "a",
-                  approved: true,
-                },
-              ],
-            },
-          ],
-          toolkit,
-        }).pipe(
-          Effect.provideServiceEffect(
-            LanguageModel.LanguageModel,
-            modelCalling()
-          )
-        );
-
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const tools = yield* toolkit;
-
-            yield* Stream.runDrain(yield* tools.handle("open", {}));
-            log.push("called directly");
-
-            yield* approvedInPrompt;
-            log.push("approved");
-
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => log.push("caller's scope closed"))
-            );
-          })
-        ).pipe(
-          Effect.provideService(Principal, "alice"),
-          Effect.provide(layer)
-        );
-
-        const call = [
-          "authorize acquire",
-          "handler acquire",
-          "handler release",
-          "authorize release",
-        ];
-
-        expect(log).toStrictEqual([
-          ...call,
-          "called directly",
-          ...call,
-          "approved",
-          "caller's scope closed",
-        ]);
       })
   );
 

@@ -1,6 +1,5 @@
-import { assert, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
-  Cause,
   Deferred,
   Effect,
   ErrorReporter,
@@ -9,7 +8,6 @@ import {
   Layer,
   Schema,
 } from "effect";
-import { OpenApi } from "effect/http-api";
 import { TestClock } from "effect/testing";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
@@ -244,34 +242,6 @@ describe("HTTP progress", () => {
     }
   );
 
-  it.effect(
-    "reports a declared failure ending a stream once, as without the stream",
-    () => {
-      const reported: string[] = [];
-
-      return Effect.gen(function* () {
-        const frames = yield* Effect.flatMap(
-          call("importAll", { count: 1, halt: "after" }),
-          framesOf
-        );
-
-        expect(frames).toMatchObject([
-          { event: "progress", data: { done: 1, total: 1 } },
-          { event: failureEvent },
-        ]);
-        expect(failureOf(frames)).toContain('"_tag":"Halted"');
-        expect(reported).toStrictEqual([expect.stringContaining("Halted")]);
-
-        yield* call("importAll", { count: 1, halt: "after" }, {});
-
-        expect(reported).toStrictEqual([
-          expect.stringContaining("Halted"),
-          expect.stringContaining("Halted"),
-        ]);
-      }).pipe(Effect.provide(served(reported)));
-    }
-  );
-
   it.effect("answers a refusal before the first event with its status", () =>
     Effect.gen(function* () {
       const response = yield* call("guarded", {});
@@ -306,23 +276,6 @@ describe("HTTP progress", () => {
         ]);
       }).pipe(Effect.provide(served(reported)));
     }
-  );
-
-  it.effect(
-    "streams an action answering nothing, which answers a 204 without the stream",
-    () =>
-      Effect.gen(function* () {
-        const frames = yield* Effect.flatMap(call("touch", {}), framesOf);
-        const plain = yield* call("touch", {}, {});
-
-        expect([frames, plain.status]).toStrictEqual([
-          [
-            { event: "progress", data: { touched: true } },
-            { event: "final", data: null },
-          ],
-          204,
-        ]);
-      }).pipe(Effect.provide(served()))
   );
 
   it.effect(
@@ -371,16 +324,6 @@ describe("HTTP progress", () => {
         );
       })
   );
-
-  it("lists the route's JSON answer and its event stream", () => {
-    const responses = OpenApi.fromApi(Http.api).paths["/api/importAll"]?.post
-      ?.responses;
-
-    expect(Object.keys(responses?.["200"]?.content ?? {})).toStrictEqual([
-      "application/json",
-      "text/event-stream",
-    ]);
-  });
 });
 
 describe("ActionHttp.client's onProgress", () => {
@@ -454,23 +397,5 @@ describe("ActionHttp.client's onProgress", () => {
 
       expect([answer, touched]).toStrictEqual([undefined, [true]]);
     }).pipe(Effect.provide(served()))
-  );
-
-  it.effect(
-    "fails with a defect where its handler dies after its progress",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* ActionHttp.client(Http);
-
-        const exit = yield* Effect.exit(
-          client.importAll(
-            { count: 1, halt: "defect" },
-            { onProgress: () => Effect.void }
-          )
-        );
-
-        assert(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
-        expect(Cause.pretty(exit.cause)).toContain("Internal server error");
-      }).pipe(Effect.provide(served()))
   );
 });

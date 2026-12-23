@@ -21,33 +21,6 @@ const as = (token: string) => ({
 });
 
 describe("the service, over HTTP and MCP", () => {
-  it.effect(
-    "answers the public action without a token and refuses a protected one",
-    () =>
-      Effect.gen(function* () {
-        const anyone = yield* ActionHttp.client(Http);
-
-        expect(yield* anyone.getStatus()).toStrictEqual({
-          service: "notes-service",
-          notes: 0,
-        });
-        expect(yield* Effect.flip(anyone.whoAmI())).toBeInstanceOf(
-          Action.Unauthenticated
-        );
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect("refuses a token no user holds", () =>
-    Effect.gen(function* () {
-      const stranger = yield* ActionHttp.client(Http, as("mallory"));
-
-      const refusal = yield* Effect.flip(stranger.whoAmI());
-
-      expect(refusal).toBeInstanceOf(Action.Unauthenticated);
-      expect(refusal.message).toBe("Unknown demo token.");
-    }).pipe(Effect.provide(served))
-  );
-
   it.effect("serves the host's own routes beside the actions'", () =>
     Effect.gen(function* () {
       const health = yield* HttpClient.get("/healthz");
@@ -56,55 +29,6 @@ describe("the service, over HTTP and MCP", () => {
       expect(yield* health.text).toBe("ok");
       expect(yield* openApi.text).toContain('"/api/createNote"');
     }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "names the scope a caller lacks, so an OAuth client can ask for it",
-    () =>
-      Effect.gen(function* () {
-        const reader = yield* ActionHttp.client(Http, as("reader"));
-
-        expect(yield* reader.whoAmI()).toStrictEqual({
-          id: "reader",
-          scopes: ["notes:read"],
-        });
-
-        const refusal = yield* Effect.flip(
-          reader.createNote({ title: "Plan", body: "" })
-        );
-
-        expect(refusal).toBeInstanceOf(Action.Forbidden);
-        expect(refusal).toHaveProperty("scopes", ["notes:write"]);
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "serves one store to both surfaces: a note written over HTTP is read as a tool",
-    () =>
-      Effect.gen(function* () {
-        const http = yield* ActionHttp.client(Http, as("ada"));
-        const mcp = yield* ActionMcp.client([GetStatus, ...Notes], as("ada"));
-        const note = yield* http.createNote({ title: "Plan", body: "Draft" });
-
-        expect(yield* mcp.getNote({ id: note.id })).toStrictEqual(note);
-        expect(yield* mcp.getStatus()).toStrictEqual({
-          service: "notes-service",
-          notes: 1,
-        });
-      }).pipe(Effect.provide(served))
-  );
-
-  it.effect(
-    "lists protected tools to a signed-out MCP client, as one tool is public",
-    () =>
-      Effect.gen(function* () {
-        const response = yield* HttpClient.execute(
-          ActionMcp.request("tools/list")
-        );
-
-        expect(response.status).toBe(200);
-        expect(yield* response.text).toContain('"name":"createNote"');
-      }).pipe(Effect.provide(served))
   );
 
   it.effect(

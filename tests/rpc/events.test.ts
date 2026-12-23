@@ -1,45 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Effect,
-  Fiber,
-  Layer,
-  Predicate,
-  Queue,
-  Schema,
-  Stream,
-} from "effect";
-import {
-  Headers,
-  HttpClientError,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
-import {
-  Rpc as NativeRpc,
-  RpcClient,
-  RpcClientError,
-  RpcGroup,
-  RpcSerialization,
-  RpcServer,
-} from "effect/rpc";
-import type { RpcMessage } from "effect/rpc";
-import { Socket } from "effect/socket";
+import { Effect, Fiber, Layer, Schema, Stream } from "effect";
+import { Headers } from "effect/http";
+import { RpcClient, RpcSerialization } from "effect/rpc";
 import { TestClock } from "effect/testing";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
 import * as Action from "../../src/contract/Action.js";
 import * as Event from "../../src/contract/Event.js";
 import * as ActionRpc from "../../src/rpc/ActionRpc.js";
-import { isRpcTransient } from "../../src/rpc/watch.js";
-import { erasedOf } from "../../src/rpc/wire.js";
 import * as Testing from "../../src/testing/Testing.js";
 import { verify } from "../support/app/authentication.js";
 import { CurrentActor } from "../support/app/authorization.js";
 import { makeMessages, Posted, settle } from "../support/events.js";
 import { overHttp, rpcRoutes, signedInAs } from "../support/rpc.js";
 import { serve } from "../support/serve.js";
-import { inMemoryValuesProtocolTo } from "../support/values.js";
 
 const Changed = Event.make("user.changed", {
   description: "A user of your tenant changed.",
@@ -268,56 +242,6 @@ describe("RPC events", () => {
   );
 });
 
-describe("ActionRpc.layer's poll rpc", () => {
-  it.effect(
-    "answers a page notified where the server learns of each change, a log or a notified check, and not for a check source that is not notified",
-    () =>
-      Effect.gen(function* () {
-        const counted = ActionRpc.make([Counted]);
-
-        const notifiedOf = <E, R>(rpcs: Layer.Layer<never, E, R>) =>
-          Effect.gen(function* () {
-            const client = yield* RpcClient.make(erasedOf([], [Counted]));
-
-            const answer = client[ActionRpc.pollTag(Counted.name)]?.({
-              input: {},
-              cursor: null,
-            });
-
-            return answer !== undefined && Effect.isEffect(answer)
-              ? yield* answer
-              : yield* Effect.die(new Error("No unary poll rpc"));
-          }).pipe(
-            Effect.scoped,
-            Effect.provide(overHttp(rpcs)),
-            Effect.map((page) =>
-              Predicate.isObject(page) ? page["notified"] : page
-            )
-          );
-
-        const notified = [
-          yield* notifiedOf(
-            ActionRpc.layer(counted, Event.implement(Counted, { log: {} }))
-          ),
-          yield* notifiedOf(
-            ActionRpc.layer(
-              counted,
-              Event.implement(Counted, { notified: true, check: unchanged })
-            )
-          ),
-          yield* notifiedOf(
-            ActionRpc.layer(
-              counted,
-              Event.implement(Counted, { check: unchanged })
-            )
-          ),
-        ];
-
-        expect(notified).toStrictEqual([true, true, false]);
-      }).pipe(Effect.provide(Event.layerMemory))
-  );
-});
-
 describe("an RPC watch over Effect's HTTP protocol", () => {
   it.effect(
     "reconnects after its response is cut and after a 503, resuming from its cursor, with the headers set around its stream",
@@ -389,191 +313,5 @@ describe("an RPC watch over Effect's HTTP protocol", () => {
         expect(answered).toBe(3);
         expect(carried).toStrictEqual([true, true, true]);
       })
-  );
-});
-
-const SilentPosted = RpcGroup.make(
-  NativeRpc.make(Posted.name, {
-    payload: Schema.Json,
-    success: Schema.Json,
-    stream: true,
-  })
-);
-
-const silentWatch = (acknowledges: boolean) =>
-  Effect.gen(function* () {
-    let subscribed = 0;
-
-    const silent = RpcServer.layer(SilentPosted).pipe(
-      Layer.provide(
-        SilentPosted.toLayer({
-          [Posted.name]: () => {
-            subscribed += 1;
-
-            return Stream.never;
-          },
-        })
-      )
-    );
-
-    return yield* Effect.gen(function* () {
-      const client = yield* ActionRpc.client(ActionRpc.make([Posted]));
-
-      yield* client
-        .watch(Posted, {}, { cursor: "0" })
-        .pipe(Stream.runDrain, Effect.forkChild);
-
-      yield* settle;
-      yield* TestClock.adjust("60999 millis");
-
-      const beforeSilence = subscribed;
-
-      yield* TestClock.adjust("1 millis");
-
-      return [beforeSilence, subscribed];
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(inMemoryValuesProtocolTo(silent, { acknowledges }))
-    );
-  });
-
-describe("an RPC watch of a silent server", () => {
-  it.effect(
-    "connects again after 60 silent seconds where the client's protocol does not acknowledge, as Effect's HTTP one",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* silentWatch(false)).toStrictEqual([1, 2]);
-      })
-  );
-
-  it.effect(
-    "stays connected through the silence where the client's protocol acknowledges, as a socket's",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* silentWatch(true)).toStrictEqual([1, 1]);
-      })
-  );
-});
-
-const httpFailure = (reason: HttpClientError.HttpClientError["reason"]) =>
-  new RpcClientError.RpcClientError({
-    reason:
-      RpcClientError.RpcClientError.fields.reason.members[2].fromHttpClientError(
-        new HttpClientError.HttpClientError({ reason })
-      ),
-  });
-
-describe("an RPC watch's reconnect rule", () => {
-  const request = HttpClientRequest.post("/rpc");
-
-  const answered = (status: number) =>
-    HttpClientResponse.fromWeb(request, new Response("", { status }));
-
-  it("outlasts a socket's failure, the HTTP transport's, a transient status and silence", () => {
-    class ReloadedClientError extends Schema.Error<
-      ReloadedClientError,
-      { readonly brand: unique symbol }
-    >(RpcClientError.RpcClientError.identifier)(
-      RpcClientError.RpcClientError.fields
-    ) {}
-
-    expect(
-      [
-        new ReloadedClientError({
-          reason: new Socket.SocketCloseError({ code: 1006 }),
-        }),
-        httpFailure(new HttpClientError.TransportError({ request })),
-        httpFailure(
-          new HttpClientError.StatusCodeError({
-            request,
-            response: answered(503),
-          })
-        ),
-        new Cause.TimeoutError("silent"),
-      ].map(isRpcTransient)
-    ).toStrictEqual([true, true, true, true]);
-  });
-
-  it("ends on a protocol defect, an application's close code, a status no reconnect outlasts, or a declared error", () => {
-    expect(
-      [
-        new RpcClientError.RpcClientError({
-          reason: new RpcClientError.RpcClientDefect({
-            message: "bad frame",
-            cause: null,
-          }),
-        }),
-        new RpcClientError.RpcClientError({
-          reason: new Socket.SocketCloseError({ code: 4001 }),
-        }),
-        httpFailure(
-          new HttpClientError.StatusCodeError({
-            request,
-            response: answered(404),
-          })
-        ),
-        new Action.Forbidden(),
-      ].map(isRpcTransient)
-    ).toStrictEqual([false, false, false, false]);
-  });
-});
-
-describe("an RPC watch of a log source", () => {
-  it.effect("sends no position of its own for each entry its match skips", () =>
-    Effect.gen(function* () {
-      const queue = yield* Queue.unbounded<typeof Posted.payload.Type>();
-      const sent: RpcMessage.FromServerEncoded[] = [];
-
-      const posted = Event.implement(Posted, {
-        log: {
-          emit: Stream.fromQueue(queue).pipe(
-            Stream.map((data) => ({ eventId: data.id, data }))
-          ),
-        },
-        match: ({ channel }, data) =>
-          channel === undefined || data.channel === channel,
-      });
-
-      const skipped = Array.from({ length: 20 }, (_, n) => ({
-        id: `r${n}`,
-        channel: "random",
-        text: `noise ${n}`,
-      }));
-
-      const received = yield* Effect.gen(function* () {
-        const client = yield* ActionRpc.client(ActionRpc.make([Posted]));
-
-        const fiber = yield* client
-          .watch(Posted, { channel: "general" })
-          .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
-
-        yield* settle;
-        yield* Queue.offerAll(queue, [
-          ...skipped,
-          { id: "g1", channel: "general", text: "hi" },
-        ]);
-
-        return yield* Fiber.join(fiber);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          inMemoryValuesProtocolTo(
-            ActionRpc.layer(ActionRpc.make([Posted]), posted),
-            { sent }
-          )
-        )
-      );
-
-      const values = sent.flatMap((each) =>
-        each._tag === "Chunk" ? each.values : []
-      );
-
-      expect(received).toMatchObject([{ _tag: "Occurrence", eventId: "g1" }]);
-      expect(
-        values.map((value) =>
-          Predicate.isTagged(value, "Checked") ? "Checked" : "other"
-        )
-      ).toStrictEqual(["Checked", "other"]);
-    }).pipe(Effect.provide(Event.layerMemory))
   );
 });

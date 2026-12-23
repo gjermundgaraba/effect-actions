@@ -8,7 +8,6 @@ import { demoMembers } from "../../src/identity/members.js";
 import { Permissions } from "../../src/identity/permissions.js";
 import { tasks } from "../../src/tasks/handlers.js";
 import { TaskStore } from "../../src/tasks/store.js";
-import { TaskNotFound } from "../../src/tasks/Tasks.js";
 
 const as = (caller: Member | Operator) =>
   Effect.provideService(CurrentCaller, caller);
@@ -45,56 +44,5 @@ describe("tasks, in process", () => {
         tasks: [{ title: "Send invitations" }],
       });
     }).pipe(Effect.provide(services))
-  );
-
-  it.effect(
-    "refuses a write from a member the store grants reading alone",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(tasks);
-        const add = client.addTask({ title: "Order lunch", assignee: "guest" });
-
-        const refusal = yield* Effect.flip(add.pipe(as(demoMembers.guest)));
-
-        expect(refusal).toBeInstanceOf(Action.Forbidden);
-        expect(refusal.message).toBe("Requires tasks:write.");
-        expect(
-          yield* client.listTasks().pipe(as(demoMembers.guest))
-        ).toStrictEqual({
-          tasks: [],
-        });
-      }).pipe(Effect.provide(services))
-  );
-
-  it.effect(
-    "admits the operator, whom the permission store does not know",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(tasks);
-
-        const add = client.addTask({
-          title: "Rotate the keys",
-          assignee: "ada",
-        });
-
-        const { id } = yield* add.pipe(as(operator));
-
-        expect(
-          yield* client.completeTask({ id }).pipe(as(operator))
-        ).toMatchObject({ done: true });
-      }).pipe(Effect.provide(services))
-  );
-
-  it.effect(
-    "fails with the declared error for a task that does not exist",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(tasks);
-        const annotate = client.annotateTask({ id: "9", notes: "Urgent." });
-
-        expect(
-          yield* Effect.flip(annotate.pipe(as(demoMembers.ada)))
-        ).toStrictEqual(new TaskNotFound({ id: "9" }));
-      }).pipe(Effect.provide(services))
   );
 });

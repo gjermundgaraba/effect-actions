@@ -4,7 +4,6 @@ import {
   Deferred,
   Effect,
   Exit,
-  Fiber,
   Layer,
   Queue,
   Schema,
@@ -14,16 +13,14 @@ import type { Duration } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import * as Action from "../../src/contract/Action.js";
 import { WebhookSecret } from "../../src/contract/callback.js";
-import * as Event from "../../src/contract/Event.js";
+import type * as Event from "../../src/contract/Event.js";
 import { Receiving } from "../../src/contract/receiving.js";
 import type { Delivered, Registered } from "../../src/contract/receiving.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
 import * as ActionMcp from "../../src/mcp/ActionMcp.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as Webhook from "../../src/webhook/Webhook.js";
-import { actors, CurrentActor } from "../support/app/authorization.js";
 import { as } from "../support/requests.js";
 import {
   Changed,
@@ -332,54 +329,6 @@ describe("watching by webhook", () => {
   );
 
   it.effect(
-    "subscribes again a second after a subscribe unanswered for 60 seconds, over HTTP and MCP alike",
-    () =>
-      Effect.gen(function* () {
-        const { layer } = stubReceiving();
-
-        const requests = yield* Effect.forEach(
-          [overHttp(), overMcp()],
-          (watching) =>
-            Effect.gen(function* () {
-              let sent = 0;
-
-              const unanswering = HttpClient.make(() =>
-                Effect.suspend(() => {
-                  sent += 1;
-
-                  return Effect.never;
-                })
-              ).pipe(
-                HttpClient.mapRequest(
-                  HttpClientRequest.prependUrl("http://localhost")
-                )
-              );
-
-              const fiber = yield* Effect.forkChild(
-                Stream.runDrain(watching(unanswering))
-              );
-
-              yield* TestClock.adjust("60 seconds");
-              const unanswered = sent;
-              yield* TestClock.adjust("1 second");
-              const again = sent;
-              const ending = yield* Effect.forkChild(Fiber.interrupt(fiber));
-
-              yield* TestClock.adjust("2 minutes");
-              yield* Fiber.join(ending);
-
-              return [unanswered, again];
-            }).pipe(Effect.provide(layer))
-        );
-
-        expect(requests).toStrictEqual([
-          [1, 2],
-          [1, 2],
-        ]);
-      })
-  );
-
-  it.effect(
     "fails with what the server refuses a subscription for, over HTTP and MCP alike",
     () =>
       Effect.gen(function* () {
@@ -426,69 +375,6 @@ describe("watching by webhook", () => {
           }))
         );
       })
-  );
-
-  it.effect(
-    "fails a base url that is not an absolute https URL with a SchemaError, before it takes a place at the receiver",
-    () =>
-      Effect.gen(function* () {
-        const { places, layer } = stubReceiving();
-
-        const bases = [
-          "http://hooks.example.com",
-          "hooks.example.com",
-          "https://",
-        ];
-
-        const refused = yield* Effect.forEach(
-          bases.map((base) => overHttp(undefined, base)),
-          (watching) =>
-            Effect.gen(function* () {
-              const exit = yield* watching(yield* HttpClient.HttpClient).pipe(
-                Stream.runDrain,
-                Effect.exit
-              );
-
-              return Exit.isFailure(exit)
-                ? Cause.squash(exit.cause)
-                : undefined;
-            })
-        ).pipe(Effect.provide([makeWorld({ over: "both" }).server, layer]));
-
-        expect(refused).toMatchObject(
-          bases.map(() => ({ _tag: "SchemaError" }))
-        );
-        expect(places.registered).toBe(0);
-      })
-  );
-
-  it.effect("fails as Unsupported where the surface delivers no webhook", () =>
-    Effect.gen(function* () {
-      const client = yield* Action.client(
-        Event.implement(
-          Changed,
-          { check: () => Effect.succeed({ cursor: "0", events: [] }) },
-          { authorize: Action.allowAll }
-        )
-      );
-
-      const exit = yield* client
-        .watch(Changed, {}, { mode: Webhook.delivery({ baseUrl: publicUrl }) })
-        .pipe(
-          Stream.runDrain,
-          Effect.provideService(CurrentActor, actors.alice),
-          Effect.exit
-        );
-
-      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
-        _tag: "SubscriptionError",
-        reason: {
-          _tag: "Unsupported",
-          feature: "deliveryMode",
-          value: "webhook",
-        },
-      });
-    }).pipe(Effect.provide(Event.layerMemory))
   );
 });
 

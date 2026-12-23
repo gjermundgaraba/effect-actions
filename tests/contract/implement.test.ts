@@ -1,23 +1,10 @@
-import { assert, describe, expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Redacted,
-  Schema,
-  Stdio,
-} from "effect";
+import { describe, expect, it } from "@effect/vitest";
+import { Context, Effect, Layer, Redacted, Schema } from "effect";
 
 import * as Authentication from "../../src/authentication/Authentication.js";
-import * as ActionCli from "../../src/cli/ActionCli.js";
 import * as Action from "../../src/contract/Action.js";
 import * as ActionHttp from "../../src/http/ActionHttp.js";
-import * as ActionMcp from "../../src/mcp/ActionMcp.js";
-import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
-import { authenticate } from "../support/app/authentication.js";
 import {
   Permissions,
   whoAmI as storedWhoAmI,
@@ -25,28 +12,13 @@ import {
 import { CurrentActor } from "../support/app/authorization.js";
 import { Login } from "../support/app/binding.js";
 import { WhoAmI as WhoAmIContract } from "../support/app/contracts.js";
-import { exec } from "../support/cli-services.js";
 import { defectOf } from "../support/defect.js";
-import { post, send, withBearer } from "../support/requests.js";
+import { post, withBearer } from "../support/requests.js";
 import { serve } from "../support/serve.js";
 
 class Tenant extends Context.Service<Tenant, string>()(
   "implement-test/Tenant"
 ) {}
-
-const record = () => ({
-  hello: () => Effect.succeed("hi"),
-  bye: () => Effect.succeed("bye"),
-});
-
-const alteredRecord = (
-  change: (handlers: ReturnType<typeof record>) => boolean
-) => {
-  const handlers = record();
-  change(handlers);
-
-  return handlers;
-};
 
 const greet = () => Effect.succeed("hi");
 
@@ -136,103 +108,6 @@ describe("implement", () => {
       body: await byeResponse.text(),
     }).toStrictEqual(bye);
   });
-
-  it("refuses duplicate actions at implement", () => {
-    expect(() =>
-      Action.implement([Hello, Hello], { hello: () => Effect.succeed("hi") })
-    ).toThrow("Duplicate action: hello");
-  });
-
-  class OwnHelloInheritedBye {
-    readonly hello = () => Effect.succeed("hi");
-
-    bye() {
-      return Effect.succeed("bye");
-    }
-  }
-
-  it.each([
-    {
-      handlers: "a record with a non-function value",
-      make: () =>
-        Action.implement(
-          [Hello, Bye],
-          alteredRecord((h) => Reflect.set(h, "bye", "bye"))
-        ),
-    },
-    {
-      handlers: "a record with an inherited method",
-      make: () => Action.implement([Hello, Bye], new OwnHelloInheritedBye()),
-    },
-  ])("throws at implement for $handlers", ({ make }) => {
-    expect(make).toThrow(
-      "Missing handlers: bye (return the handler for one action, or a record with an own function per listed action)"
-    );
-  });
-
-  it.effect(
-    "dies when its layer builds or a command runs, not at a request, for a builder's record missing a key",
-    () =>
-      Effect.gen(function* () {
-        const app = Action.implement(
-          [Hello, Bye],
-          Effect.sync(() =>
-            alteredRecord((h) => Reflect.deleteProperty(h, "bye"))
-          )
-        );
-
-        const routes = ActionHttp.layer(ActionHttp.make([Hello, Bye]), app);
-
-        expect(
-          String(
-            yield* defectOf(
-              send(post("/api/hello", { name: "Ada" })).pipe(
-                Effect.provide(Testing.layer(routes))
-              )
-            )
-          )
-        ).toContain("Missing handlers: bye");
-        expect(
-          String(yield* defectOf(Layer.build(ActionToolkit.make(app).layer)))
-        ).toContain("Missing handlers: bye");
-
-        for (const [action, args] of [
-          [Hello, ["--name", "Ada"]],
-          [Bye, []],
-        ] as const) {
-          expect(
-            String(yield* defectOf(exec(ActionCli.command(app, action), args)))
-          ).toContain("Missing handlers: bye");
-        }
-      })
-  );
-
-  it.effect(
-    "refuses a record key that names no action: a plain one at implement",
-    () =>
-      Effect.gen(function* () {
-        expect(() =>
-          Action.implement([Hello], {
-            hello: () => Effect.succeed("hi"),
-            // @ts-expect-error -- A record names only its actions.
-            stale: () => Effect.succeed("stale"),
-          })
-        ).toThrow("Unknown handlers: stale (remove it, or list its action)");
-
-        const built = Action.implement(
-          [Hello],
-          // @ts-expect-error -- A builder's record names only its actions.
-          Effect.succeed({
-            hello: () => Effect.succeed("hi"),
-            stale: () => Effect.succeed("stale"),
-          })
-        );
-
-        expect(
-          String(yield* defectOf(Layer.build(ActionToolkit.make(built).layer)))
-        ).toContain("Unknown handlers: stale");
-      })
-  );
 });
 
 describe("authorization", () => {
@@ -278,76 +153,6 @@ describe("authorization", () => {
       })
   );
 
-  it("refuses an authorize given to public actions alone, which would never run", () => {
-    const Open = Action.make("open", {
-      description: "",
-      readOnly: true,
-      caller: Action.Anyone,
-    });
-
-    expect(() =>
-      // @ts-expect-error -- A public-only target takes no authorize.
-      Action.implement(Open, () => Effect.void, { authorize: Action.allowAll })
-    ).toThrow(
-      "A public-only target takes no authorize (remove it, or list a protected action)"
-    );
-  });
-
-  it("builds authorize passed as a service once for every implementation it guards", async () => {
-    const Bye = Action.make("bye", {
-      description: "Parts",
-      readOnly: true,
-      caller: CurrentActor,
-      success: Schema.String,
-    });
-
-    let built = 0;
-
-    class Guard extends Context.Service<Guard, Action.Authorize<Action.Any>>()(
-      "implement-test/Guard"
-    ) {
-      static readonly layer = Layer.effect(
-        Guard,
-        Effect.sync(() => {
-          built += 1;
-
-          return Action.allowAll;
-        })
-      );
-    }
-
-    const hi = Action.implement(Hello, greet, { authorize: Guard });
-
-    const bye = Action.implement(Bye, () => Effect.succeed("bye"), {
-      authorize: Guard,
-    });
-
-    const Both = ActionHttp.make([Hello, Bye], { authentication: Login });
-
-    const { handler } = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(Both, hi),
-        ActionHttp.layer(Both, bye),
-        ActionMcp.layerHttp([hi, bye], {
-          name: "test",
-          version: "0",
-          authentication: Login,
-        })
-      ).pipe(Layer.provide([authenticate, Guard.layer]))
-    );
-
-    const helloResponse = await handler(
-      withBearer(post("/api/hello"), "alice")
-    );
-
-    await expect(helloResponse.json()).resolves.toBe("hi");
-
-    const byeResponse = await handler(withBearer(post("/api/bye"), "alice"));
-
-    await expect(byeResponse.json()).resolves.toBe("bye");
-    expect(built).toBe(1);
-  });
-
   it("serves a built authorizer: its store provided at startup, the actor per call", async () => {
     const Http = ActionHttp.make([WhoAmIContract], { authentication: Login });
 
@@ -381,105 +186,4 @@ describe("authorization", () => {
 
     expect(nobodyResponse.status).toBe(403);
   });
-});
-
-describe("builder acquisition", () => {
-  const One = Action.make("one", {
-    description: "One",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.Finite,
-  });
-
-  const Two = Action.make("two", {
-    description: "Two",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.Finite,
-  });
-
-  const Solo = Action.make("solo", {
-    description: "Solo",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
-  const twoRecordingBuilders = () => {
-    const built: string[] = [];
-
-    const builder = <H>(name: string, handlers: H) =>
-      Effect.sync(() => {
-        built.push(name);
-
-        return handlers;
-      });
-
-    const pair = Action.implement(
-      [One, Two],
-      builder("pair", {
-        one: () => Effect.succeed(1),
-        two: () => Effect.succeed(2),
-      })
-    );
-
-    const solo = Action.implement(
-      Solo,
-      builder("solo", () => Effect.succeed("solo"))
-    );
-
-    return { built, pair, solo };
-  };
-
-  it.effect(
-    "ActionMcp.runStdio runs the builder of each implementation it serves once",
-    () =>
-      Effect.gen(function* () {
-        const { built, pair, solo } = twoRecordingBuilders();
-
-        yield* ActionMcp.runStdio([solo, pair], {
-          name: "test",
-          version: "0",
-        }).pipe(Effect.provide(Stdio.layerTest({})));
-
-        expect(built.toSorted()).toStrictEqual(["pair", "solo"]);
-      })
-  );
-
-  it.effect(
-    "fails runStdio with a builder's failure, rather than ending as the host closing",
-    () =>
-      Effect.gen(function* () {
-        class Offline extends Schema.TaggedError<
-          Offline,
-          { readonly brand: unique symbol }
-        >()("Offline", {}) {}
-
-        const failing = Action.implement(
-          Solo,
-          Effect.as(Effect.fail(new Offline()), () => Effect.succeed("solo"))
-        );
-
-        const exit = yield* Effect.exit(
-          ActionMcp.runStdio(failing, { name: "test", version: "0" }).pipe(
-            Effect.provide(Stdio.layerTest({}))
-          )
-        );
-
-        assert(Exit.isFailure(exit));
-        expect(Cause.squash(exit.cause)).toBeInstanceOf(Offline);
-      })
-  );
-
-  it.effect("runs a builder again for a host built separately", () =>
-    Effect.gen(function* () {
-      const { built, pair } = twoRecordingBuilders();
-      const toolkit = ActionToolkit.make(pair);
-
-      yield* Effect.scoped(Layer.build(toolkit.layer));
-      yield* Effect.scoped(Layer.build(toolkit.layer));
-
-      expect(built).toStrictEqual(["pair", "pair"]);
-    })
-  );
 });

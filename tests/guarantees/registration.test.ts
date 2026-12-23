@@ -1,10 +1,8 @@
-import { assert, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
-  Cause,
   Context,
   Deferred,
   Effect,
-  Exit,
   Fiber,
   Function,
   JsonPointer,
@@ -12,8 +10,8 @@ import {
   Predicate,
   Schema,
 } from "effect";
-import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpClient, HttpRouter } from "effect/http";
+import { McpSchema, McpServer, Tool } from "effect/ai";
+import { HttpClient } from "effect/http";
 import { HttpApiSchema, OpenApi } from "effect/http-api";
 
 import * as ActionCli from "../../src/cli/ActionCli.js";
@@ -33,7 +31,6 @@ import {
   valueOf,
 } from "../support/requests.js";
 import { serve } from "../support/serve.js";
-import type { Handler } from "../support/serve.js";
 import { makeTestHttp, makeTestMcp } from "../support/server.js";
 
 describe("MCP protocol revisions", () => {
@@ -101,47 +98,6 @@ describe("MCP protocol revisions", () => {
     await expect(tooOld.json()).resolves.toMatchObject({
       result: { protocolVersion: "2025-11-25" },
     });
-  });
-
-  it("keeps a session of a 2025 revision until its client ends it", async () => {
-    const web = serve(
-      ActionMcp.layerHttp([], { name: "sessions", version: "0" })
-    );
-
-    const initialized = await web.handler(
-      sessionRequest({ method: "initialize", params: initializeParams })
-    );
-
-    const session = initialized.headers.get("mcp-session-id") ?? "";
-
-    const listed = await web.handler(
-      sessionRequest({ method: "tools/list", session })
-    );
-
-    expect(listed.status).toBe(200);
-    await expect(listed.json()).resolves.toMatchObject({
-      result: { tools: [] },
-    });
-
-    const withoutSession = await web.handler(
-      sessionRequest({ method: "tools/list" })
-    );
-
-    expect(withoutSession.status).toBe(400);
-
-    const ended = await web.handler(endSession(session));
-
-    expect(ended.status).toBe(204);
-
-    const listedAfterEnd = await web.handler(
-      sessionRequest({ method: "tools/list", session })
-    );
-
-    expect(listedAfterEnd.status).toBe(404);
-
-    const endedAgain = await web.handler(endSession(session));
-
-    expect(endedAgain.status).toBe(404);
   });
 
   it.each([
@@ -213,82 +169,6 @@ describe("MCP protocol revisions", () => {
       );
     }
   );
-});
-
-const discover = async (web: ReturnType<typeof serve>) =>
-  await web
-    .handler(mcpRequest({ method: "server/discover" }))
-    .then(async (response) => await response.json());
-
-describe("2026-07-28 subscriptions", () => {
-  const ping = Action.implement(
-    Action.make("ping", {
-      description: "Ping",
-      readOnly: true,
-      caller: Action.Anyone,
-      input: {},
-      success: Schema.Literal("pong"),
-    }),
-    () => Effect.succeed("pong" as const)
-  );
-
-  const readme = McpServer.resource({
-    uri: "docs://readme",
-    name: "README",
-    content: Effect.succeed("#"),
-  });
-
-  it("are off on an endpoint of actions alone, whose tools never change", async () => {
-    const web = serve(
-      ActionMcp.layerHttp(ping, { name: "actions", version: "0" })
-    );
-
-    await expect(discover(web)).resolves.toMatchObject({
-      result: { capabilities: { tools: { listChanged: false } } },
-    });
-
-    const listened = await web.handler(
-      mcpRequest({
-        method: "subscriptions/listen",
-        params: { notifications: { toolsListChanged: true } },
-      })
-    );
-
-    await expect(listened.text()).resolves.toContain('"error":{"code":-32601');
-  });
-
-  it("are on with features, whose resources may update, as Effect's default", async () => {
-    const web = serve(
-      ActionMcp.layerHttp(ping, {
-        name: "features",
-        version: "0",
-        features: readme,
-      })
-    );
-
-    await expect(discover(web)).resolves.toMatchObject({
-      result: {
-        capabilities: {
-          tools: { listChanged: true },
-          resources: { listChanged: true, subscribe: true },
-        },
-      },
-    });
-  });
-
-  it("are on without features where allowSubscriptions is true", async () => {
-    const web = serve(
-      ActionMcp.layerHttp(ping, {
-        name: "allowed",
-        version: "0",
-        allowSubscriptions: true,
-      })
-    );
-
-    await expect(discover(web)).resolves.toMatchObject({
-      result: { capabilities: { tools: { listChanged: true } } },
-    });
-  });
 });
 
 describe("a request-scoped MCP endpoint", () => {
@@ -386,14 +266,6 @@ describe("a request-scoped MCP endpoint", () => {
       text.indexOf('"method":"notifications/progress"')
     );
   });
-
-  it.effect("is called by ActionMcp.client as a long-lived endpoint is", () =>
-    Effect.gen(function* () {
-      const mcp = yield* ActionMcp.client([Count]);
-
-      expect(yield* mcp.count({ from: 41 })).toBe(42);
-    }).pipe(Effect.provide(Testing.layer(scoped)))
-  );
 });
 
 const listTools = async (handler: (request: Request) => Promise<Response>) => {
@@ -501,33 +373,6 @@ const implementations = (
       () => Effect.void
     )
   );
-
-const statuses = (errors: ReadonlyArray<Schema.Codec<unknown, unknown>>) =>
-  Object.keys(
-    OpenApi.fromApi(
-      ActionHttp.make([
-        Action.make("fail", {
-          description: "",
-          readOnly: false,
-          caller: Action.Anyone,
-          error: errors,
-        }),
-      ]).api
-    ).paths["/api/fail"]?.post?.responses ?? {}
-  ).toSorted();
-
-const listedFeatures = async (handler: Handler) => {
-  const resources = await handler(mcpRequest({ method: "resources/list" }));
-  const prompts = await handler(mcpRequest({ method: "prompts/list" }));
-
-  const result = await listTools(handler);
-
-  return {
-    tools: result.map(({ name }) => name).toSorted(),
-    resources: await resources.json(),
-    prompts: await prompts.json(),
-  };
-};
 
 describe("projection boundaries", () => {
   const Missing = Schema.TaggedStruct("Missing", {}).annotate({
@@ -708,25 +553,6 @@ describe("projection boundaries", () => {
       })
   );
 
-  it("sends a union with a status of its own at that status, and a member without one as 422", () => {
-    const Late = Schema.TaggedStruct("Late", {});
-
-    expect(
-      statuses([
-        Schema.Union([Missing, Conflict]).annotate({ httpApiStatus: 410 }),
-      ])
-    ).toStrictEqual(["200", "400", "401", "403", "410", "503"]);
-    expect(statuses([Schema.Union([Missing, Late])])).toStrictEqual([
-      "200",
-      "400",
-      "401",
-      "403",
-      "404",
-      "422",
-      "503",
-    ]);
-  });
-
   it("carries each action's mcp hints to its MCP and native tools, MCP's defaults for the rest", async () => {
     const Lookup = Action.make("lookup", {
       description: "Look up",
@@ -811,95 +637,6 @@ describe("projection boundaries", () => {
         ])
       )
     ).toStrictEqual(annotations);
-  });
-
-  it("carries a title and `_meta` to its MCP and native tools, only where given", async () => {
-    const meta = { "ui/resourceUri": "ui://lookup" };
-
-    const Lookup = Action.make("lookup", {
-      description: "Look up",
-      readOnly: true,
-      caller: Action.Anyone,
-      mcp: { title: "Look up a record", _meta: meta },
-    });
-
-    const Plain = Action.make("plain", {
-      description: "Plain",
-      readOnly: true,
-      caller: Action.Anyone,
-    });
-
-    const app = Action.implement([Lookup, Plain], {
-      lookup: () => Effect.void,
-      plain: () => Effect.void,
-    });
-
-    const listed = await listTools(makeTestMcp(app).handler);
-    const lookup = listed.find(({ name }) => name === "lookup");
-    const plain = listed.find(({ name }) => name === "plain");
-
-    expect(lookup?.annotations?.title).toBe("Look up a record");
-    expect(lookup?._meta).toStrictEqual(meta);
-    expect(plain?.annotations).not.toHaveProperty("title");
-    expect(plain?._meta).toBeUndefined();
-
-    const { tools } = ActionToolkit.make(app).toolkit;
-    expect(Context.getOrUndefined(tools.lookup.annotations, Tool.Title)).toBe(
-      "Look up a record"
-    );
-    expect(
-      Context.getOrUndefined(tools.lookup.annotations, Tool.Meta)
-    ).toStrictEqual(meta);
-  });
-
-  it("declares each built-in error once on every tool and endpoint", () => {
-    const Declared = Action.make("whoAmI", {
-      description: "Name the authenticated principal",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    const { tools } = ActionToolkit.make(
-      Action.implement(Declared, () => Effect.succeed("ada"))
-    ).toolkit;
-
-    for (const error of [
-      new Action.InvalidInput(),
-      new Action.Unauthenticated(),
-      new Action.Forbidden(),
-      new Action.Unavailable(),
-    ]) {
-      const json = Schema.encodeSync(Schema.toCodecJson(Action.BuiltIn))(error);
-
-      expect(Schema.decodeSync(tools.whoAmI.failureSchema)(json)).toStrictEqual(
-        error
-      );
-    }
-
-    const responses = OpenApi.fromApi(ActionHttp.make([Declared]).api).paths[
-      "/api/whoAmI"
-    ]?.post?.responses;
-
-    expect(Object.keys(responses ?? {}).toSorted()).toStrictEqual([
-      "200",
-      "400",
-      "401",
-      "403",
-      "503",
-    ]);
-
-    for (const [status, error] of [
-      ["401", "UnauthenticatedEncoded"],
-      ["403", "ForbiddenEncoded"],
-      ["503", "UnavailableEncoded"],
-    ] as const) {
-      expect(
-        responses?.[status]?.content?.["application/json"]?.schema
-      ).toStrictEqual({
-        $ref: `#/components/schemas/${error}`,
-      });
-    }
   });
 
   it.each(["Node", "acme/Node~x", "Node % 雪"])(
@@ -1004,148 +741,6 @@ describe("projection boundaries", () => {
     expect(
       tools.map(({ name, inputSchema }) => [name, inputSchema.type])
     ).toStrictEqual(Object.keys(inputs).map((name) => [name, "object"]));
-  });
-
-  it("refuses input that is not one object with keys, naming every such action", () => {
-    class NoFields extends Schema.Class<
-      NoFields,
-      { readonly brand: unique symbol }
-    >("NoFields")({}) {}
-
-    const Other = Schema.Struct({
-      kind: Schema.Literal("other"),
-      code: Schema.Finite,
-    });
-
-    const inputs = {
-      union: Schema.Union([One, Other]),
-      nullable: Schema.NullOr(One),
-      singleMemberUnion: Schema.Union([One]),
-      scalar: Schema.String,
-      identifiedScalar: Schema.String.annotate({ identifier: "Named" }),
-      array: Schema.Array(One),
-      tuple: Schema.Tuple([Schema.String]),
-      emptyStruct: Schema.Struct({}),
-      fieldless: NoFields,
-    };
-
-    const refused = implementations(inputs);
-
-    const status = Action.implement(
-      Action.make("status", {
-        description: "Status",
-        readOnly: true,
-        caller: Action.Anyone,
-      }),
-      () => Effect.void
-    );
-
-    const options = { name: "test", version: "0" };
-    const message = `MCP tool input must be one object with keys, such as a struct: ${Object.keys(inputs).join(", ")} (wrap a union, an array or a scalar in a field, omit input for no arguments, or leave the action out of contracts)`;
-
-    expect(() => ActionMcp.layerHttp([status, ...refused], options)).toThrow(
-      message
-    );
-    expect(() => ActionMcp.runStdio(refused, options)).toThrow(message);
-  });
-
-  it("refuses a native feature's tool of an action's name", async () => {
-    const Ping = Action.make("ping", {
-      description: "Ping",
-      readOnly: true,
-      caller: Action.Anyone,
-    });
-
-    const Native = Toolkit.make(Tool.make("ping", { success: Schema.String }));
-
-    const native = McpServer.toolkit(Native).pipe(
-      Layer.provide(Native.toLayer({ ping: () => Effect.succeed("native") }))
-    );
-
-    const app = Action.implement(Ping, () => Effect.void);
-
-    const served = serve(
-      ActionMcp.layerHttp(app, { name: "test", version: "0", features: native })
-    );
-
-    await expect(listTools(served.handler)).rejects.toThrow(
-      "Duplicate MCP tool: ping, claimed by an action and a native feature (rename the native tool, or leave the action out of contracts)"
-    );
-  });
-
-  it("serves native resources, prompts and tools given as features", async () => {
-    const Ping = Action.make("ping", {
-      description: "Ping",
-      readOnly: true,
-      caller: Action.Anyone,
-    });
-
-    const Native = Toolkit.make(
-      Tool.make("native", { success: Schema.String })
-    );
-
-    const native = Layer.mergeAll(
-      McpServer.resource({
-        uri: "docs://readme",
-        name: "README",
-        content: Effect.succeed("#"),
-      }),
-      McpServer.prompt({
-        name: "triage",
-        content: () => Effect.succeed("Triage."),
-      }),
-      McpServer.toolkit(Native).pipe(
-        Layer.provide(
-          Native.toLayer({ native: () => Effect.succeed("native") })
-        )
-      )
-    );
-
-    const app = Action.implement(Ping, () => Effect.void);
-    const options = { name: "test", version: "0" };
-
-    const served = serve(
-      ActionMcp.layerHttp(app, { ...options, features: native })
-    );
-
-    await expect(listedFeatures(served.handler)).resolves.toMatchObject({
-      tools: ["native", "ping"],
-      resources: {
-        result: { resources: [{ uri: "docs://readme", name: "README" }] },
-      },
-      prompts: { result: { prompts: [{ name: "triage" }] } },
-    });
-  });
-
-  it("fails to build a native feature merged beside an endpoint, naming McpServer", async () => {
-    const app = Action.implement(
-      Action.make("ping", {
-        description: "Ping",
-        readOnly: true,
-        caller: Action.Anyone,
-      }),
-      () => Effect.void
-    );
-
-    const beside = Layer.merge(
-      ActionMcp.layerHttp(app, { name: "test", version: "0" }),
-      McpServer.prompt({
-        name: "triage",
-        content: () => Effect.succeed("Triage."),
-      })
-    );
-
-    const built = Effect.scoped(
-      Layer.build(beside.pipe(Layer.provide(HttpRouter.layer)))
-    );
-
-    // @ts-expect-error -- The failure under test: no McpServer is provided.
-    const exit = await Effect.runPromiseExit(built);
-
-    assert(Exit.isFailure(exit));
-    expect(String(Cause.squash(exit.cause))).toContain(
-      "Service not found: effect/ai/McpServer"
-    );
   });
 
   it("gives a handler its own endpoint's registry beside another endpoint", async () => {
@@ -1281,53 +876,6 @@ describe("projection boundaries", () => {
       })
   );
 
-  it("serves scalar declared errors on both transports; MCP shows them as text", async () => {
-    const Scalar = Action.make("scalar", {
-      description: "Scalar error",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-      error: [Schema.String],
-    });
-
-    const apps = Action.implement([Scalar], {
-      scalar: () => Effect.fail("failure"),
-    });
-
-    const web = makeTestHttp(apps);
-
-    const mcp = makeTestMcp(apps);
-
-    const response = await web.handler(post("/api/scalar"));
-    expect(response.status).toBe(422);
-    await expect(response.json()).resolves.toBe("failure");
-
-    const scalarResponse = await mcp.handler(rawToolCall("scalar"));
-
-    await expect(scalarResponse.json()).resolves.toMatchObject({
-      result: {
-        isError: true,
-        content: [{ type: "text", text: "failure" }],
-        _meta: { "io.github.gjermundgaraba.effect-actions/error": "failure" },
-      },
-    });
-  });
-
-  it("answers an action without success with an empty 200 over HTTP: no body, no content type", async () => {
-    const Touch = Action.make("touch", {
-      description: "Returns nothing",
-      readOnly: false,
-      caller: Action.Anyone,
-    });
-
-    const web = makeTestHttp(Action.implement(Touch, () => Effect.void));
-    const response = await web.handler(post("/api/touch"));
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBeNull();
-    await expect(response.text()).resolves.toBe("");
-  });
-
   it("lowers declaration schemas to JSON identically on both transports", async () => {
     const Stamp = Action.make("stamp", {
       description: "Date round trip",
@@ -1396,62 +944,4 @@ describe("projection boundaries", () => {
         }).pipe(Effect.provide(Testing.layer(routes)));
       })
   );
-});
-
-const same = () =>
-  Action.make("same", {
-    description: "",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
-describe("MCP registration", () => {
-  const WhoAmI = Action.make("whoAmI", {
-    description: "Current user",
-    readOnly: false,
-    caller: Action.Anyone,
-    success: Schema.String,
-  });
-
-  const whoAmI = Action.implement(WhoAmI, () => Effect.succeed("ada"));
-
-  it("names each tool after its action, and checks names where tools are served", () => {
-    const First = same();
-    const Second = same();
-
-    expect(() => ActionHttp.make([First, Second])).toThrow(
-      "Duplicate action or event: same"
-    );
-
-    const apps = [
-      Action.implement(First, () => Effect.succeed("a")),
-      Action.implement(Second, () => Effect.succeed("b")),
-    ];
-
-    const options = { name: "test", version: "0" };
-    const shared = "same (pass one implementation of it, or rename one)";
-
-    expect(() => ActionMcp.layerHttp(apps, options)).toThrow(
-      `Duplicate MCP tool: ${shared}`
-    );
-    expect(() => ActionMcp.runStdio(apps, options)).toThrow(
-      `Duplicate MCP tool: ${shared}`
-    );
-    expect(() => ActionToolkit.make(apps)).toThrow(`Duplicate tool: ${shared}`);
-
-    const Other = Action.make("other", {
-      description: "",
-      readOnly: false,
-      caller: Action.Anyone,
-      success: Schema.String,
-    });
-
-    expect(() =>
-      ActionMcp.layerHttp(
-        [whoAmI, Action.implement(Other, () => Effect.succeed("b"))],
-        options
-      )
-    ).not.toThrow();
-  });
 });

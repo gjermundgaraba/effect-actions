@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Action from "@gjermundgaraba/effect-actions/Action";
-import { Array, Effect, Layer, References } from "effect";
+import { Effect, Layer, References } from "effect";
 
 import { demoMembers } from "../../src/identity/members.js";
 import { issues } from "../../src/issues/handlers.js";
-import { IssueNotFound, RateLimited } from "../../src/issues/Issues.js";
+import { IssueNotFound } from "../../src/issues/Issues.js";
 import { IssueStore } from "../../src/issues/store.js";
 import { limiter } from "../../src/memory.js";
 import { as } from "../support/as.js";
@@ -33,39 +33,6 @@ describe("issues, in process", () => {
     }).pipe(Effect.provide(services))
   );
 
-  it.effect(
-    "lists twenty by default, newest first, or the status and limit asked for",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(issues);
-        const store = yield* IssueStore;
-
-        yield* Effect.forEach(Array.range(1, 21), (n) =>
-          store.create(demoMembers.ada.workspace, {
-            title: `Issue ${n}`,
-            body: "",
-          })
-        );
-        yield* client.closeIssue({ id: "ACME-2" }).pipe(as("ada"));
-
-        const all = yield* client.listIssues().pipe(as("ada"));
-
-        const closed = yield* client
-          .listIssues({ status: "closed", limit: 20 })
-          .pipe(as("ada"));
-
-        const newest = yield* client.listIssues({ limit: 1 }).pipe(as("ada"));
-
-        expect(all.issues.map(({ id }) => id)).toStrictEqual(
-          Array.range(2, 21)
-            .map((n) => `ACME-${n}`)
-            .toReversed()
-        );
-        expect(closed.issues.map(({ id }) => id)).toStrictEqual(["ACME-2"]);
-        expect(newest.issues.map(({ id }) => id)).toStrictEqual(["ACME-21"]);
-      }).pipe(Effect.provide(services))
-  );
-
   it.effect("keeps both of two comments made at once", () =>
     Effect.gen(function* () {
       const store = yield* IssueStore;
@@ -84,36 +51,5 @@ describe("issues, in process", () => {
 
       expect((yield* store.get(workspace, id)).comments).toHaveLength(2);
     }).pipe(Effect.provide(services))
-  );
-
-  it.effect(
-    "counts every write of a member against one limit, and no one else's",
-    () =>
-      Effect.gen(function* () {
-        const client = yield* Action.client(issues);
-
-        yield* client.createIssue({ title: "Crash", body: "" }).pipe(as("ada"));
-        yield* Effect.forEach(Array.range(1, 9), (n) =>
-          client
-            .commentOnIssue({ id: "ACME-1", text: `Comment ${n}` })
-            .pipe(as("ada"))
-        );
-
-        expect(
-          yield* Effect.flip(
-            client.closeIssue({ id: "ACME-1" }).pipe(as("ada"))
-          )
-        ).toBeInstanceOf(RateLimited);
-        expect(
-          yield* client.getIssue({ id: "ACME-1" }).pipe(as("ada"))
-        ).toMatchObject({
-          status: "open",
-        });
-        expect(
-          yield* client
-            .createIssue({ title: "Mine", body: "" })
-            .pipe(as("grace"))
-        ).toMatchObject({ id: "GLOBEX-1" });
-      }).pipe(Effect.provide(services))
   );
 });

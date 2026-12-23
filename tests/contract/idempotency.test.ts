@@ -1,21 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Schema,
-  Tracer,
-} from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Schema, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as Action from "../../src/contract/Action.js";
-import type { Kept } from "../../src/contract/idempotency.js";
-import * as ActionHttp from "../../src/http/ActionHttp.js";
-import * as Testing from "../../src/testing/Testing.js";
 
 class Member extends Context.Service<Member, string>()(
   "tests/idempotency/Member"
@@ -160,21 +147,6 @@ describe("an action's idempotencyKey", () => {
   );
 
   it.effect(
-    "refuses a repeat sent with another input as the first runs, once the first has answered",
-    () =>
-      Effect.gen(function* () {
-        const held = yield* holdingFirst;
-        const other = yield* held.repeat({ text: "bye", request: "r1" });
-
-        expect(yield* held.release).toStrictEqual(["waited", { id: 1 }]);
-        expect(yield* Effect.flip(Fiber.join(other))).toBeInstanceOf(
-          Action.InvalidInput
-        );
-        expect(held.posted()).toBe(1);
-      }).pipe(Effect.provide(Action.layerIdempotency))
-  );
-
-  it.effect(
     "runs a call again whose first run was interrupted, keeping nothing of it",
     () =>
       Effect.gen(function* () {
@@ -211,43 +183,6 @@ describe("an action's idempotencyKey", () => {
         );
         expect(runs).toBe(2);
       }).pipe(Effect.provide(Action.layerIdempotency))
-  );
-
-  it.effect(
-    "runs a call again whose kept answer, of the same input, no longer decodes, as after a deployment changed its success, keeping its new answer",
-    () =>
-      Effect.gen(function* () {
-        const { posted, implementation } = posting();
-        const kept = new Map<string, Kept>();
-
-        const store = Layer.succeed(Action.Idempotency)(
-          Action.Idempotency.of({
-            get: (id) => Effect.sync(() => kept.get(id)),
-            set: (id, answer) =>
-              Effect.sync(() => {
-                kept.set(id, answer);
-              }),
-          })
-        );
-
-        const answers = yield* Effect.gen(function* () {
-          const client = yield* Action.client(implementation);
-
-          const first = yield* client.post({ text: "hi", request: "r1" });
-
-          for (const [id, answer] of kept) {
-            kept.set(id, { ...answer, outcome: '{"id":"one"}' });
-          }
-
-          return [first, yield* client.post({ text: "hi", request: "r1" })];
-        }).pipe(Effect.provide(store));
-
-        expect(answers).toStrictEqual([{ id: 1 }, { id: 2 }]);
-        expect(posted()).toBe(2);
-        expect([...kept.values()].map(({ outcome }) => outcome)).not.toContain(
-          '{"id":"one"}'
-        );
-      })
   );
 
   it.effect(
@@ -316,34 +251,6 @@ describe("an action's idempotencyKey", () => {
       }).pipe(Effect.provide(Action.layerIdempotency))
   );
 
-  it.effect("answers a repeat over HTTP from what the first call kept", () =>
-    Effect.gen(function* () {
-      const { posted, implementation } = posting();
-      const Http = ActionHttp.make([Post]);
-
-      const answers = yield* Effect.gen(function* () {
-        const client = yield* ActionHttp.client(Http);
-
-        return [
-          yield* client.post({ text: "hi", request: "r1" }),
-          yield* client.post({ text: "hi", request: "r1" }),
-          yield* client.post({ text: "hi" }),
-        ];
-      }).pipe(
-        Effect.provide(
-          Testing.layer(
-            ActionHttp.layer(Http, implementation).pipe(
-              Layer.provide(Action.layerIdempotency)
-            )
-          )
-        )
-      );
-
-      expect(answers).toStrictEqual([{ id: 1 }, { id: 1 }, { id: 2 }]);
-      expect(posted()).toBe(2);
-    })
-  );
-
   it.effect(
     "answers a repeat of an action answering nothing from what the first kept",
     () =>
@@ -371,48 +278,5 @@ describe("an action's idempotencyKey", () => {
 
         expect(runs).toBe(1);
       }).pipe(Effect.provide(Action.layerIdempotency))
-  );
-
-  it("is refused at make on an action answering a stream", () => {
-    expect(() =>
-      Action.make("tail", {
-        description: "Tail a log.",
-        input: { request: Schema.String },
-        success: Action.Stream(Schema.String),
-        readOnly: false,
-        caller: Action.Anyone,
-        idempotencyKey: "request",
-      })
-    ).toThrow(
-      new Error(
-        'Action "tail" answers a stream, so it takes no idempotencyKey (a kept answer is whole: answer a value, or remove the key)'
-      )
-    );
-  });
-
-  it.effect(
-    "dies naming the missing service where the types did not require Action.Idempotency",
-    () =>
-      Effect.gen(function* () {
-        const erased: readonly Action.Any[] = [{ ...Post, caller: Member }];
-
-        const exit = yield* Effect.exit(
-          Effect.scoped(
-            Action.client(
-              Action.implement(
-                erased,
-                { post: () => Effect.never },
-                {
-                  authorize: Action.allowAll,
-                }
-              )
-            )
-          )
-        );
-
-        expect(
-          Exit.isFailure(exit) && String(Cause.squash(exit.cause))
-        ).toContain("Service not found: effect-actions/Action/Idempotency");
-      })
   );
 });

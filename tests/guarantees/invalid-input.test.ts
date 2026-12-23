@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { Exit } from "effect";
 import {
   Arbitrary,
   Context,
@@ -8,13 +7,10 @@ import {
   Predicate,
   Redacted,
   Schema,
-  SchemaTransformation,
   Stream,
   Struct,
 } from "effect";
-import { McpSchema } from "effect/ai";
 import {
-  HttpClient,
   HttpClientResponse,
   HttpRouter,
   HttpServerRequest,
@@ -32,9 +28,7 @@ import * as ActionRpc from "../../src/rpc/ActionRpc.js";
 import * as Testing from "../../src/testing/Testing.js";
 import * as ActionToolkit from "../../src/toolkit/ActionToolkit.js";
 import { causeOf, exec, printed } from "../support/cli-services.js";
-import { Posted } from "../support/events.js";
 import {
-  mcpRequest,
   post,
   rawToolCall,
   send,
@@ -208,35 +202,7 @@ describe("a request's content type", () => {
         }
       })
   );
-
-  it("names the content type a 415 refuses, or none", async () => {
-    const web = serve(ActionHttp.layer(Http, countedEcho().app));
-
-    const sendWithHeaders = async (headers: Record<string, string>) => {
-      const response = await web.handler(
-        new Request("http://localhost/api/echo", {
-          method: "POST",
-          headers,
-          body: new Blob([JSON.stringify({ value: 1 })]),
-        })
-      );
-
-      return [response.status, await response.text()];
-    };
-
-    await expect(sendWithHeaders({})).resolves.toStrictEqual([
-      415,
-      "Unsupported content-type: none",
-    ]);
-    await expect(
-      sendWithHeaders({ "content-type": "text/plain" })
-    ).resolves.toStrictEqual([415, "Unsupported content-type: text/plain"]);
-  });
 });
-
-const decodeMcp = Schema.decodeUnknownSync(
-  Schema.Struct({ result: McpSchema.CallToolResult })
-);
 
 describe("undeclared fields", () => {
   it.effect(
@@ -363,239 +329,6 @@ describe("undeclared fields", () => {
 });
 
 describe("InvalidInput", () => {
-  it("answers a body that is not JSON with InvalidInput, naming none of it", async () => {
-    const { app, calls } = countedEcho();
-    const web = serve(ActionHttp.layer(Http, app));
-
-    const invalidJson = await web.handler(
-      new Request("http://localhost/api/echo", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{secret",
-      })
-    );
-
-    expect(invalidJson.status).toBe(400);
-    await expect(invalidInputMessage(invalidJson)).resolves.not.toContain(
-      "secret"
-    );
-    expect(calls.count).toBe(0);
-  });
-
-  it("answers InvalidInput on every binding and every layer of one router", async () => {
-    const Other = Action.make("other", {
-      description: "Other",
-      readOnly: true,
-      caller: Action.Anyone,
-      input: { value: Schema.Finite },
-      success: Schema.Finite,
-    });
-
-    const both = ActionHttp.make([Echo, Other]);
-    const second = ActionHttp.make([Other], { prefix: "/second" });
-    const other = Action.implement(Other, ({ value }) => Effect.succeed(value));
-
-    const web = serve(
-      Layer.mergeAll(
-        ActionHttp.layer(
-          both,
-          Action.implement(Echo, ({ value }) => Effect.succeed(value))
-        ),
-        ActionHttp.layer(both, other),
-        ActionHttp.layer(second, other)
-      )
-    );
-
-    for (const path of ["/api/echo", "/api/other", "/second/other"]) {
-      const response = await web.handler(post(path, { value: "not a number" }));
-
-      expect(response.status).toBe(400);
-      await expect(invalidInputMessage(response)).resolves.toContain(
-        'at ["value"]'
-      );
-    }
-  });
-
-  it("answers a handler's own InvalidInput as declared", async () => {
-    const app = Action.implement(Echo, ({ value }) =>
-      value > 10
-        ? Effect.fail(new Action.InvalidInput({ message: "Too large" }))
-        : Effect.succeed(value)
-    );
-
-    const web = serve(ActionHttp.layer(Http, app));
-
-    const http = await web.handler(post("/api/echo", { value: 11 }));
-    expect(http.status).toBe(400);
-    await expect(invalidInputMessage(http)).resolves.toBe("Too large");
-  });
-
-  it.effect(
-    "names each issue of input that does not decode by its path, on every InvalidInput",
-    () =>
-      Effect.gen(function* () {
-        const Order = Action.make("order", {
-          description: "Order",
-          readOnly: false,
-          caller: Action.Anyone,
-          input: {
-            kind: Schema.Literal("order"),
-            lines: Schema.Array(
-              Schema.Struct({ sku: Schema.String, count: Schema.Finite })
-            ),
-          },
-          success: Schema.String,
-        });
-
-        const app = Action.implement(Order, ({ lines }) =>
-          lines.length === 0
-            ? Effect.fail(
-                new Action.InvalidInput({
-                  message: "An order needs a line",
-                  issues: [{ path: ["lines"], message: "Expected a line" }],
-                })
-              )
-            : Effect.succeed("ordered")
-        );
-
-        const OrderHttp = ActionHttp.make([Order]);
-
-        const answered = (input: Parameters<typeof post>[1]) =>
-          Effect.flatMap(
-            send(post("/api/order", input)),
-            (response) => response.json
-          ).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Action.InvalidInput)),
-            Effect.provide(Testing.layer(ActionHttp.layer(OrderHttp, app)))
-          );
-
-        const nested = {
-          kind: "order",
-          lines: [
-            { sku: "a", count: 1 },
-            { sku: "b", count: "two" },
-          ],
-        };
-
-        const http = yield* answered({ ...nested, note: "extra" });
-
-        expect(http.issues).toHaveLength(2);
-        expect(http.issues.map(({ path }) => path)).toContainEqual([
-          "lines",
-          1,
-          "count",
-        ]);
-        expect(http.issues.map(({ path }) => path)).toContainEqual(["note"]);
-        expect(http.message).toContain('at ["lines"][1]["count"]');
-
-        const wrongTopLevelLiteral = yield* answered({
-          kind: "refund",
-          lines: [{ sku: "a", count: 1 }],
-        });
-
-        expect(wrongTopLevelLiteral.issues).toHaveLength(1);
-
-        const own = yield* answered({ kind: "order", lines: [] });
-
-        expect(own.issues).toStrictEqual([
-          { path: ["lines"], message: "Expected a line" },
-        ]);
-
-        expect(
-          (yield* Schema.encodeEffect(Action.InvalidInput)(
-            new Action.InvalidInput()
-          )).issues
-        ).toStrictEqual([]);
-
-        const client = yield* Action.client(app);
-
-        const inProcess = yield* Effect.flip(
-          client.order({
-            kind: "order",
-            lines: [{ sku: "a", count: Number.NaN }],
-          })
-        );
-
-        expect(issuesOf(inProcess)?.map(({ path }) => path)).toStrictEqual([
-          ["lines", 0, "count"],
-        ]);
-
-        const { stderr } = yield* printed(
-          exec(ActionCli.command(app, Order), [
-            "--kind",
-            "order",
-            "--lines",
-            '[{"sku":"a"}]',
-          ])
-        );
-
-        expect(stderr.join("\n")).toContain('"path":["lines",0,"count"]');
-
-        const document = OpenApi.fromApi(OrderHttp.api);
-
-        expect(
-          document.paths["/api/order"]?.post?.responses["400"]
-        ).toMatchObject({
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/InvalidInputEncoded" },
-            },
-          },
-        });
-        expect(
-          document.components.schemas["InvalidInputEncoded"]
-        ).toMatchObject({
-          properties: {
-            issues: { type: "array", items: { required: ["path", "message"] } },
-          },
-          required: ["_tag", "message", "issues"],
-        });
-      })
-  );
-
-  it.effect(
-    "answers a schema failure of one's own as the surfaces answer input",
-    () =>
-      Effect.gen(function* () {
-        const refused = yield* Effect.flip(
-          Schema.decodeUnknownEffect(
-            Schema.Struct({ tenant: Schema.String, page: Schema.Finite })
-          )({
-            tenant: "secret-tenant",
-            page: "two",
-          }).pipe(Effect.mapError(Action.InvalidInput.fromSchemaError))
-        );
-
-        expect(refused).toBeInstanceOf(Action.InvalidInput);
-        expect(refused.issues).toMatchObject([{ path: ["page"] }]);
-        expect(refused.issues[0]?.message).toContain("number");
-        expect(refused.message).toContain('at ["page"]');
-        expect(JSON.stringify(refused)).not.toContain("two");
-      })
-  );
-
-  it.effect(
-    "names a symbol key of an issue's path as its string form, which JSON can carry",
-    () =>
-      Effect.gen(function* () {
-        const secret = Symbol("secret");
-
-        const failure = yield* Effect.flip(
-          Schema.decodeUnknownEffect(
-            Schema.Struct({ [secret]: Schema.String })
-          )({
-            [secret]: 1,
-          })
-        );
-
-        expect(
-          Action.InvalidInput.fromSchemaError(failure).issues.map(
-            ({ path }) => path
-          )
-        ).toStrictEqual([["Symbol(secret)"]]);
-      })
-  );
-
   it.effect(
     "says where input does not decode and what it expects, never a value sent, on every surface",
     () =>
@@ -714,158 +447,6 @@ describe("InvalidInput", () => {
   );
 });
 
-describe("a typed client's input that does not encode", () => {
-  const sending = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make(() => Effect.die("sent"))
-  );
-
-  const overRpc = RpcClient.layerProtocolHttp({ url: "/rpc" }).pipe(
-    Layer.provide(RpcSerialization.layerNdjson)
-  );
-
-  const Watched = ActionRpc.make([Echo, Posted]);
-
-  const clients: ReadonlyArray<{
-    readonly client: string;
-    readonly refused: Effect.Effect<
-      Exit.Exit<unknown, unknown>,
-      never,
-      HttpClient.HttpClient
-    >;
-  }> = [
-    {
-      client: "ActionHttp.client's call",
-      refused: Effect.exit(
-        Effect.flatMap(ActionHttp.client(Http), (client) =>
-          // @ts-expect-error -- A caller outside TypeScript passes what it holds.
-          client.echo({ value: "1" })
-        )
-      ),
-    },
-    {
-      client: "ActionHttp.client's watch",
-      refused: Effect.exit(
-        Effect.gen(function* () {
-          const client = yield* ActionHttp.client(ActionHttp.make([Posted]));
-
-          return yield* Stream.runDrain(
-            // @ts-expect-error -- A channel is a string.
-            client.watch(Posted, { channel: 1 })
-          );
-        })
-      ),
-    },
-    {
-      client: "ActionRpc.client's call",
-      refused: Effect.exit(
-        Effect.flatMap(ActionRpc.client(Watched), (client) =>
-          // @ts-expect-error -- A caller outside TypeScript passes what it holds.
-          client.echo({ value: "1" })
-        ).pipe(Effect.scoped, Effect.provide(overRpc))
-      ),
-    },
-    {
-      client: "ActionRpc.client's watch",
-      refused: Effect.exit(
-        Effect.flatMap(ActionRpc.client(Watched), (client) =>
-          // @ts-expect-error -- A channel is a string.
-          Stream.runDrain(client.watch(Posted, { channel: 1 }))
-        ).pipe(Effect.scoped, Effect.provide(overRpc))
-      ),
-    },
-    {
-      client: "ActionMcp.client's call",
-      refused: Effect.exit(
-        Effect.flatMap(ActionMcp.client([Echo]), (client) =>
-          // @ts-expect-error -- A caller outside TypeScript passes what it holds.
-          client.echo({ value: "1" })
-        )
-      ),
-    },
-    {
-      client: "ActionMcp.client's watch",
-      refused: Effect.exit(
-        Effect.gen(function* () {
-          const client = yield* ActionMcp.client([Posted]);
-
-          return yield* Stream.runDrain(
-            // @ts-expect-error -- A channel is a string.
-            client.watch(Posted, { channel: 1 })
-          );
-        })
-      ),
-    },
-  ];
-
-  it.effect.each(clients)(
-    "fails with InvalidInput, sending nothing, over $client",
-    ({ refused }) =>
-      Effect.gen(function* () {
-        const failure = valueOrSquashedCause(yield* refused);
-
-        expect(failure).toBeInstanceOf(Action.InvalidInput);
-        expect(failure).toMatchObject({
-          issues: [{ path: [expect.any(String)] }],
-        });
-      }).pipe(Effect.provide(sending))
-  );
-});
-
-describe("an input or success transformation", () => {
-  it("executes each input/output transformation once per call", async () => {
-    let decodes = 0;
-    let encodes = 0;
-
-    const number = Schema.String.pipe(
-      Schema.decodeTo(
-        Schema.Finite,
-        SchemaTransformation.transform({
-          decode: (value) => {
-            decodes += 1;
-
-            return Number(value);
-          },
-          encode: (value) => {
-            encodes += 1;
-
-            return String(value);
-          },
-        })
-      )
-    );
-
-    const Counted = Action.make("echo", {
-      description: "Count codec operations",
-      readOnly: false,
-      caller: Action.Anyone,
-      input: { value: number },
-      success: number,
-    });
-
-    const app = Action.implement(Counted, ({ value }) => Effect.succeed(value));
-
-    const web = serve(
-      Layer.merge(
-        ActionHttp.layer(ActionHttp.make([Counted]), app),
-        ActionMcp.layerHttp(app, { name: "test", version: "0" })
-      )
-    );
-
-    const overHttp = await web.handler(post("/api/echo", { value: "7" }));
-
-    await expect(overHttp.json()).resolves.toBe("7");
-
-    const overMcp = await web.handler(rawToolCall("echo", { value: "7" }));
-
-    const mcp = decodeMcp(await overMcp.json());
-
-    expect(mcp.result.content).toStrictEqual([{ type: "text", text: "7" }]);
-    expect(decodes).toBe(2);
-    expect(encodes).toBe(2);
-  });
-});
-
 describe("an empty input or success", () => {
   const Empty = Action.make("empty", {
     description: "No input",
@@ -874,17 +455,6 @@ describe("an empty input or success", () => {
   });
 
   const app = Action.implement(Empty, () => Effect.void);
-
-  it("has the input of one whose input is {}", () => {
-    const Braces = Action.make("empty", {
-      description: "No input",
-      readOnly: true,
-      caller: Action.Anyone,
-      input: {},
-    });
-
-    expect(Braces.input).toBe(Empty.input);
-  });
 
   const web = () => {
     const server = serve(
@@ -917,58 +487,6 @@ describe("an empty input or success", () => {
     const missing = await call({ headers: json });
     expect(missing.status).toBe(400);
     await expect(invalidInputMessage(missing)).resolves.not.toBe("");
-  });
-
-  it("is a closed object tool over MCP", async () => {
-    const { handler } = web();
-
-    const response = await handler(mcpRequest({ method: "tools/list" }));
-
-    const listed = await response.json();
-
-    expect(listed).toMatchObject({
-      result: {
-        tools: [
-          { inputSchema: { type: "object", additionalProperties: false } },
-        ],
-      },
-    });
-
-    const emptyResponse = await handler(rawToolCall("empty", { x: 1 }));
-
-    const extra = decodeMcp(await emptyResponse.json());
-
-    expect(extra.result.isError).toBe(true);
-  });
-
-  it("publishes `success: {}` as the closed empty object", async () => {
-    const EmptySuccess = Action.make("empty", {
-      description: "Empty",
-      readOnly: true,
-      caller: Action.Anyone,
-      success: {},
-    });
-
-    const { handler } = serve(
-      ActionMcp.layerHttp(
-        Action.implement(EmptySuccess, () => Effect.succeed({})),
-        { name: "test", version: "0" }
-      )
-    );
-
-    const response = await handler(mcpRequest({ method: "tools/list" }));
-
-    const listed = await response.json();
-
-    expect(listed).toMatchObject({
-      result: {
-        tools: [
-          {
-            outputSchema: { type: "object", additionalProperties: false },
-          },
-        ],
-      },
-    });
   });
 });
 

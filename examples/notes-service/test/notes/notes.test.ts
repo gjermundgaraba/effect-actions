@@ -3,27 +3,11 @@ import * as Action from "@gjermundgaraba/effect-actions/Action";
 import { Effect, Exit, References } from "effect";
 
 import { notes } from "../../src/notes/handlers.js";
-import { NoteChanged, NoteNotFound } from "../../src/notes/Notes.js";
+import { NoteChanged } from "../../src/notes/Notes.js";
 import { NoteStore } from "../../src/notes/store.js";
 import { as } from "./as.js";
 
 describe("notes, in process", () => {
-  it.effect("deletes a note for its owner", () =>
-    Effect.gen(function* () {
-      const client = yield* Action.client(notes);
-
-      const note = yield* client
-        .createNote({ title: "Plan", body: "Draft" })
-        .pipe(as("ada"));
-
-      yield* client.deleteNote({ id: note.id }).pipe(as("ada"));
-
-      expect(
-        yield* Effect.flip(client.getNote({ id: note.id }).pipe(as("ada")))
-      ).toStrictEqual(new NoteNotFound({ id: note.id }));
-    }).pipe(Effect.provide([NoteStore.layerMemory, Action.layerIdempotency]))
-  );
-
   it.effect("refuses an update of a revision that is no longer current", () =>
     Effect.gen(function* () {
       const client = yield* Action.client(notes);

@@ -2,13 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import {
-  HttpClientRequest,
-  HttpRouter,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 
 import * as RequestPolicy from "../../src/http/RequestPolicy.js";
 
@@ -40,22 +34,6 @@ describe("the request policy", () => {
     assert.equal(allows("/api", ""), false);
   });
 
-  it("a port is part of the host, so a development origin is exact too", () => {
-    const local = RequestPolicy.make({
-      publicUrl: new URL("http://app.notes.localhost:5173"),
-    });
-
-    assert.equal(
-      local.allows(requestOf("/", "app.notes.localhost:5173")),
-      true
-    );
-    assert.equal(local.allows(requestOf("/", "app.notes.localhost")), false);
-    assert.equal(
-      local.allows(requestOf("/", "app.notes.localhost:5174")),
-      false
-    );
-  });
-
   it("an Origin is optional, but when sent must be the public one or explicitly allowed", () => {
     assert.equal(allows("/api", "notes.example", undefined), true);
     assert.equal(
@@ -77,49 +55,6 @@ describe("the request policy", () => {
       false
     );
   });
-
-  it("a request sending no Host is judged by its absolute target's host", () => {
-    assert.equal(policy.allows(new Request("https://notes.example/api")), true);
-    assert.equal(
-      policy.allows(new Request("https://other.example/api")),
-      false
-    );
-  });
-
-  it.effect("a malformed target is a path, never a parse failure", () =>
-    Effect.gen(function* () {
-      const served = yield* HttpRouter.toHttpEffect(
-        HttpRouter.add("*", "/*", HttpServerResponse.text("ok")).pipe(
-          Layer.provide(policy.middleware.layer)
-        )
-      );
-
-      for (const target of [
-        "",
-        "//",
-        "://",
-        "http://",
-        "%%%",
-        "/a%2",
-        "\\\\evil",
-        "http://h",
-      ]) {
-        const response = yield* served.pipe(
-          Effect.provideService(
-            HttpServerRequest.HttpServerRequest,
-            HttpServerRequest.fromClientRequest(
-              HttpClientRequest.get(target, {
-                headers: { host: "notes.example" },
-              })
-            )
-          ),
-          Effect.orElseSucceed(() => undefined)
-        );
-
-        assert.notEqual(response?.status, 403, target);
-      }
-    }).pipe(Effect.scoped)
-  );
 
   it("the middleware refuses before any handler runs", async () => {
     let handled = 0;

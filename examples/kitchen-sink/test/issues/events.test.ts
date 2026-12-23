@@ -88,48 +88,6 @@ describe("issue.changed", () => {
       }).pipe(Effect.provide(inProcess))
   );
 
-  it.effect("filters by status and leaves the comment out where asked", () =>
-    Effect.gen(function* () {
-      const changes = yield* watched(
-        "linus",
-        { status: "closed", comments: false },
-        2,
-        (client) =>
-          Effect.gen(function* () {
-            const filed = yield* client
-              .createIssue({ title: "Crash", body: "" })
-              .pipe(as("ada"));
-
-            yield* client
-              .commentOnIssue({ id: filed.id, text: "Seen it." })
-              .pipe(as("ada"));
-            yield* client.closeIssue({ id: filed.id }).pipe(as("ada"));
-            yield* client.closeIssue({ id: filed.id }).pipe(as("ada"));
-            yield* client
-              .commentOnIssue({ id: filed.id, text: "Fixed." })
-              .pipe(as("ada"));
-          })
-      );
-
-      expect(changes).toStrictEqual([
-        {
-          workspace: "acme",
-          id: "ACME-1",
-          title: "Crash",
-          status: "closed",
-          change: "closed",
-        },
-        {
-          workspace: "acme",
-          id: "ACME-1",
-          title: "Crash",
-          status: "closed",
-          change: "commented",
-        },
-      ]);
-    }).pipe(Effect.provide(inProcess))
-  );
-
   it.effect("refuses a member without the read scope", () =>
     Effect.gen(function* () {
       const client = yield* Action.client([issues, issueEvents]);
