@@ -3,7 +3,7 @@ packages:
 catalog:
   "@effect/platform-node": 4.2.2
   "@effect/sql-sqlite-node": 4.2.2
-  "@effect/tsgo": 0.79.0
+  "@effect/tsgo": 0.80.0
   "@effect/vitest": 4.2.2
   effect: 4.2.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
