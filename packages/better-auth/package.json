@@ -50,15 +50,15 @@
     "rou3": "1.0.0"
   },
   "devDependencies": {
-    "@better-auth/api-key": "1.7.31",
-    "@better-auth/core": "1.7.31",
-    "@better-auth/oauth-provider": "1.7.31",
+    "@better-auth/api-key": "1.7.32",
+    "@better-auth/core": "1.7.32",
+    "@better-auth/oauth-provider": "1.7.32",
     "@effect/platform-node": "catalog:",
     "@effect/sql-pglite": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@gjermundgaraba/effect-actions": "workspace:*",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
