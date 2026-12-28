@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.49.2
+
+A maintenance release: the code of both packages is 0.49.1's. `effect-actions-better-auth` takes `effect-actions` `^0.49.2` as its peer, so upgrade both together, and is now tested on Better Auth 1.7.32, which its `~1.7.29` peers already accept.
+
 ## 0.49.1
 
 Built and tested on Effect 4.2.2; the `effect` peer stays `~4.2.0`, and this package's API is unchanged. Move `effect` and every `@effect/*` package together. Under Effect 4.2.2:
