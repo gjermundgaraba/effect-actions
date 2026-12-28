@@ -227,6 +227,7 @@ describe("a request-scoped MCP endpoint", () => {
     });
 
     const ended = await web.handler(endSession("any"));
+
     expect([ended.status, ended.headers.get("allow")]).toStrictEqual([
       405,
       "POST",
@@ -270,6 +271,7 @@ describe("a request-scoped MCP endpoint", () => {
 
 const listTools = async (handler: (request: Request) => Promise<Response>) => {
   const response = await handler(mcpRequest({ method: "tools/list" }));
+
   expect(response.status).toBe(200);
 
   const reply = Schema.decodeUnknownSync(
@@ -334,10 +336,12 @@ const expectReferencesResolve = (document: Schema.Json) => {
   };
 
   visit(document);
+
   expect(refs.length).toBeGreaterThan(0);
 
   for (const ref of refs) {
     expect(ref.startsWith("#/$defs/")).toBe(true);
+
     const path = JsonPointer.parseUriFragment(ref);
 
     if (path === undefined) {
@@ -352,6 +356,7 @@ const expectReferencesResolve = (document: Schema.Json) => {
       )(target);
 
       expect(Object.hasOwn(object, segment)).toBe(true);
+
       target = object[segment];
     }
 
@@ -619,11 +624,13 @@ describe("projection boundaries", () => {
     const mcp = makeTestMcp(app);
 
     const listed = await listTools(mcp.handler);
+
     expect(
       Object.fromEntries(listed.map((tool) => [tool.name, tool.annotations]))
     ).toMatchObject(annotations);
 
     const { tools } = ActionToolkit.make(app).toolkit;
+
     expect(
       Object.fromEntries(
         Object.entries(tools).map(([name, tool]) => [
@@ -665,7 +672,9 @@ describe("projection boundaries", () => {
       );
 
       const tools = await listTools(web.handler);
+
       expect(tools).toHaveLength(1);
+
       const [tool] = tools;
 
       if (tool === undefined) {
@@ -679,6 +688,7 @@ describe("projection boundaries", () => {
       )(tool.inputSchema["$defs"]);
 
       expect(definitions[identifier]).toMatchObject({ type: "object" });
+
       expectReferencesResolve(
         Schema.decodeUnknownSync(Schema.Json)(tool.inputSchema)
       );
@@ -692,6 +702,7 @@ describe("projection boundaries", () => {
       };
 
       const response = await web.handler(rawToolCall("tree", value));
+
       await expect(response.json()).resolves.toMatchObject({
         result: { isError: false, structuredContent: value },
       });
@@ -892,10 +903,13 @@ describe("projection boundaries", () => {
     const mcp = makeTestMcp(apps);
 
     const tools = await listTools(mcp.handler);
+
     expect(tools[0]?.inputSchema.properties).toStrictEqual({
       d: { type: "string" },
     });
+
     const http = await web.handler(post("/api/stamp", { d: iso }));
+
     expect(http.status).toBe(200);
     await expect(http.json()).resolves.toStrictEqual({ d: iso });
 

@@ -60,9 +60,13 @@ describe("the test app's stdio server, as a subprocess", () => {
 
       try {
         await connected;
+
         expect(client.getNegotiatedProtocolVersion()).toBe(revision);
+
         const { tools } = await client.listTools();
+
         expect(tools.map((tool) => tool.name)).toStrictEqual(["status"]);
+
         const called = await client.callTool({ name: "status", arguments: {} });
 
         const [text] = called.content.map((part) =>
@@ -120,6 +124,7 @@ describe("the test app's stdio server, as a subprocess", () => {
       }).body;
 
       child.stdin.write(`${JSON.stringify(call)}\n`);
+
       await expect(exitCodeAndSignal).resolves.toStrictEqual([0, null]);
 
       const [answer = "", ...after] = output.stdout.split("\n");

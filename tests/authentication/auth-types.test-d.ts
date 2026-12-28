@@ -342,6 +342,7 @@ export const selectionTypes = () => {
   expectTypeOf<
     Effect.Services<typeof inProcessCallOwingCaller>
   >().toEqualTypeOf<CurrentActor>();
+
   // @ts-expect-error -- The contract's identity is owed per call.
   void Effect.runPromise(inProcessCallOwingCaller);
   void Effect.runPromise(
@@ -376,6 +377,7 @@ export const selectionTypes = () => {
     Effect.Services<typeof publicSelection>
   >().toEqualTypeOf<Scope.Scope>();
   expectTypeOf<Effect.Services<typeof publicStatusCall>>().toBeNever();
+
   void Effect.runPromise(publicStatusCall);
 
   expectTypeOf<
@@ -418,6 +420,7 @@ export const publicReaderTypes = () => {
   expectTypeOf<
     HttpRouter.Request.Only<"Requires", Layer.Services<typeof routes>>
   >().toEqualTypeOf<CurrentActor>();
+
   // @ts-expect-error -- `status` still owes the caller, beside `double`'s authentication.
   void run(Testing.layer(routes));
 

@@ -220,6 +220,7 @@ describe("MCP registration without media", () => {
         expect(besidesDepartures(ours)).toStrictEqual(
           besidesDepartures(theirs)
         );
+
         expectDepartures(ours, theirs);
 
         expect(replyOf(ours[voidAnswer] ?? "")).toStrictEqual({
@@ -264,6 +265,7 @@ describe("MCP registration without media", () => {
         expect(besidesDepartures(ours)).toStrictEqual(
           besidesDepartures(theirs)
         );
+
         expectDepartures(ours, theirs);
 
         expect(replyOf(ours[voidAnswer] ?? "")).toStrictEqual({

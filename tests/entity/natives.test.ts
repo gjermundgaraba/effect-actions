@@ -240,7 +240,9 @@ describe("ActionEntity's native rpcs and services", () => {
         gates.released = yield* Deferred.make<undefined>();
 
         expect(yield* natives("n").bump()).toBe(1);
+
         yield* natives("n").bump(undefined, { discard: true });
+
         expect(yield* natives("n").count()).toBe(2);
 
         expect(

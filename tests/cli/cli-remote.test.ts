@@ -309,6 +309,7 @@ it.effect(
 
       yield* runWith({}, ["api", "--help"]);
       yield* runWith({}, ["api", "remote", "--help"]);
+
       expect(requests).toHaveLength(2);
 
       const { exit: unset, stderr } = yield* printed(

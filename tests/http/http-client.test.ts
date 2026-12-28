@@ -452,6 +452,7 @@ describe("ActionHttp.fetchClient", () => {
     });
 
     expect(Object.keys(first)).toStrictEqual(["get", "count", "remove"]);
+
     const fromFirst = await Effect.runPromise(first.get({ id: "a" }));
     const fromSecond = await Effect.runPromise(second.get({ id: "b" }));
 

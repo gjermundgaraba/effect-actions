@@ -69,6 +69,7 @@ export const watchOverRpc = Effect.gen(function* () {
   void rpc.watch(Ticked, undefined, { cursor: "0", synchronise: true });
 
   const replay = rpc.watch(Ticked, undefined, { synchronize: true });
+
   expectTypeOf<Stream.Success<typeof replay>>().toEqualTypeOf<
     Event.Received<typeof Ticked> | Event.CatchingUp | Event.CaughtUp
   >();

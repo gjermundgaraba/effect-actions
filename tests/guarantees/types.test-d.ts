@@ -447,6 +447,7 @@ export const implementTypes = () => {
   const http = ActionHttp.make([Lookup, Rename]);
 
   const routes = ActionHttp.layer(http, all);
+
   expectTypeOf<RequestServices<typeof routes>>().toEqualTypeOf<Principal>();
   expectTypeOf<Store>().toExtend<Layer.Services<typeof routes>>();
   expectTypeOf<Layer.Error<typeof routes>>().toEqualTypeOf<BuildFailed>();
@@ -466,7 +467,9 @@ export const implementTypes = () => {
 
 export const clientTypes = Effect.gen(function* () {
   const client = yield* ActionHttp.client(Http);
+
   expectTypeOf(yield* client.double({ value: 21 })).toEqualTypeOf<number>();
+
   yield* client.whoAmI();
 });
 
@@ -514,6 +517,7 @@ export const builtInErrorTypes = () => {
 
   expectTypeOf<HttpApiError.Forbidden>().not.toExtend<Action.Forbidden>();
   expectTypeOf<Forbidden>().not.toExtend<Action.Forbidden>();
+
   // @ts-expect-error -- Effect's `Forbidden`.
   Action.implement(Echo, () => Effect.fail(new HttpApiError.Forbidden({})));
   // @ts-expect-error -- The application's look-alike.
@@ -602,6 +606,7 @@ export const layerTypes = () => {
   >();
   expectTypeOf<BuildA>().toExtend<Layer.Services<typeof combined>>();
   expectTypeOf<BuildB>().toExtend<Layer.Services<typeof combined>>();
+
   HttpRouter.toWebHandler(
     combined.pipe(
       Layer.provide(Layer.succeed(BuildA, "a")),
@@ -741,6 +746,7 @@ export const authorizeTypes = () => {
   void timed.handler(new Request("http://localhost"), Context.make(Clock, 0));
 
   const stdio = ActionMcp.runStdio(clocked, { name: "t", version: "0" });
+
   expectTypeOf<Effect.Services<typeof stdio>>().toEqualTypeOf<
     Stdio.Stdio | Clock | CurrentActor
   >();
@@ -1920,6 +1926,7 @@ export const actionMcpClientTypes = Effect.gen(function* () {
 
   // @ts-expect-error -- The input is the action's decoded input.
   void mcp.double({ value: "2" });
+
   expectTypeOf(
     ActionMcp.request("tools/list", { _meta: { progressToken: "p" } })
   ).toEqualTypeOf<HttpClientRequest.HttpClientRequest>();
@@ -2123,6 +2130,7 @@ export const exportedTypes = (
   };
 
   const given = Action.make("given", { ...options, input: {} });
+
   expectTypeOf<(typeof given)["input"]>().toEqualTypeOf<
     (typeof WhoAmI)["input"]
   >();

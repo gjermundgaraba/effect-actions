@@ -93,6 +93,7 @@ describe("an implementation's build", () => {
         );
 
         await expect(identityResponse.json()).resolves.toBe("build/v2");
+
         await withMcpClient(
           {
             fetch: async (request) =>
@@ -109,6 +110,7 @@ describe("an implementation's build", () => {
             ]);
           }
         );
+
         expect(acquired).toBe(runtime);
         expect(finalized).toBe(runtime - 1);
       } finally {

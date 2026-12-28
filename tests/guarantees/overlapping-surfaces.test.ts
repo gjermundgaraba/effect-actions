@@ -101,7 +101,9 @@ describe("overlapping surfaces", () => {
     await expect(unlisted.json()).resolves.toMatchObject({
       error: { code: -32_602 },
     });
+
     const anonymous = await web.handler(post("/api/double", { value: "21" }));
+
     expect(anonymous.status).toBe(401);
 
     const doubled = await web.handler(

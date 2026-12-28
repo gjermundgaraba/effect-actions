@@ -195,6 +195,7 @@ describe("the chat, over RPC", () => {
           { current: false, messages },
           { current: true, messages },
         ]);
+
         yield* Fiber.interrupt(reader);
 
         const failed = yield* Effect.flip(
@@ -261,7 +262,9 @@ describe("the chat, over RPC", () => {
         );
 
         expect(refused).toBeInstanceOf(Action.Forbidden);
+
         yield* release.open;
+
         expect(views).toStrictEqual([
           { current: false, messages: [post] },
           { current: false, messages: [] },

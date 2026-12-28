@@ -174,6 +174,7 @@ it.effect("derives each field's flag from its encoded JSON value", () =>
     }
 
     const missing = failure(yield* Effect.exit(exec(command, required)));
+
     expect(missing).toBeInstanceOf(CliError.ShowHelp);
 
     if (missing instanceof CliError.ShowHelp) {
@@ -295,6 +296,7 @@ it.effect(
       }
 
       const other = ["golang", "--provider", "bing", "--filters", "[]"];
+
       expect(failure(yield* Effect.exit(exec(command, other)))).toBeInstanceOf(
         CliError.ShowHelp
       );
@@ -348,6 +350,7 @@ it.effect(
       );
 
       yield* exec(command, ["--color", "red", "--level", "2", "--id", "id-7"]);
+
       expect(inputs).toStrictEqual([{ color: "red", level: 2, id: "id-7" }]);
 
       const error = failure(
@@ -462,6 +465,7 @@ it.effect(
       expect(
         causeOf(yield* Effect.exit(exec(ActionCli.command(app, Shape), [])))
       ).toBeInstanceOf(Action.InvalidInput);
+
       yield* exec(ActionCli.command(app, Scores), []);
 
       expect(values).toStrictEqual([
@@ -538,6 +542,7 @@ it.effect(
       ).toStrictEqual(['"u1 2 true"']);
 
       const help = (yield* lines(command, ["--help"])).join("\n");
+
       expect(help).toMatch(/--user-id string\s+Whose record to read/u);
       expect(help).toMatch(/--attempts value\s+How many times to try/u);
     })
@@ -578,6 +583,7 @@ it.effect(
       expect(yield* lines(command, [])).toStrictEqual([JSON.stringify("{}")]);
 
       const help = (yield* lines(command, ["--help"])).join("\n");
+
       expect(help).toMatch(/--query string/u);
       expect(help).toMatch(/--limit value\s+How many to return/u);
       expect(help).toMatch(/--exact\s+Match whole words/u);
@@ -722,6 +728,7 @@ it.effect(
       );
 
       const pretty = ActionCli.command(app, Pretty, { render });
+
       expect(yield* lines(pretty, [])).toStrictEqual(["rendered pretty"]);
       expect(yield* lines(pretty, ["--json"])).toStrictEqual(['"pretty"']);
       expect(render).toHaveBeenCalledOnce();
@@ -1023,6 +1030,7 @@ it.effect(
       ).toThrow(
         "Listed in contracts, but the binding does not hold it: write (add it to the binding's actions)"
       );
+
       const shared = { read: {}, write: { name: "put" } };
 
       const reader = ActionCli.make(app, {
@@ -1228,6 +1236,7 @@ it.effect(
 
       yield* exec(store, ["--name", "gh"], { stdin: "s3cret\r\n\n" });
       yield* exec(store, ["--name", "pem"], { stdin: "a\nb\n" });
+
       expect(inputs).toStrictEqual([
         { name: "gh", apiToken: "s3cret" },
         { name: "pem", apiToken: "a\nb" },
@@ -1842,6 +1851,7 @@ describe("a command run by Effect's runner", () => {
         assert(Exit.isFailure(defect));
         const report = Cause.squash(defect.cause);
         assert(report instanceof Error && Cause.isCause(report.cause));
+
         expect(Cause.squash(report.cause)).toBe("bug");
 
         class Exiting extends Schema.TaggedError<
@@ -1878,6 +1888,7 @@ describe("a command run by Effect's runner", () => {
         );
 
         assert(Exit.isFailure(interrupted));
+
         expect(Cause.hasInterruptsOnly(interrupted.cause)).toBe(true);
       })
   );

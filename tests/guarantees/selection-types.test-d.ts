@@ -46,16 +46,21 @@ declare const listing: boolean;
 
 export const selectionTypes = () => {
   const listed = Action.client(mixed, { contracts: [Public] });
+
   expectTypeOf<Effect.Services<typeof listed>>().toEqualTypeOf<Scope.Scope>();
 
   const every = Action.client(mixed);
+
   expectTypeOf<Boot>().toExtend<Effect.Services<typeof every>>();
 
   const unsure = Action.client(mixed, maybe);
+
   expectTypeOf<Boot>().toExtend<Effect.Services<typeof unsure>>();
   expectTypeOf<Effect.Success<typeof unsure>>().toHaveProperty("open");
   expectTypeOf<Effect.Success<typeof unsure>>().not.toHaveProperty("guarded");
+
   const either = Action.client(mixed, listing ? { contracts: [Public] } : {});
+
   expectTypeOf<Boot>().toExtend<Effect.Services<typeof either>>();
   expectTypeOf<Effect.Success<typeof either>>().not.toHaveProperty("guarded");
 
@@ -82,9 +87,11 @@ export const selectionTypes = () => {
   };
 
   const shared = ActionMcp.runStdio(mixed, options);
+
   expectTypeOf<Boot>().toExtend<Effect.Services<typeof shared>>();
 
   const cli = ActionCli.make(mixed, { name: "t", ...maybe });
+
   expectTypeOf<Boot>().toExtend<Command.Services<typeof cli>>();
   expectTypeOf<Command.Services<typeof cli>>().not.toBeUnknown();
 
@@ -97,6 +104,7 @@ export const selectionTypes = () => {
   expectTypeOf<Layer.Services<typeof endpoint>>().not.toBeUnknown();
 
   const tools = ActionToolkit.make(mixed, maybe);
+
   expectTypeOf<Boot>().toExtend<Layer.Services<typeof tools.layer>>();
   expectTypeOf<keyof typeof tools.toolkit.tools>().toEqualTypeOf<"open">();
 
