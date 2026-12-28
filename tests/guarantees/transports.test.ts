@@ -52,6 +52,7 @@ describe("one implementation, both transports", () => {
 
     for (const [i, reply] of results.entries()) {
       const id = requests[i];
+
       expect(reply.structuredContent).toStrictEqual({
         id,
         tenantId: id === "alice" ? "acme" : "other",
@@ -108,6 +109,7 @@ describe("one implementation, both transports", () => {
       }
 
       const refused = await app.handler(untyped);
+
       expect(refused.status).toBe(415);
       await expect(refused.json()).resolves.toMatchObject({
         error: { code: -32_600 },
@@ -198,6 +200,7 @@ describe("the MCP endpoint over HTTP", () => {
 
     const open = serveMcp(["http://localhost:3000"]);
     const allowed = await open(list("http://localhost:3000"));
+
     expect(allowed.status).toBe(200);
     expect(allowed.headers.get("access-control-allow-origin")).toBeNull();
 

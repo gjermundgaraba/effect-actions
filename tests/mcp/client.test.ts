@@ -50,6 +50,7 @@ describe("decodeResult", () => {
   it.effect("decodes only failures declared by the action or built in", () =>
     Effect.gen(function* () {
       const result = { ...failed, _meta: { [errorKey]: missing } };
+
       expect(
         yield* Effect.flip(ActionMcp.decodeResult(GetUser, result))
       ).toStrictEqual(new UserNotFound({ id: "404" }));
@@ -62,6 +63,7 @@ describe("decodeResult", () => {
       });
 
       const unavailable = { _tag: "Unavailable", message: "Busy" };
+
       expect(
         yield* Effect.flip(
           ActionMcp.decodeResult(Status, {

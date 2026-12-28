@@ -56,6 +56,7 @@ export const authorizeTypes = () => {
   const effectFnAuthorizer = Action.implement([Get, Put, Open], handlers, {
     authorize: Effect.fn(function* (action) {
       expectTypeOf(action).toEqualTypeOf<typeof Get | typeof Put>();
+
       yield* Scopes;
     }),
   });

@@ -161,6 +161,7 @@ describe("a mixed MCP endpoint", () => {
     );
 
     const protectedAnswer = await web.handler(protectedCall);
+
     expect(protectedAnswer.status).toBe(401);
 
     const publicNameOverProtectedCall = named(
@@ -169,6 +170,7 @@ describe("a mixed MCP endpoint", () => {
     );
 
     const publicNameAnswer = await web.handler(publicNameOverProtectedCall);
+
     expect(publicNameAnswer.status).toBe(400);
     expect(calls).toStrictEqual([]);
   });
@@ -208,6 +210,7 @@ describe("a mixed MCP endpoint", () => {
 
     for (const method of ["server/discover", "tools/list"]) {
       const response = await web.handler(mcpRequest({ method }));
+
       expect([method, response.status]).toStrictEqual([method, 200]);
     }
 
@@ -297,6 +300,7 @@ describe("a mixed MCP endpoint", () => {
 
     publicHeaderOverProtectedBody.headers.set("mcp-name", "status");
     const publicHeaderAnswer = await web.handler(publicHeaderOverProtectedBody);
+
     expect(publicHeaderAnswer.status).toBe(400);
 
     const protectedHeaderOverPublicBody = rawToolCall("status");
@@ -311,6 +315,7 @@ describe("a mixed MCP endpoint", () => {
     const withoutRoutingName = rawToolCall("status");
     withoutRoutingName.headers.delete("mcp-name");
     const unnamedAnswer = await web.handler(withoutRoutingName);
+
     expect(unnamedAnswer.status).toBe(401);
 
     for (const [method, params] of [
@@ -318,6 +323,7 @@ describe("a mixed MCP endpoint", () => {
       ["prompts/get", { name: "intro" }],
     ] as const) {
       const response = await web.handler(mcpRequest({ method, params }));
+
       expect([method, response.status]).toStrictEqual([method, 401]);
     }
 
@@ -387,6 +393,7 @@ describe("a mixed MCP endpoint", () => {
       ],
     ] as const) {
       const response = await web.handler(mcpRequest({ method, params }));
+
       expect([method, response.status]).toStrictEqual([method, 401]);
     }
 
@@ -394,6 +401,7 @@ describe("a mixed MCP endpoint", () => {
 
     for (const method of ["server/discover", "tools/list"]) {
       const response = await web.handler(mcpRequest({ method }));
+
       expect([method, response.status]).toStrictEqual([method, 200]);
     }
 
@@ -650,6 +658,7 @@ describe("a session on a mixed MCP endpoint", () => {
     const session = await open(web, "reader");
 
     const unsigned = await web.handler(endSession(session));
+
     expect(unsigned.status).toBe(401);
 
     const namingAPublicCall = endSession(session);
@@ -659,6 +668,7 @@ describe("a session on a mixed MCP endpoint", () => {
     }
 
     const namingAnswer = await web.handler(namingAPublicCall);
+
     expect(namingAnswer.status).toBe(401);
 
     const stillOpen = await web.handler(
@@ -701,6 +711,7 @@ describe("an MCP endpoint of protected tools alone", () => {
     });
 
     const malformedAnswer = await web.handler(malformed);
+
     expect(malformedAnswer.status).toBe(401);
 
     const signedOutListing = await web.handler(

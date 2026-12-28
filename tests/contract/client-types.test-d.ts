@@ -46,6 +46,7 @@ export const methodDecodedWithoutTransportOwingCaller = Effect.gen(
       .getUser({ id: "1" })
       // @ts-expect-error -- No transport: no `SchemaError` to catch, nor an `HttpClientError`.
       .pipe(Effect.catchTag("SchemaError", () => Effect.void));
+
     expectTypeOf(users).not.toHaveProperty("double");
   }
 );

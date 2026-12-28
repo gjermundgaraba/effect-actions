@@ -123,6 +123,7 @@ export const watchTypedByTheEventAndOwingItsSubscription = Effect.gen(
     };
 
     const replay = client.watch(Changed, undefined, options);
+
     expectTypeOf(replay).toEqualTypeOf<
       Stream.Stream<
         Event.Received<typeof Changed> | Event.CatchingUp | Event.CaughtUp,
@@ -133,6 +134,7 @@ export const watchTypedByTheEventAndOwingItsSubscription = Effect.gen(
 
     const plain: Event.WatchOptions = { cursor: "1" };
     const forwarded = client.watch(Ticked, undefined, plain);
+
     expectTypeOf<Stream.Success<typeof forwarded>>().toEqualTypeOf<
       Event.Received<typeof Ticked>
     >();

@@ -374,6 +374,7 @@ describe("Authentication.layer", () => {
     );
 
     const response = await web.handler(withBearer(request(), "alice"));
+
     expect(response.status).toBe(500);
     await expect(response.text()).resolves.toBe("");
   });
@@ -419,6 +420,7 @@ describe("Authentication.layer", () => {
     );
 
     const response = await web.handler(withBearer(post("/api/find"), "alice"));
+
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toMatchObject({
       message: "private data for alice",
@@ -573,6 +575,7 @@ describe("Authentication.protect", () => {
     const web = hostRoutesBesideAnAction();
 
     const own = await web.handler(get("/own", "Bearer alice"));
+
     expect([
       own.status,
       own.headers.get("cache-control"),
@@ -580,6 +583,7 @@ describe("Authentication.protect", () => {
     ]).toStrictEqual([200, "no-store", "alice"]);
 
     const cached = await web.handler(get("/cached", "Bearer alice"));
+
     expect(cached.headers.get("cache-control")).toBe("private");
   });
 
@@ -617,6 +621,7 @@ describe("Authentication.protect", () => {
 
       return Effect.gen(function* () {
         const gone = yield* send(get("/gone", "Bearer alice"));
+
         expect([gone.status, gone.headers["cache-control"]]).toStrictEqual([
           410,
           "no-store",
@@ -629,6 +634,7 @@ describe("Authentication.protect", () => {
     const web = hostRoutesBesideAnAction();
 
     const expired = await web.handler(get("/expired", "Bearer alice"));
+
     expect([
       expired.status,
       expired.headers.get("www-authenticate"),
@@ -641,6 +647,7 @@ describe("Authentication.protect", () => {
     ).toBeInstanceOf(Action.Unauthenticated);
 
     const narrow = await web.handler(get("/narrow", "Bearer alice"));
+
     expect([
       narrow.status,
       narrow.headers.get("www-authenticate"),
@@ -651,6 +658,7 @@ describe("Authentication.protect", () => {
     expect(narrow.headers.get("cache-control")).toBe("no-store");
 
     const signedOut = await web.handler(get("/signed-out", "Bearer alice"));
+
     expect([
       signedOut.status,
       signedOut.headers.get("www-authenticate"),
@@ -737,6 +745,7 @@ describe("an error a descriptor declares", () => {
         >();
 
         const document = OpenApi.fromApi(Http.api);
+
         expect(
           Object.keys(document.paths["/api/identify"]?.post?.responses ?? {})
         ).toStrictEqual(expect.arrayContaining(["401", "503"]));
@@ -1099,9 +1108,11 @@ describe("Basic", () => {
     );
 
     const token = await web.handler(request(`Basic ${btoa(":token")}`));
+
     expect([token.status, await token.json()]).toStrictEqual([200, "service"]);
 
     const anonymous = await web.handler(request());
+
     expect([
       anonymous.status,
       anonymous.headers.get("www-authenticate"),
@@ -1190,6 +1201,7 @@ describe("a public action beside protected ones", () => {
       }
 
       const response = await web.handler(sent);
+
       expect([response.status, await response.json()]).toStrictEqual([
         200,
         "pong",
@@ -1306,10 +1318,12 @@ describe("authentication around a surface", () => {
     );
 
     const anyone = await web.handler(callAction("public", {}));
+
     expect(anyone.status).toBe(200);
     expect(anyone.headers.has("cache-control")).toBe(false);
 
     const refused = await web.handler(callAction("secret", { note: "hi" }));
+
     expect(refused.status).toBe(401);
     expect(refused.headers.get("www-authenticate")).toBe("Bearer");
 
@@ -1529,6 +1543,7 @@ describe("Authentication.layer beside other middleware", () => {
         ).toBe("carol@initech");
 
         const anonymous = yield* send(whoAmIRequest({ "x-tenant": "acme" }));
+
         expect([
           anonymous.status,
           anonymous.headers["www-authenticate"],
@@ -1564,6 +1579,7 @@ describe("Authentication.layer beside other middleware", () => {
         tool.headers.set("authorization", "Bearer alice");
         tool.headers.set("x-tenant", "locked");
         const lockedTool = yield* send(tool);
+
         expect([
           lockedTool.status,
           lockedTool.headers["www-authenticate"],

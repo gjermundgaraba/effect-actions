@@ -154,15 +154,21 @@ describe("the chat, over a WebSocket", () => {
             { current: true, messages: [posted] },
           ]);
           expect(sockets).toHaveLength(1);
+
           yield* Fiber.interrupt(left);
+
           expect(yield* Queue.take(ops)).toBeNull();
+
           yield* deleteMessage({ id: posted.id }).pipe(inLobby);
+
           expect(yield* Queue.take(lobby)).toStrictEqual({
             current: true,
             messages: [],
           });
           expect(sockets).toHaveLength(1);
+
           sockets[0]?.close(3001);
+
           expect(yield* Queue.takeN(lobby, 2)).toStrictEqual([
             { current: false, messages: [] },
             { current: true, messages: [] },

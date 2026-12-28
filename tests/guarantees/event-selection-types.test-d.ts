@@ -74,6 +74,7 @@ const changes = Event.implement(
 
 export const inProcess = () => {
   const watching = Action.client([ping, pong, clock], { contracts: [Ticked] });
+
   expectTypeOf<Effect.Services<typeof watching>>().toEqualTypeOf<
     Feed | Event.Events | Scope.Scope
   >();
@@ -81,6 +82,7 @@ export const inProcess = () => {
   expectTypeOf<Effect.Success<typeof watching>>().not.toHaveProperty("ping");
 
   const calling = Action.client([ping, pong, clock], { contracts: [Ping] });
+
   expectTypeOf<Effect.Services<typeof calling>>().toEqualTypeOf<
     Boot | Scope.Scope
   >();
@@ -134,6 +136,7 @@ export const overHttp = () => {
   });
 
   const widerRoutes = ActionHttp.layer(Http, wider, { contracts: [Ticked] });
+
   expectTypeOf<Feed>().toExtend<Layer.Services<typeof widerRoutes>>();
 };
 
@@ -182,6 +185,7 @@ export const overMcp = () => {
 
 export const asCommands = () => {
   const local = ActionCli.make([ping, clock], { name: "t", contracts: [Ping] });
+
   expectTypeOf<Feed>().not.toExtend<Command.Services<typeof local>>();
   expectTypeOf<Boot>().toExtend<Command.Services<typeof local>>();
 
@@ -220,6 +224,7 @@ export const oneImplementation = () => {
   const Http = ActionHttp.make([Ticked]);
 
   const routes = ActionHttp.layer(Http, [written], { contracts: [Ticked] });
+
   expectTypeOf<HttpRouter.Request<"Requires", Polls>>().toExtend<
     Layer.Services<typeof routes>
   >();
@@ -231,6 +236,7 @@ export const oneImplementation = () => {
   >();
 
   const builtRoutes = ActionHttp.layer(Http, [built], { contracts: [Ticked] });
+
   expectTypeOf<Boot | HttpRouter.Request<"Requires", Polls>>().toExtend<
     Layer.Services<typeof builtRoutes>
   >();

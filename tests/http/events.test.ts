@@ -398,7 +398,9 @@ describe("HTTP events", () => {
             (yield* subscribe("user.changed", { input: {} }, { token: "bob" }))
               .status
           ).toBe(200);
+
           yield* TestClock.adjust("4 minutes");
+
           expect(
             (yield* subscribe(
               "user.changed",
@@ -407,9 +409,13 @@ describe("HTTP events", () => {
             )).status
           ).toBe(200);
           expect(held).toStrictEqual(["alice", "bob"]);
+
           yield* TestClock.adjust("4 minutes");
+
           expect(held).toStrictEqual(["alice"]);
+
           yield* TestClock.adjust("1 minute");
+
           expect(held).toStrictEqual([]);
         }).pipe(
           Effect.provide(
@@ -668,6 +674,7 @@ describe("ActionHttp.client's watch", () => {
         );
 
         const occurrence = { _tag: "Occurrence", eventId: "c1" };
+
         expect(watched).toMatchObject(
           synchronize
             ? [

@@ -331,6 +331,7 @@ describe("Stored.layerEvents", () => {
             ]);
 
             expect(observed).toStrictEqual(expected);
+
             observations.push(observed);
           }
 

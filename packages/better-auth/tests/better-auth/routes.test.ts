@@ -54,7 +54,9 @@ it.effect(
       expect(submitted.headers["location"]).toBe(
         "http://localhost/account/callback/example?code=sample"
       );
+
       const redirected = yield* HttpClient.get(url);
+
       expect(redirected.headers["location"]).toContain("/account/error?");
       expect((yield* HttpClient.get("/account/ok")).status).toBe(404);
     }).pipe(Effect.provide(served))

@@ -119,6 +119,7 @@ describe("a request's content type", () => {
       });
 
     const untyped = from("https://evil.example.com", {}, new Blob([body]));
+
     expect(untyped.headers.get("content-type")).toBeNull();
 
     const untypedResponse = await web.handler(untyped);
@@ -484,7 +485,9 @@ describe("an empty input or success", () => {
     const withField = await call({ headers: json, body: '{"x":1}' });
 
     expect(withField.status).toBe(400);
+
     const missing = await call({ headers: json });
+
     expect(missing.status).toBe(400);
     await expect(invalidInputMessage(missing)).resolves.not.toBe("");
   });

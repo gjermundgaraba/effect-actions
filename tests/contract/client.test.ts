@@ -79,6 +79,7 @@ describe("Action.client", () => {
     );
 
     assert(Exit.isFailure(callWithoutCaller));
+
     expect(Cause.squash(callWithoutCaller.cause)).toBeInstanceOf(
       Action.Unauthenticated
     );

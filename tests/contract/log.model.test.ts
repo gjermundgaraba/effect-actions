@@ -128,6 +128,7 @@ it.effect.prop(
 
         expect(read.from).toBe(cursorAt(resumedAt));
         expect(read.cursor).toBe(cursorAt(reached));
+
         minted.push({ cursor: read.cursor, seq: reached });
       }
     }),

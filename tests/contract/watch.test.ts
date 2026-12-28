@@ -73,6 +73,7 @@ describe("a watch's reconnects", () => {
 
         yield* TestClock.adjust("1500 millis");
         yield* Fiber.interrupt(watched);
+
         expect(signals).toStrictEqual(["retry"]);
       })
   );

@@ -195,10 +195,14 @@ describe("a check source, watched in process", () => {
           .pipe(Stream.runDrain, Effect.forkChild);
 
         yield* settle;
+
         expect(yield* store.get("posted")).toBe("0");
+
         log.post("general", "one");
         yield* TestClock.adjust("5 seconds");
+
         expect(yield* store.get("posted")).toBe("1");
+
         yield* Fiber.interrupt(first);
 
         log.post("general", "two");
@@ -230,10 +234,14 @@ describe("a check source, watched in process", () => {
           .pipe(Stream.runDrain, Effect.forkChild);
 
         yield* settle;
+
         expect(yield* store.get("posted")).toBe("0");
+
         log.post("general", "unmatched");
         yield* TestClock.adjust("5 seconds");
+
         expect(yield* store.get("posted")).toBe("1");
+
         yield* Fiber.interrupt(fiber);
       }).pipe(Effect.provide([KeyValueStore.layerMemory, Event.layerMemory]))
   );
@@ -614,7 +622,9 @@ describe("a subscription hook", () => {
           .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
 
         yield* settle;
+
         expect(hooked.held).toStrictEqual(["a"]);
+
         hooked.log.post("a", "one");
         yield* TestClock.adjust("5 seconds");
         yield* Fiber.join(fiber);

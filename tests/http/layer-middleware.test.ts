@@ -67,6 +67,7 @@ describe("an HTTP layer's middleware", () => {
     );
 
     const ok = await web.handler(signedIn("{}"));
+
     expect([
       ok.status,
       ok.headers.get("x-caller"),
@@ -74,6 +75,7 @@ describe("an HTTP layer's middleware", () => {
     ]).toStrictEqual([200, "acme:alice", "acme:alice"]);
 
     const malformedBodyPastMiddleware = await web.handler(signedIn("{"));
+
     expect([
       malformedBodyPastMiddleware.status,
       malformedBodyPastMiddleware.headers.get("x-caller"),
@@ -81,12 +83,14 @@ describe("an HTTP layer's middleware", () => {
     expect(seen).toStrictEqual(["acme:alice", "acme:alice"]);
 
     const refused = await web.handler(post("/api/who"));
+
     expect([refused.status, refused.headers.get("x-caller")]).toStrictEqual([
       401,
       null,
     ]);
 
     const publicRouteWithoutIdentity = await web.handler(post("/api/public"));
+
     expect([
       publicRouteWithoutIdentity.status,
       publicRouteWithoutIdentity.headers.get("x-caller"),
@@ -139,6 +143,7 @@ describe("an HTTP layer's middleware", () => {
     );
 
     const response = await web.handler(post("/api/public"));
+
     expect([response.status, response.headers.get("x-region")]).toStrictEqual([
       200,
       "eu",
@@ -185,9 +190,11 @@ describe("an HTTP layer's middleware", () => {
     );
 
     const malformed = await web.handler(signedInWithoutTenant("{"));
+
     expect(malformed.status).toBe(400);
 
     const throttled = await web.handler(signedInWithoutTenant("{}"));
+
     expect(throttled.status).toBe(429);
     expect(
       Schema.decodeUnknownSync(Throttled)(await throttled.json())

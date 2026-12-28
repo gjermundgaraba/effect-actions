@@ -163,6 +163,7 @@ describe("Event current source", () => {
           const seen = `${String(key)}\u0000${page.cursor}`;
 
           expect(ids.get(seen) ?? at).toBe(at);
+
           ids.set(seen, at);
 
           for (const occurrence of page.events) {
