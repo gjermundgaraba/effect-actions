@@ -1,16 +1,16 @@
 packages:
   - packages/*
 catalog:
-  "@effect/platform-node": 4.2.2
-  "@effect/sql-sqlite-node": 4.2.2
-  "@effect/tsgo": 0.80.0
-  "@effect/vitest": 4.2.2
-  effect: 4.2.2
+  "@effect/platform-node": 4.2.3
+  "@effect/sql-sqlite-node": 4.2.3
+  "@effect/tsgo": 0.81.1
+  "@effect/vitest": 4.2.3
+  effect: 4.2.3
   vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   vite-plus: 1.12.0
   vitest: 5.1.2
   ultracite: 8.4.2
-  "@effect/sql-pglite": 4.2.2
+  "@effect/sql-pglite": 4.2.3
 overrides:
   vite@*: "catalog:"
   vitest@*: "catalog:"
